@@ -1,0 +1,204 @@
+// Artifact storage service (jr-artifacts), version 1.
+//
+// Design: docs/components/artifacts.md. Rules for this file: docs/03-architecture.md §3.4.
+// Backwards compatible within v1: add fields, never renumber or remove them.
+//
+// Serves JEP-202 (jenkins.model.ArtifactManager / jenkins.util.VirtualFile):
+// - archive(): BeginArchive, then one Upload stream per file, then Commit.
+// - root() / VirtualFile browsing: List and Stat.
+// - VirtualFile.open() and ranged downloads: Read.
+// - delete(): Delete.
+//
+// Callers:
+// - The Java adapter (controller, control plane) calls BeginArchive, Commit, List, Stat, Read,
+//   Delete. Jenkins has already checked permissions before any of these calls (AGENTS.md rule 3).
+// - Agents (data plane) call only Upload, with the write token from BeginArchive.
+//
+// Visibility: uploaded files are invisible until Commit names them. Commit writes the build's
+// manifest atomically, so a reader sees either the archive before or after a Commit, never a
+// half-archived file.
+
+syntax = "proto3";
+
+package jr.artifacts.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.jenkinsrust.proto.artifacts.v1";
+option java_outer_classname = "ArtifactsProto";
+
+service ArtifactService {
+  // Returns a short-lived write token scoped to one build, for Upload. Creates nothing.
+  rpc BeginArchive(BeginArchiveRequest) returns (BeginArchiveResponse);
+
+  // Uploads one file. The first message must be a header with the write token and the
+  // file's relative path; then data messages; optionally a finish message with the SHA-256
+  // the sender computed (verified by the server). The response is sent after every byte is
+  // durably stored. The file stays invisible until Commit.
+  rpc Upload(stream UploadRequest) returns (UploadResponse);
+
+  // Makes uploads visible: adds each upload under its path in the build's manifest, replacing
+  // any file already archived at that path. Atomic: all named uploads become visible, or none.
+  // Committing the same upload twice is not an error.
+  rpc Commit(CommitRequest) returns (CommitResponse);
+
+  // Lists the direct children of a directory (or, with `recursive`, every file below it),
+  // sorted by name, one page at a time.
+  rpc List(ListRequest) returns (ListResponse);
+
+  // Describes one path: file, directory or nothing.
+  rpc Stat(StatRequest) returns (StatResponse);
+
+  // Streams the bytes of one file from `offset`, at most `limit` bytes (0 means to the end).
+  // Every stored chunk is checked against its SHA-256 before it is sent; a mismatch ends the
+  // stream with DATA_LOSS.
+  rpc Read(ReadRequest) returns (stream ReadResponse);
+
+  // Deletes every artifact of one build, committed or not. Deleting a build with no artifacts
+  // is not an error.
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+}
+
+// Identifies one build. `job` is the Jenkins full name (for example "folder/my-job").
+message BuildRef {
+  string job = 1;
+  uint64 number = 2;
+}
+
+// Kind of a path inside a build's archive.
+enum EntryKind {
+  ENTRY_KIND_UNSPECIFIED = 0;
+  // Nothing is archived at this path.
+  ENTRY_KIND_NONE = 1;
+  ENTRY_KIND_FILE = 2;
+  // A directory: some file is archived below this path. Directories are implied by file
+  // paths; empty directories do not exist.
+  ENTRY_KIND_DIRECTORY = 3;
+}
+
+message BeginArchiveRequest {
+  BuildRef build = 1;
+}
+
+message BeginArchiveResponse {
+  // Opaque token for Upload. Scoped to this build, expires after `token_ttl_seconds`.
+  // It is checked when an Upload stream starts.
+  string write_token = 1;
+  uint32 token_ttl_seconds = 2;
+  // Largest file the server accepts.
+  uint64 max_file_bytes = 3;
+  // Largest `data` field the server accepts in one UploadRequest.
+  uint32 max_upload_message_bytes = 4;
+}
+
+message UploadHeader {
+  string write_token = 1;
+  // Relative path of the file in the archive, '/'-separated (for example "target/app.jar").
+  // No leading '/', no empty, "." or ".." segments, no '\' or NUL; at most 4096 bytes of UTF-8.
+  string path = 2;
+}
+
+message UploadFinish {
+  // SHA-256 of the whole file as computed by the sender, 32 bytes. Empty means "not checked".
+  bytes sha256 = 1;
+}
+
+message UploadRequest {
+  oneof msg {
+    // First message only.
+    UploadHeader header = 1;
+    // File bytes in order. Each message is at most `max_upload_message_bytes`.
+    bytes data = 2;
+    // Optional last message.
+    UploadFinish finish = 3;
+  }
+}
+
+message UploadResponse {
+  // Server-assigned id of this upload, for Commit.
+  string upload_id = 1;
+  uint64 size = 2;
+  // SHA-256 of the stored bytes, 32 bytes.
+  bytes sha256 = 3;
+}
+
+message CommitRequest {
+  BuildRef build = 1;
+  // Upload ids from UploadResponse, at most 10000 per call by default.
+  repeated string upload_ids = 2;
+}
+
+message CommitResponse {
+  // Files in the build's archive after this commit.
+  uint64 file_count = 1;
+  // Total bytes of those files.
+  uint64 total_bytes = 2;
+}
+
+message ListRequest {
+  BuildRef build = 1;
+  // Directory to list, relative to the archive root; "" is the root.
+  string dir = 2;
+  // From the previous ListResponse; "" starts at the beginning.
+  string page_token = 3;
+  // Maximum entries to return. The server caps it (default 1000). 0 means "the server cap".
+  uint32 limit = 4;
+  // List every file below `dir` (no directory entries), with paths relative to the root.
+  bool recursive = 5;
+}
+
+message Entry {
+  // Without `recursive`: the child's name (one segment). With `recursive`: the file's path
+  // relative to the archive root.
+  string name = 1;
+  EntryKind kind = 2;
+  // Files only.
+  uint64 size = 3;
+  // Files only: SHA-256, 32 bytes.
+  bytes sha256 = 4;
+}
+
+message ListResponse {
+  repeated Entry entries = 1;
+  // Pass it to the next List call; "" means this was the last page.
+  string next_page_token = 2;
+  // False if the build has no committed archive (the adapter falls back to stock storage).
+  bool archived = 3;
+}
+
+message StatRequest {
+  BuildRef build = 1;
+  // Path relative to the archive root; "" is the root directory.
+  string path = 2;
+}
+
+message StatResponse {
+  EntryKind kind = 1;
+  // Files only.
+  uint64 size = 2;
+  // Files only: SHA-256, 32 bytes.
+  bytes sha256 = 3;
+  // False if the build has no committed archive.
+  bool archived = 4;
+}
+
+message ReadRequest {
+  BuildRef build = 1;
+  string path = 2;
+  uint64 offset = 3;
+  // Maximum bytes to return; 0 means to the end of the file.
+  uint64 limit = 4;
+}
+
+message ReadResponse {
+  bytes data = 1;
+  // Offset of `data`'s first byte in the file.
+  uint64 offset = 2;
+  // Size of the whole file.
+  uint64 size = 3;
+}
+
+message DeleteRequest {
+  BuildRef build = 1;
+}
+
+message DeleteResponse {}

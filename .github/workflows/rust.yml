@@ -3,11 +3,11 @@ name: Rust
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "*.toml", "Makefile", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "bench/**", "fuzz/**", "Cargo.toml", "Cargo.lock", "*.toml", "Makefile", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "*.toml", "Makefile", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "bench/**", "fuzz/**", "Cargo.toml", "Cargo.lock", "*.toml", "Makefile", ".github/workflows/rust.yml"]
   schedule:
-    - cron: "0 3 * * *"   # nightly: heavy property tests
+    - cron: "0 3 * * *"   # nightly: heavy property tests and fuzzing
 
 permissions:
   contents: read
@@ -31,8 +31,14 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
+      # fuzz/ is its own workspace (nightly only); keep its formatting checked on every PR.
+      - run: cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+      # --all-features also builds jr-storage's object-store backend and its cloud clients
+      # (aws, gcp, azure). Tests only use the in-memory and local-filesystem object stores.
+      - run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+      - run: cargo test --workspace --all-features
+      # The default (no optional features) build must stay clean too.
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
 
   msrv:
     name: Minimum supported Rust version
@@ -41,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.85
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --workspace --all-targets
+      - run: cargo check --workspace --all-features --all-targets
 
   deny:
     name: Supply chain (cargo-deny)
@@ -49,6 +55,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  audit:
+    name: Supply chain (cargo-audit)
+    # Same RustSec database as cargo-deny's advisories check, read by the RustSec project's own
+    # tool over the whole Cargo.lock. It has no ignore list here, so an advisory waived in
+    # deny.toml still fails this job. Vulnerabilities fail; "unmaintained" notices are printed
+    # as warnings (today: chrono and humantime, through object_store).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
 
   nightly-proptest:
     name: Heavy property tests
@@ -58,6 +78,35 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --release
+      - run: cargo test --workspace --all-features --release
         env:
           PROPTEST_CASES: "20000"
+
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    # libFuzzer needs nightly; fuzz/ is a separate workspace so stable jobs never build it.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [token_verify, manifest_parse, build_ref, append_request]
+    env:
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      # 60 s per target, bounded memory; a crash fails the job and uploads the reproducer.
+      - run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=60 -rss_limit_mb=2048
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.target }}-artifacts
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore

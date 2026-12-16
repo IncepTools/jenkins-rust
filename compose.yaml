@@ -1,5 +1,6 @@
 # Local stack for development. Start: docker compose up --build
-# jr-logd health: curl http://localhost:7410/healthz
+# jr-logd health: curl http://localhost:7410/healthz   metrics: curl http://localhost:7410/metrics
+# jr-logd gRPC API: localhost:7411
 services:
   jr-logd:
     build:
@@ -7,6 +8,7 @@ services:
       dockerfile: docker/jr-logd.Dockerfile
     ports:
       - "127.0.0.1:7410:7410"
+      - "127.0.0.1:7411:7411"
     volumes:
       - jr-logd-data:/var/lib/jr-logd
     environment:

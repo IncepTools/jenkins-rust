@@ -1,0 +1,117 @@
+// Fingerprint storage service (jr-fingerprints), version 1.
+//
+// Design: docs/components/fingerprints.md. Rules for this file: docs/03-architecture.md §3.4.
+// Backwards compatible within v1: add fields, never renumber or remove them.
+//
+// Caller: only the Java adapter on the controller, which implements Jenkins'
+// `jenkins.fingerprints.FingerprintStorage` (JEP-226) and maps each of its methods to one call
+// here. Jenkins has already checked permissions before any call (AGENTS.md rule 3). There are no
+// write tokens: the gRPC port is meant to require mutual TLS, so only the controller can call it.
+
+syntax = "proto3";
+
+package jr.fingerprints.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.jenkinsrust.proto.fingerprints.v1";
+option java_outer_classname = "FingerprintsProto";
+
+service FingerprintService {
+  // Stores a fingerprint, replacing any existing one with the same id (FingerprintStorage.save).
+  // The record is stored exactly as sent and returned unchanged by Load.
+  rpc Save(SaveRequest) returns (SaveResponse);
+
+  // Returns the fingerprint with this id, or `found = false` (FingerprintStorage.load).
+  rpc Load(LoadRequest) returns (LoadResponse);
+
+  // Deletes the fingerprint with this id. Deleting a missing id is not an error
+  // (FingerprintStorage.delete).
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+
+  // Whether the service can serve requests now: storage answers and it is not shutting down
+  // (FingerprintStorage.isReady). Never fails because storage is down; it returns `ready = false`.
+  rpc IsReady(IsReadyRequest) returns (IsReadyResponse);
+
+  // Lists stored ids in ascending order, one page at a time, for the periodic cleanup
+  // (FingerprintStorage.iterateAndCleanupFingerprints). Fingerprints saved or deleted during an
+  // iteration do not make it skip or repeat any other id.
+  rpc List(ListRequest) returns (ListResponse);
+}
+
+// A build: Jenkins `Fingerprint.BuildPtr`. `job` is the job's full name ("folder/my-job").
+message BuildPtr {
+  string job = 1;
+  int32 number = 2;
+}
+
+// Build numbers `[start, end)`: start inclusive, end exclusive. Jenkins `Fingerprint.Range`.
+message Range {
+  int32 start = 1;
+  int32 end = 2;
+}
+
+// The builds of one job that used the file: Jenkins `Fingerprint.RangeSet`, in its order.
+message JobUsage {
+  string job = 1;
+  repeated Range ranges = 2;
+}
+
+// One `hudson.model.Fingerprint`.
+message Fingerprint {
+  // MD5 of the file: exactly 32 lowercase hex characters (`Fingerprint.getHashString()`).
+  string id = 1;
+  // When the fingerprint was first recorded, in milliseconds since the Unix epoch.
+  int64 timestamp_millis = 2;
+  // The build that produced the file. Unset when it was produced outside Jenkins.
+  BuildPtr original = 3;
+  // The file name recorded with the fingerprint.
+  string file_name = 4;
+  // Per-job usage, in the order the adapter sends it.
+  repeated JobUsage usages = 5;
+  // Persisted `FingerprintFacet`s, each serialised by the adapter (XStream XML). Opaque to the
+  // service: stored and returned byte for byte, so plugin facets round-trip unchanged.
+  repeated bytes facets = 6;
+}
+
+message SaveRequest {
+  Fingerprint fingerprint = 1;
+}
+
+message SaveResponse {}
+
+message LoadRequest {
+  string id = 1;
+}
+
+message LoadResponse {
+  bool found = 1;
+  // Set when `found` is true.
+  Fingerprint fingerprint = 2;
+}
+
+message DeleteRequest {
+  string id = 1;
+}
+
+message DeleteResponse {}
+
+message IsReadyRequest {}
+
+message IsReadyResponse {
+  bool ready = 1;
+}
+
+message ListRequest {
+  // Empty for the first page; otherwise `next_page_token` of the previous page. Opaque.
+  string page_token = 1;
+  // Maximum ids to return. 0 means the server default; larger values are capped by the server.
+  uint32 page_size = 2;
+}
+
+message ListResponse {
+  // Ids in ascending order. A page can hold fewer ids than asked, even none, and still not be
+  // the last: the server bounds the storage work done for one call.
+  repeated string ids = 1;
+  // Empty when the iteration is complete.
+  string next_page_token = 2;
+}

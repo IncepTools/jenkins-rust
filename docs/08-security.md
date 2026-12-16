@@ -31,6 +31,13 @@ Status: **Draft**
 
 ## 8.3 Token format
 
+> **Open:** this is the target format. `jr-logd` implements a different, service-issued HMAC
+> token today. [ADR-0005](adr/0005-logd-write-tokens.md) (Proposed) compares the two and proposes
+> moving to this format before agents write directly or a second service accepts tokens.
+> `jr-artifacts` now also accepts HMAC write tokens (same format, its own domain string
+> `jr-artifacts/write-token/v1`, so a `jr-logd` token is never valid there), which brings that
+> trigger forward.
+
 - Ed25519-signed, compact token (PASETO v4.public or JWT with EdDSA).
 - Claims: `sub` (job full name + build number), `op`, `exp`, `iat`, `kid`, `controller_id`.
 - The adapter holds the private key. Services hold the public key.
@@ -40,9 +47,13 @@ Status: **Draft**
 - Vulnerabilities in this project: a private security contact (to be set up before the first
   release) and GitHub private vulnerability reporting.
 - Adapter plugins hosted under `jenkinsci` follow the **Jenkins security process**
-  (https://www.jenkins.io/security/). Report through the Jenkins Security Team, not public issues.
+  (<https://www.jenkins.io/security/>). Report through the Jenkins Security Team, not public issues.
 
 ## 8.5 Security review checklist (per component)
+
+> **Pending:** [`jr-identity`](components/identity.md) handles credentials and signing keys. Its
+> threat model must be added here and reviewed by two maintainers before any code is written
+> ([ADR-0004](adr/0004-native-feature-scope.md)).
 
 - [ ] Every read path checks Jenkins permissions in the adapter
 - [ ] Every write path uses a scoped, expiring token

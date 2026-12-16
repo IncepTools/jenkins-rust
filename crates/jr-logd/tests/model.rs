@@ -6,6 +6,14 @@
 //! Failing cases are saved under `proptest-regressions/` and must be committed, so the same
 //! case is re-checked forever.
 
+// Test failures report by panicking.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
 use jr_logd::{BuildRef, LogStore, LogStoreOptions};
 use jr_storage::MemoryStore;
 use proptest::prelude::*;

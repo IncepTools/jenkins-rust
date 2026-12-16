@@ -1,0 +1,127 @@
+// Console log storage service (jr-logd), version 1.
+//
+// Design: docs/components/logd.md. Rules for this file: docs/03-architecture.md §3.4.
+// Backwards compatible within v1: add fields, never renumber or remove them.
+//
+// Callers:
+// - The Java adapter (controller, control plane) calls Open, Read, Tail, Stat, Close, Delete.
+//   Jenkins has already checked permissions before any of these calls (AGENTS.md rule 3).
+// - Agents (data plane) call only Append, with the write token from Open.
+
+syntax = "proto3";
+
+package jr.logd.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.jenkinsrust.proto.logd.v1";
+option java_outer_classname = "LogdProto";
+
+service LogService {
+  // Starts (or resumes) the log of one build and returns a write token scoped to it.
+  // Calling Open again for a build that is not closed resumes it at its current length.
+  // Fails with FAILED_PRECONDITION if the build's log is already closed.
+  rpc Open(OpenRequest) returns (OpenResponse);
+
+  // Appends bytes to an open log. The first message must carry the write token; later
+  // messages may leave it empty. Bytes are stored exactly as sent (ConsoleNote markup included).
+  // The response is sent after every received byte is durably stored.
+  rpc Append(stream AppendRequest) returns (AppendResponse);
+
+  // Returns up to `limit` bytes starting at `offset`. Reads past the end return fewer bytes.
+  rpc Read(ReadRequest) returns (ReadResponse);
+
+  // Streams bytes from `offset` as they are written, until the log is closed or the caller
+  // cancels. Used by the progressive console page.
+  rpc Tail(TailRequest) returns (stream TailResponse);
+
+  // Returns the length and state of a log without reading it.
+  rpc Stat(StatRequest) returns (StatResponse);
+
+  // Flushes and closes the log. After Close the log is read-only. Closing twice is not an error.
+  rpc Close(CloseRequest) returns (CloseResponse);
+
+  // Deletes the log of one build (build discarder). Deleting a missing log is not an error.
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+}
+
+// Identifies one build. `job` is the Jenkins full name (for example "folder/my-job").
+message BuildRef {
+  string job = 1;
+  uint64 number = 2;
+}
+
+message OpenRequest {
+  BuildRef build = 1;
+}
+
+message OpenResponse {
+  // Opaque token for Append. Scoped to this build, expires after `token_ttl_seconds`.
+  string write_token = 1;
+  // Length of the log when opened: 0 for a new log, more when resuming.
+  uint64 length = 2;
+  uint32 token_ttl_seconds = 3;
+}
+
+message AppendRequest {
+  // Required in the first message of the stream; ignored afterwards.
+  string write_token = 1;
+  // Bytes to append. Each message is at most 1 MiB.
+  bytes data = 2;
+}
+
+message AppendResponse {
+  // Log length after all bytes of this stream were stored.
+  uint64 length = 1;
+}
+
+message ReadRequest {
+  BuildRef build = 1;
+  uint64 offset = 2;
+  // Maximum bytes to return. The server caps it (default 4 MiB). 0 means "the server cap".
+  uint64 limit = 3;
+}
+
+message ReadResponse {
+  bytes data = 1;
+  // Total length of the log at the time of the read.
+  uint64 length = 2;
+  // True if the log is closed: no more bytes will be written.
+  bool closed = 3;
+}
+
+message TailRequest {
+  BuildRef build = 1;
+  uint64 offset = 2;
+}
+
+message TailResponse {
+  bytes data = 1;
+  // Offset just after `data`; resume a cancelled Tail from here.
+  uint64 next_offset = 2;
+  // Set on the last message when the log is closed.
+  bool closed = 3;
+}
+
+message StatRequest {
+  BuildRef build = 1;
+}
+
+message StatResponse {
+  bool exists = 1;
+  uint64 length = 2;
+  bool closed = 3;
+}
+
+message CloseRequest {
+  BuildRef build = 1;
+}
+
+message CloseResponse {
+  uint64 length = 1;
+}
+
+message DeleteRequest {
+  BuildRef build = 1;
+}
+
+message DeleteResponse {}

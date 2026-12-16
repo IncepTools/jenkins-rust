@@ -1,0 +1,33 @@
+// Service identity and version, shared by every jr- service, version 1.
+//
+// Health itself uses the standard gRPC health service (grpc.health.v1.Health), which
+// grpc-java and Kubernetes gRPC probes already understand. This service adds what that one
+// lacks: the version, so an adapter can refuse to enable itself on a mismatch
+// (docs/03-architecture.md §3.4).
+// Backwards compatible within v1: add fields, never renumber or remove them.
+
+syntax = "proto3";
+
+package jr.common.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.jenkinsrust.proto.common.v1";
+option java_outer_classname = "InfoProto";
+
+service InfoService {
+  // Returns the service name, its version and the API packages it serves.
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  // Service name, for example "jr-logd".
+  string service = 1;
+  // Release version of the service (semantic version).
+  string version = 2;
+  // Git commit the binary was built from, or "unknown".
+  string git_commit = 3;
+  // Protobuf packages this service implements, for example "jr.logd.v1".
+  repeated string api_packages = 4;
+}

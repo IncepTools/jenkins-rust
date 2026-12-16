@@ -34,14 +34,21 @@ pub struct SegmentInfo {
 
 impl Default for Manifest {
     fn default() -> Self {
-        Self { format: MANIFEST_FORMAT, segments: Vec::new(), total_len: 0, closed: false }
+        Self {
+            format: MANIFEST_FORMAT,
+            segments: Vec::new(),
+            total_len: 0,
+            closed: false,
+        }
     }
 }
 
 impl Manifest {
     /// Segments that overlap the byte range `[start, end)`.
     pub fn overlapping(&self, start: u64, end: u64) -> impl Iterator<Item = &SegmentInfo> {
-        self.segments.iter().filter(move |s| s.start < end && s.start.saturating_add(s.raw_len) > start)
+        self.segments
+            .iter()
+            .filter(move |s| s.start < end && s.start.saturating_add(s.raw_len) > start)
     }
 
     /// Checks internal consistency: contiguous segments and a matching total length.
@@ -52,14 +59,20 @@ impl Manifest {
                 return Err(format!("segment at position {i} has index {}", s.index));
             }
             if s.start != expected_start {
-                return Err(format!("segment {} starts at {}, expected {expected_start}", s.index, s.start));
+                return Err(format!(
+                    "segment {} starts at {}, expected {expected_start}",
+                    s.index, s.start
+                ));
             }
             expected_start = expected_start
                 .checked_add(s.raw_len)
                 .ok_or_else(|| "segment lengths overflow".to_owned())?;
         }
         if expected_start != self.total_len {
-            return Err(format!("total_len {} != sum of segments {expected_start}", self.total_len));
+            return Err(format!(
+                "total_len {} != sum of segments {expected_start}",
+                self.total_len
+            ));
         }
         Ok(())
     }
@@ -70,7 +83,12 @@ mod tests {
     use super::*;
 
     fn seg(index: u32, start: u64, raw_len: u64) -> SegmentInfo {
-        SegmentInfo { index, start, raw_len, compressed_len: 1 }
+        SegmentInfo {
+            index,
+            start,
+            raw_len,
+            compressed_len: 1,
+        }
     }
 
     #[test]
@@ -89,17 +107,34 @@ mod tests {
 
     #[test]
     fn validate_detects_gaps_and_bad_totals() {
-        let good = Manifest { segments: vec![seg(0, 0, 5), seg(1, 5, 5)], total_len: 10, ..Manifest::default() };
+        let good = Manifest {
+            segments: vec![seg(0, 0, 5), seg(1, 5, 5)],
+            total_len: 10,
+            ..Manifest::default()
+        };
         assert!(good.validate().is_ok());
-        let gap = Manifest { segments: vec![seg(0, 0, 5), seg(1, 6, 5)], total_len: 11, ..Manifest::default() };
+        let gap = Manifest {
+            segments: vec![seg(0, 0, 5), seg(1, 6, 5)],
+            total_len: 11,
+            ..Manifest::default()
+        };
         assert!(gap.validate().is_err());
-        let total = Manifest { segments: vec![seg(0, 0, 5)], total_len: 6, ..Manifest::default() };
+        let total = Manifest {
+            segments: vec![seg(0, 0, 5)],
+            total_len: 6,
+            ..Manifest::default()
+        };
         assert!(total.validate().is_err());
     }
 
     #[test]
     fn json_roundtrip_is_stable() {
-        let m = Manifest { segments: vec![seg(0, 0, 5)], total_len: 5, closed: true, ..Manifest::default() };
+        let m = Manifest {
+            segments: vec![seg(0, 0, 5)],
+            total_len: 5,
+            closed: true,
+            ..Manifest::default()
+        };
         let json = serde_json::to_string(&m).unwrap();
         assert_eq!(
             json,

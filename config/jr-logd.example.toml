@@ -1,8 +1,50 @@
 # Example configuration for jr-logd. All keys are optional; these are the defaults.
 # Run: cargo run -p jr-logd -- --config config/jr-logd.example.toml
 
-listen = "127.0.0.1:7410"        # health endpoints (/healthz, /readyz); gRPC API later
+listen = "127.0.0.1:7410"        # HTTP: /healthz, /readyz, /metrics (Prometheus)
+grpc_listen = "127.0.0.1:7411"   # gRPC API: jr.logd.v1.LogService
 data_dir = "data/jr-logd"        # local filesystem backend
 log_format = "text"              # "text" or "json"
 segment_size = 1048576           # uncompressed bytes per segment (1 MiB)
 compression_level = 3            # zstd level
+
+# Write tokens (HMAC-SHA256). The key file holds at least 32 bytes; a trailing newline is
+# ignored. Without it, a random key is generated at start-up and tokens issued before a
+# restart are rejected after it.
+# token_key_file = "/etc/jr-logd/token.key"
+token_ttl_secs = 900             # lifetime of write tokens from Open
+
+# Limits. Every value is bounded; 0 is raised to 1.
+max_append_message_bytes = 1048576  # data bytes in one Append message (1 MiB)
+max_read_bytes = 4194304            # cap on one Read; a request with limit 0 gets this (4 MiB)
+max_open_logs = 1024                # logs held in memory (being written or tailed)
+max_tail_streams = 1024             # concurrent Tail streams
+tail_chunk_bytes = 1048576          # data bytes in one Tail message (1 MiB)
+grpc_max_concurrent_streams = 256   # HTTP/2 streams per gRPC connection
+flush_interval_ms = 2000            # unflushed Append bytes become readable within this long
+
+# Timeouts, in seconds.
+tail_idle_timeout_secs = 300     # Tail with no new bytes ends; the caller resumes at next_offset
+append_idle_timeout_secs = 300   # Append stream that sends nothing fails with DEADLINE_EXCEEDED
+storage_timeout_secs = 30        # each storage operation
+shutdown_grace_secs = 30         # after SIGTERM, time for running calls before exit
+health_check_interval_secs = 5   # storage check for /readyz and gRPC health
+
+# TLS on the gRPC port. Off by default: plaintext is allowed on a loopback address only.
+# A non-loopback grpc_listen without TLS refuses to start unless allow_plaintext = true.
+# PEM files; client_ca_file turns on mutual TLS (every client needs a certificate from that CA).
+[tls]
+# cert_file = "/etc/jr-logd/tls/server.crt"
+# key_file = "/etc/jr-logd/tls/server-key"
+# client_ca_file = "/etc/jr-logd/tls/client-ca.crt"
+append_without_client_cert = false  # with mTLS: agents may Append with only a write token
+allow_plaintext = false             # accept plaintext on a non-loopback address (insecure)
+
+# OpenTelemetry trace export. Off unless otlp_endpoint (or the standard
+# OTEL_EXPORTER_OTLP_ENDPOINT environment variable) is set. Spans are sent over OTLP/HTTP to
+# <otlp_endpoint>/v1/traces, with service.name = "jr-logd". An incoming W3C traceparent
+# header makes each gRPC call span part of the caller's trace.
+[telemetry]
+# otlp_endpoint = "http://localhost:4318"
+sample_ratio = 1.0               # share of new traces recorded (0.0 to 1.0)
+export_timeout_secs = 10         # timeout for one export request

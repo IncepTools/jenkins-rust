@@ -1,6 +1,36 @@
 # Configuration used inside the container image (docker/jr-logd.Dockerfile).
+# Mount a key file and set token_key_file so write tokens survive a restart.
 listen = "0.0.0.0:7410"
+grpc_listen = "0.0.0.0:7411"
 data_dir = "/var/lib/jr-logd"
 log_format = "json"
 segment_size = 1048576
 compression_level = 3
+# token_key_file = "/run/secrets/jr-logd-token-key"
+token_ttl_secs = 900
+max_append_message_bytes = 1048576
+max_read_bytes = 4194304
+max_open_logs = 1024
+max_tail_streams = 1024
+tail_chunk_bytes = 1048576
+grpc_max_concurrent_streams = 256
+flush_interval_ms = 2000
+tail_idle_timeout_secs = 300
+append_idle_timeout_secs = 300
+storage_timeout_secs = 30
+shutdown_grace_secs = 30
+health_check_interval_secs = 5
+
+# The container listens on all interfaces. Mount certificates and set cert_file and key_file
+# (and client_ca_file for mutual TLS) in production; allow_plaintext is for local compose only.
+[tls]
+# cert_file = "/run/secrets/jr-logd-tls-cert"
+# key_file = "/run/secrets/jr-logd-tls-key"
+# client_ca_file = "/run/secrets/jr-logd-client-ca"
+append_without_client_cert = false
+allow_plaintext = true
+
+[telemetry]
+# otlp_endpoint = "http://localhost:4318"
+sample_ratio = 1.0
+export_timeout_secs = 10
