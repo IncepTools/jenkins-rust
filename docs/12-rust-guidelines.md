@@ -38,6 +38,7 @@ crates/
 ├── jr-common/             # foundation: config, telemetry, health, shutdown
 ├── jr-storage/            # foundation: BlobStore trait, Key, backends
 │   └── tests/contract.rs  # every backend passes the same tests
+├── jr-proto/              # foundation: gRPC code generated from /proto (protox, no protoc)
 └── jr-logd/               # service: library (core logic) + binary (process wiring)
     ├── src/lib.rs         # all logic lives in the library, so it is testable
     ├── src/main.rs        # thin: config → telemetry → storage → server → shutdown
@@ -68,11 +69,12 @@ until work on it starts.
 | 2 | `jr-storage`: `Key`, `BlobStore`, memory + local FS backends, contract tests | **Done** |
 | 3 | `jr-logd` core: segments, manifest, byte-exact reads, resume, delete, model tests | **Done** |
 | 4 | `jr-logd` binary: config, health, graceful shutdown | **Done** (no API yet) |
-| 5 | `jr-proto` + `jr-logd` gRPC API (`Open`, `Append` stream, `Read`, `Tail`, `Close`, `Delete`) | Next |
-| 6 | `jr-storage` object-store backend (S3/GCS/Azure via `object_store`) passing the same contract tests | Next |
-| 7 | Java adapter `jr-logd-adapter` (`LogStorageFactory`) and the shadow stage ([§10.3](10-migration-plan.md#103-the-migration-ladder)) | After 5 |
-| 8 | Metrics (Prometheus) and tracing export in `jr-common` | With 5 |
-| 9 | Next services in roadmap order: `jr-artifacts`, `jr-fingerprints`, `jr-events` | Phase 1 |
+| 5 | `jr-proto` + `jr-logd` gRPC API (`Open`, `Append` stream, `Read`, `Tail`, `Stat`, `Close`, `Delete`) | **Done** ([API](components/logd.md#grpc-api-implemented)); TLS/mTLS, gRPC health and version added; `cargo fuzz` targets (`fuzz/`) and `cargo audit` run in CI; [security review](components/logd.md#security-review): only the token format is open ([ADR-0005](adr/0005-logd-write-tokens.md), Proposed) |
+| 6 | `jr-storage` object-store backend (S3/GCS/Azure via `object_store`) passing the same contract tests | **Done** (`ObjectStoreBackend`, cargo feature `object-store`; cloud features `aws`, `gcp`, `azure`) |
+| 7 | Java adapter `jr-logd-adapter` (`LogStorageFactory`) and the shadow stage ([§10.3](10-migration-plan.md#103-the-migration-ladder)) | **Done**: stages 1 to 3 (shadow, verify, primary reads), spill and replay, automatic rollback, TLS/mTLS client and `traceparent` propagation ([adapter](components/logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback)) |
+| 8 | Metrics (Prometheus) and tracing export in `jr-common` | **Done** (`/metrics`; OTLP trace export, off by default) |
+| 8b | Phase 0 tools: `jr-bench-gen` (data generator) and `jr-bench-driver` (load driver) in `bench/` | **Done** ([bench/README](../bench/README.md)); baseline run not yet done |
+| 9 | Next services in roadmap order: `jr-artifacts`, `jr-fingerprints`, `jr-events` | `jr-artifacts` service **Done** ([API](components/artifacts.md#implemented)): uploads, atomic commit, checked ranged reads, write tokens, TLS/mTLS. `jr-fingerprints` service **Done** (gRPC API, sharded versioned records, `RangeSet` port, paginated cleanup listing, TLS/mTLS, health); Java adapters for both not started; `jr-events` not started |
 
 ## 12.4 Testing layers
 
@@ -85,6 +87,7 @@ until work on it starts.
 | Format pins | Unit tests with the exact serialised form | On-disk and wire formats don't change by accident (R9) |
 | Upstream Jenkins | `tests/upstream/` | Jenkins' own tests still pass with the adapter |
 | Golden corpus | `tests/golden/` | Edge cases are byte-identical end to end |
+| Fuzz | `fuzz/` (cargo-fuzz, nightly; not a workspace member) | Parsers of untrusted input never panic and keep their invariants; run nightly in CI, 60 s per target |
 
 ## 12.5 How much to test, and when
 

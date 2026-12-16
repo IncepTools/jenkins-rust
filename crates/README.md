@@ -4,20 +4,28 @@ The Rust workspace. Build order follows dependencies: foundation first, then ser
 
 | Crate | Kind | Status | Purpose |
 |---|---|---|---|
-| [`jr-common`](jr-common/) | library | **Foundation, implemented** | Config loading, structured logging, `/healthz` + `/readyz`, graceful shutdown |
+| [`jr-common`](jr-common/) | library | **Foundation, implemented** | Config loading, structured logging, `/healthz` + `/readyz`, Prometheus `/metrics`, graceful shutdown |
 | [`jr-storage`](jr-storage/) | library | **Foundation, implemented** | `BlobStore` trait, validated `Key` (path-traversal safe), memory + local-FS backends |
-| [`jr-logd`](jr-logd/) | library + binary | **Core implemented**; gRPC API next | Segmented, zstd-compressed, byte-exact console log storage |
+| [`jr-proto`](jr-proto/) | library | **Implemented** | Generated gRPC code (tonic + prost) for the contracts in [`/proto`](../proto/); built with `protox`, no system `protoc` |
+| [`jr-logd`](jr-logd/) | library + binary | **Core and gRPC API implemented** | Segmented, zstd-compressed, byte-exact console log storage, served over gRPC |
+| [`jr-artifacts`](jr-artifacts/) | library + binary | **Service implemented** (adapter pending) | JEP-202 artifact storage over gRPC: per-file uploads, atomic manifest commit, SHA-256-checked ranged reads; see [design](../docs/components/artifacts.md) |
+| [`jr-fingerprints`](jr-fingerprints/) | library + binary | **Service implemented** (adapter pending) | JEP-226 fingerprint storage over gRPC; see [design](../docs/components/fingerprints.md) |
+| [`jr-bench-gen`](../bench/gen/) | library + binary | **Implemented** (Phase 0) | Deterministic synthetic `JENKINS_HOME` generator |
+| [`jr-bench-driver`](../bench/driver/) | library + binary | **Implemented** (Phase 0) | Load driver: build triggers, page reads, signed webhooks; latency report |
+
+The two `jr-bench-*` crates are workspace members outside `crates/` and depend on no other
+`jr-` crate.
 
 Planned, created only when work on them starts (see [docs/04-roadmap.md](../docs/04-roadmap.md)):
-`jr-proto` (gRPC contracts), `jr-artifacts`, `jr-fingerprints`, `jr-events`, `jr-history`,
+`jr-events`, `jr-history`,
 `jr-xml`, `jr-jenkinsfile`, `jr-vmm`.
 
 ## Dependency rules
 
 ```
-jr-common   jr-storage          ← foundation: depend on no other jr- crate
-     ▲          ▲
-     └── jr-logd ┘              ← services: depend on foundation crates only
+jr-common   jr-storage   jr-proto     ← foundation: depend on no other jr- crate
+     ▲          ▲           ▲
+     └───── jr-logd ────────┘          ← services: depend on foundation crates only
 ```
 
 - Foundation crates never depend on service crates.

@@ -9,6 +9,10 @@ Phase 0: Measure            ██████ (2–4 weeks)
 Phase 1: Sidecars                  ████████████████████████ (3–6 months)
 Phase 2: JEP-level changes                                  ████████████████████████████████ (6–12 months)
 Phase 3: Rust controller (optional)                                                         ··········· (open-ended)
+
+Parallel tracks:
+MicroVM track (§4.6a)              ··········████████████████████████████████
+Native features track (§4.6b)                    ··········████████████████████████████████
 ```
 
 Each phase has an **exit gate**. The next phase starts only when the gate is met. If Phase 0
@@ -30,6 +34,16 @@ shows that the planned components wouldn't help, the plan changes. That is the p
 | 0.4 | Load driver | Triggers builds, hits UI and API pages, sends webhooks at a set rate |
 | 0.5 | Profiling runs | JFR + async-profiler (CPU, alloc, lock, wall) for each scenario |
 | 0.6 | Baseline report | `bench/reports/baseline-<jenkins-version>.md`: numbers, flame graphs, top 5 bottlenecks |
+
+**Status (2026-12-16):**
+
+| # | Status |
+|---|---|
+| 0.1 | Done: `bench/` with README, report template |
+| 0.2 | Done: `jr-bench-gen` ([bench/README](../bench/README.md)); no multibranch jobs, actions limited to causes |
+| 0.3 | Partial: placeholder `bench/plugins.txt`; ranking by install count and version pins still to do |
+| 0.4 | Done: `jr-bench-driver` (builds, pages, signed webhooks); k6 is not scripted |
+| 0.5, 0.6 | Not started: need a real Jenkins with plugins downloaded (commands in [bench/README](../bench/README.md)) |
 
 ### Exit gate
 
@@ -121,6 +135,11 @@ that never work.
 **Main risks:** API surface size, Stapler/Jelly UI coverage, contributor time. Only start
 with an explicit go/no-go ADR.
 
+**Blueprint:** if Phase 3 starts, it is built from the modules in
+[Feature gap analysis §14.4](14-feature-gap-analysis.md#144-native-track-blueprint-phase-3)
+(typed YAML pipelines with a DAG engine, PostgreSQL state, SSO and policy RBAC, OCI and Wasm
+extensions, a single `server`/`worker`/`lint` binary). Each module grows from a Phase 1–2 crate.
+
 ---
 
 ## 4.6 Milestone checklist
@@ -152,12 +171,40 @@ is in the [Migration plan](10-migration-plan.md#108-mapping-to-the-roadmap).
 
 Details: [MicroVM isolation](11-microvm-isolation.md#1111-plan-and-milestones).
 
+## 4.6b Native features track
+
+Capabilities that Jenkins core leaves to plugins, added as **opt-in** components on public
+extension points ([ADR-0004](adr/0004-native-feature-scope.md),
+[gap analysis](14-feature-gap-analysis.md)). Ordered by value, reuse and risk: cheap and additive
+first, security-critical last.
+
+| Order | Milestone | Starts after | Deliverable | Design |
+|---|---|---|---|---|
+| 1 | N1 | M2 | OpenTelemetry traces exported from every service (`jr-common`), joined with the Jenkins OpenTelemetry plugin's traces. **Status:** export and `traceparent` propagation done in `jr-common` and used by `jr-logd`; the adapter sends `traceparent` (from the Jenkins OpenTelemetry plugin's root span) on the calls for running builds; health probes and finished-build reads carry no trace context | [Architecture §3.9](03-architecture.md#39-observability) |
+| 2 | N2 | M4 (`jr-artifacts` beta) | `jr-cache` beta: `jrCache` Pipeline step, content-addressed chunks shared with artifacts | [cache](components/cache.md) |
+| 3 | N3 | M3 | `jr-audit` beta: hash-chained audit log from core listeners, admin query page | [audit](components/audit.md) |
+| 4 | N4 | M5 + N3 | `jr-provenance` beta: signed SLSA provenance per opted-in build | [provenance](components/provenance.md) |
+| 5 | N5 | Threat model reviewed | `jr-identity` beta: OIDC workload identity tokens; opt-in streaming redaction in `jr-logd` | [identity](components/identity.md) |
+
+**Why this order:**
+
+1. **Telemetry first.** It's tiny and every later component needs it to prove its benefit.
+2. **Cache next.** It gives the biggest wall-clock gain for ephemeral and microVM agents and reuses
+   `jr-storage` and `jr-artifacts`.
+3. **Audit before provenance and identity.** Both of those must write audit records.
+4. **Identity last.** It handles credentials, so it waits for a reviewed threat model.
+
+Every native-feature component meets the same Phase 1 definition of done (§4.3): off by default,
+stock behaviour when off, golden-corpus cases, upstream tests listed, security checklist passed.
+
 ## 4.7 Risks
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | Phase 0 shows planned components wouldn't help much | Medium | High | That's why Phase 0 comes first; re-plan from data |
 | Upstream rejects new extension points | Medium | High | Phase 1 needs no core changes; keep JEPs small, with Java default implementations |
+| Native-features track pulls effort away from the Phase 1 core | Medium | Medium | N2–N5 start only after their listed milestones; N1 is the only item in parallel with Phase 1 |
+| Scope creep toward a full CI/CD rewrite | Medium | High | [ADR-0004](adr/0004-native-feature-scope.md): platform replacements only inside the gated Phase 3 |
 | Upstream adds a similar feature | Low–Medium | Medium | Watch JEPs and SIG notes; contribute to theirs instead |
 | Adapter bugs break builds | Medium | High | Fallbacks, opt-in, PCT/ATH, canary on test controllers |
 | Operating extra services is a burden for admins | Medium | Medium | Single binaries, Helm chart, good health reporting |

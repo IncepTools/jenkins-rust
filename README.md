@@ -105,12 +105,25 @@ Each Rust service:
 | Component | What it replaces | Jenkins extension point | Doc |
 |---|---|---|---|
 | `jr-logd` | Console log files on controller disk | Pipeline `LogStorage` (JEP-210), `AnnotatedLargeText` for freestyle | [logd](docs/components/logd.md) |
-| `jr-artifacts` | Artifact copy through the controller | `jenkins.model.ArtifactManager` (JEP-202) | [artifacts](docs/components/artifacts.md) |
-| `jr-fingerprints` | One XML file per fingerprint | `jenkins.fingerprints.FingerprintStorage` (JEP-226) | [fingerprints](docs/components/fingerprints.md) |
+| `jr-artifacts` (service built, adapter pending) | Artifact copy through the controller | `jenkins.model.ArtifactManager` (JEP-202) | [artifacts](docs/components/artifacts.md) |
+| `jr-fingerprints` (service built, adapter pending) | One XML file per fingerprint | `jenkins.fingerprints.FingerprintStorage` (JEP-226) | [fingerprints](docs/components/fingerprints.md) |
 | `jr-history` | Disk walking for build history | `jenkins.model.lazy.AbstractLazyLoadRunMap` (needs a new JEP) | [history](docs/components/history.md) |
 | `jr-events` | Webhook handling on controller threads | Webhook endpoints, `jenkins.scm.api.SCMEvent` | [events](docs/components/events.md) |
 | `jr-jenkinsfile` | Slow, controller-side Jenkinsfile validation | Standalone CLI and language server | [jenkinsfile](docs/components/jenkinsfile.md) |
 | `jr-microvm-cloud` + `jr-vmm` | Normal build agents, **only when the microVM toggle is on** | `hudson.slaves.Cloud`, `QueueTaskDispatcher`, `JobProperty` (Kata backend first) | [runner toggle](docs/components/microvm-runner.md), [microVM plan](docs/11-microvm-isolation.md) |
+
+**Native features** add opt-in capabilities that Jenkins core leaves to plugins or scripts. They
+are additive: off means stock Jenkins ([ADR-0004](docs/adr/0004-native-feature-scope.md)).
+
+| Component | Adds | Jenkins extension point | Doc |
+|---|---|---|---|
+| `jr-cache` | Content-addressed dependency cache for ephemeral agents | New Pipeline step; `SimpleBuildWrapper` | [cache](docs/components/cache.md) |
+| `jr-audit` | Tamper-evident, hash-chained audit trail | `SecurityListener`, `SaveableListener`, `RunListener`, `ItemListener` | [audit](docs/components/audit.md) |
+| `jr-provenance` | Signed SLSA provenance per build | `RunListener`, artifact digests | [provenance](docs/components/provenance.md) |
+| `jr-identity` | Short-lived OIDC workload identity; opt-in secret redaction | Credentials API; `ConsoleLogFilter` | [identity](docs/components/identity.md) |
+
+Why these and not a YAML pipeline engine, built-in RBAC or a new plugin model: see the
+[feature gap analysis](docs/14-feature-gap-analysis.md).
 
 ## Roadmap at a glance
 
@@ -134,6 +147,11 @@ In parallel, the project uses **microVMs** (Firecracker, Cloud Hypervisor, Kata 
 - **Snapshot-restored test controllers:** a fully loaded large controller in seconds.
 
 See the [microVM plan](docs/11-microvm-isolation.md).
+
+### Native features track
+
+Also in parallel, in this order: OpenTelemetry export → `jr-cache` → `jr-audit` →
+`jr-provenance` → `jr-identity`. See [Roadmap §4.6b](docs/04-roadmap.md#46b-native-features-track).
 
 ## Repository layout
 
@@ -258,8 +276,10 @@ Start at [docs/README.md](docs/README.md). The main documents:
 11. [MicroVM isolation](docs/11-microvm-isolation.md): microVM build agents, isolated testing, snapshots
 12. [Rust guidelines](docs/12-rust-guidelines.md): top rules, workspace structure, build order, testing tiers
 13. [Development setup](docs/13-development-setup.md): install, build, run, daily workflow, troubleshooting
-14. [Architecture decisions](docs/adr/)
-15. [Glossary](docs/glossary.md)
+14. [Feature gap analysis](docs/14-feature-gap-analysis.md): what Jenkins core lacks, and which track each capability goes in
+15. [Project status](docs/15-project-status.md): every module, % done, tests and code coverage
+16. [Architecture decisions](docs/adr/)
+17. [Glossary](docs/glossary.md)
 
 ## Contributing
 

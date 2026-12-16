@@ -16,9 +16,10 @@ It is **not** a rewrite of Jenkins in Rust. Read, in order:
 3. [docs/03-architecture.md](docs/03-architecture.md)
 4. [docs/10-migration-plan.md](docs/10-migration-plan.md): the zero-functional-change rules
 
-Current status: **foundation built**. `jr-common`, `jr-storage` and the `jr-logd` core exist in
-`crates/`. Other planned crates don't exist yet: don't create them unless the task asks for that
-component, and follow the build order in [docs/12-rust-guidelines.md §12.3](docs/12-rust-guidelines.md#123-build-order-main-things-first).
+Current status: **foundation built**. `jr-common`, `jr-storage`, `jr-proto`, `jr-logd` (service and
+Java adapter), and the `jr-artifacts` and `jr-fingerprints` services (no Java adapters yet) exist in
+`crates/`; the Phase 0 tools are in `bench/`. Other planned crates don't exist yet: don't create
+them unless the task asks for that component, and follow the build order in [docs/12-rust-guidelines.md §12.3](docs/12-rust-guidelines.md#123-build-order-main-things-first).
 
 ## 2. Non-negotiable rules
 
@@ -60,7 +61,6 @@ component, and follow the build order in [docs/12-rust-guidelines.md §12.3](doc
 **Read [docs/12-rust-guidelines.md](docs/12-rust-guidelines.md) first.** Its top rules R1–R15
 always apply. The most important: byte-exact behaviour, never panic on runtime data, no `unsafe`,
 everything bounded, timeouts everywhere, never block the async runtime, validate input at the boundary.
-
 
 - Stable Rust; `cargo fmt`; `cargo clippy --all-targets -- -D warnings` must be clean.
 - `#![forbid(unsafe_code)]` unless the crate truly needs `unsafe`. Every `unsafe` block gets a
@@ -137,6 +137,10 @@ it is submitted. Never paste code from sources with incompatible licences.
 
 - Don't propose rewriting the Jenkins controller, Queue, UI, Pipeline engine or Remoting in Rust.
   These stay in Java by design ([ADR-0001](docs/adr/0001-incremental-strangler-over-rewrite.md)).
+- Don't add a second pipeline language, permission system, state database or plugin model
+  inside Jenkins. New capabilities go in as opt-in components on public extension points;
+  platform replacements belong to the gated Phase 3 only
+  ([ADR-0004](docs/adr/0004-native-feature-scope.md), [gap analysis](docs/14-feature-gap-analysis.md)).
 - Don't load Rust into the JVM through JNI or FFM; services run out of process
   ([ADR-0002](docs/adr/0002-out-of-process-grpc-over-jni.md)).
 - Don't add a hard dependency on one cloud provider; storage goes through the `object_store` abstraction.

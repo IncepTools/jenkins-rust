@@ -1,7 +1,7 @@
 # Documentation
 
 This folder holds the design of Jenkins Rust. Nothing described here is built yet unless a
-document says otherwise.
+document says otherwise; [Project status](15-project-status.md) lists what is built.
 
 ## Reading order
 
@@ -20,6 +20,8 @@ document says otherwise.
 | 11 | [MicroVM isolation](11-microvm-isolation.md) | microVM build agents, isolated testing, snapshot use cases |
 | 12 | [Rust guidelines](12-rust-guidelines.md) | the top rules for Rust code, workspace structure, build order, testing tiers |
 | 13 | [Development setup](13-development-setup.md) | how to install, build, run and work on the project |
+| 14 | [Feature gap analysis](14-feature-gap-analysis.md) | what Jenkins core lacks, what we add as opt-in components, and what waits for Phase 3 |
+| 15 | [Project status](15-project-status.md) | how far the migration has got: every module, % done, tests and coverage |
 | – | [Architecture decisions](adr/) | why key choices were made |
 | – | [Glossary](glossary.md) | Jenkins and project terms |
 
@@ -34,6 +36,10 @@ document says otherwise.
 | `jr-history`: build history index | 2 | [history.md](components/history.md) |
 | `jr-jenkinsfile`: Jenkinsfile parser, linter and language server | 2 | [jenkinsfile.md](components/jenkinsfile.md) |
 | `jr-microvm-cloud`: microVM runner toggle | 1–2 | [microvm-runner.md](components/microvm-runner.md) |
+| `jr-cache`: content-addressed dependency cache | 1.5 | [cache.md](components/cache.md) |
+| `jr-audit`: tamper-evident audit trail | 1.5 | [audit.md](components/audit.md) |
+| `jr-provenance`: SLSA provenance and signing | 2 | [provenance.md](components/provenance.md) |
+| `jr-identity`: workload identity and secret redaction | 2 | [identity.md](components/identity.md) |
 
 ## Conventions for these docs
 

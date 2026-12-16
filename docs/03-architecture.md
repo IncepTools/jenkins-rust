@@ -57,6 +57,10 @@ crates/
 ├── jr-events/        # webhook gateway
 ├── jr-history/       # build history index (Phase 2)
 ├── jr-jenkinsfile/   # Jenkinsfile parser, linter, LSP (Phase 2)
+├── jr-cache/         # content-addressed dependency cache (Phase 1.5, native features)
+├── jr-audit/         # hash-chained audit trail (Phase 1.5, native features)
+├── jr-provenance/    # SLSA provenance and signing (Phase 2, native features)
+├── jr-identity/      # OIDC workload identity, redaction (Phase 2, native features)
 └── jr-xml/           # read/write XStream-format XML for import/export (quick-xml)
 ```
 
@@ -103,7 +107,7 @@ All Java↔Rust interfaces are defined in Protocol Buffers under `/proto`, versi
 
 ```
 proto/
-├── jr/common/v1/health.proto
+├── jr/common/v1/info.proto        # version; health is the standard grpc.health.v1
 ├── jr/logd/v1/logd.proto
 ├── jr/artifacts/v1/artifacts.proto
 ├── jr/fingerprints/v1/fingerprints.proto
@@ -114,8 +118,10 @@ Rules:
 
 - **Backwards compatible within a major version.** Fields are added, never renumbered or removed.
   `buf breaking` runs in CI.
-- An adapter declares the minimum service version it needs. The service reports its version in
-  the `Health` call, and the adapter refuses to enable itself on a mismatch.
+- An adapter declares the minimum service version it needs. The service reports its version
+  and API packages in `jr.common.v1.InfoService/GetInfo`, and the adapter refuses to enable
+  itself on a mismatch. Liveness and readiness use the standard `grpc.health.v1.Health`
+  service, which grpc-java and Kubernetes gRPC probes understand without extra code.
 - Identifiers use Jenkins' own names: job full name (`folder/sub/job`), build number, and the
   node's display name, so logs on both sides line up.
 
@@ -126,7 +132,7 @@ Rules:
 | Adapter → service (control plane) | mTLS, or a Unix domain socket with file permissions when on the same host |
 | Agent → service (data plane) | Short-lived signed token (e.g. 15 minutes) issued by the adapter after a Jenkins permission check, scoped to one build and one operation |
 | Webhook sender → `jr-events` | Each SCM provider's signature (e.g. GitHub `X-Hub-Signature-256`) |
-| Prometheus → service | Separate metrics port, no data access |
+| Prometheus → service | `/metrics` on the health HTTP port; no data access, never on the gRPC port |
 
 Details and the threat model are in [Security](08-security.md).
 
@@ -180,7 +186,10 @@ on the network.
 Every service exposes:
 
 - `/healthz` (process alive) and `/readyz` (backend reachable),
-- Prometheus metrics on a separate port: request rate, latency histograms, bytes in and out,
+- Prometheus metrics at `/metrics` on the same HTTP port as the health endpoints (never on the gRPC port): request rate, latency histograms, bytes in and out,
   backend errors, queue depth,
 - structured JSON logs with `trace_id`, job full name, and build number,
-- OpenTelemetry traces that join up with the Jenkins OpenTelemetry plugin's traces.
+- OpenTelemetry traces that join up with the Jenkins OpenTelemetry plugin's traces. Export is
+  off by default and uses OTLP/HTTP. Turn it on with `[telemetry] otlp_endpoint` in the service
+  config or the standard `OTEL_EXPORTER_OTLP_ENDPOINT` variable. Each gRPC call gets a span whose
+  parent is the caller's W3C `traceparent` header (`jr-common`, `telemetry` module).
