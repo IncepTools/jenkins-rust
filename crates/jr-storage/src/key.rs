@@ -51,7 +51,10 @@ impl Key {
         {
             return Err(KeyError::BadChar(c));
         }
-        if key.split('/').any(|s| s.is_empty() || s == "." || s == "..") {
+        if key
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == "..")
+        {
             return Err(KeyError::BadSegment);
         }
         if key.ends_with(RESERVED_SUFFIX) {
@@ -89,7 +92,12 @@ mod tests {
 
     #[test]
     fn accepts_normal_keys() {
-        for k in ["a", "builds/6a6f62/42/manifest.json", "seg-000001.zst", "A_b-c.d/e"] {
+        for k in [
+            "a",
+            "builds/6a6f62/42/manifest.json",
+            "seg-000001.zst",
+            "A_b-c.d/e",
+        ] {
             assert!(Key::new(k).is_ok(), "{k}");
         }
     }
@@ -104,14 +112,23 @@ mod tests {
 
     #[test]
     fn rejects_forbidden_characters() {
-        for (k, c) in [("a b", ' '), ("a\\b", '\\'), ("a:b", ':'), ("é", 'é'), ("a\0b", '\0')] {
+        for (k, c) in [
+            ("a b", ' '),
+            ("a\\b", '\\'),
+            ("a:b", ':'),
+            ("é", 'é'),
+            ("a\0b", '\0'),
+        ] {
             assert_eq!(Key::new(k), Err(KeyError::BadChar(c)), "{k:?}");
         }
     }
 
     #[test]
     fn rejects_too_long() {
-        assert_eq!(Key::new("a".repeat(MAX_KEY_LEN + 1)), Err(KeyError::TooLong));
+        assert_eq!(
+            Key::new("a".repeat(MAX_KEY_LEN + 1)),
+            Err(KeyError::TooLong)
+        );
         assert!(Key::new("a".repeat(MAX_KEY_LEN)).is_ok());
     }
 

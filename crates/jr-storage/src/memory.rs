@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::future::{Future, ready};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::Bytes;
@@ -24,26 +25,28 @@ impl MemoryStore {
 }
 
 impl BlobStore for MemoryStore {
-    async fn put(&self, key: &Key, data: Bytes) -> Result<(), StorageError> {
+    // Nothing here awaits, so each method returns an already-completed future.
+    fn put(&self, key: &Key, data: Bytes) -> impl Future<Output = Result<(), StorageError>> + Send {
         self.lock().insert(key.clone(), data);
-        Ok(())
+        ready(Ok(()))
     }
 
-    async fn get(&self, key: &Key) -> Result<Option<Bytes>, StorageError> {
-        Ok(self.lock().get(key).cloned())
+    fn get(&self, key: &Key) -> impl Future<Output = Result<Option<Bytes>, StorageError>> + Send {
+        ready(Ok(self.lock().get(key).cloned()))
     }
 
-    async fn delete(&self, key: &Key) -> Result<(), StorageError> {
+    fn delete(&self, key: &Key) -> impl Future<Output = Result<(), StorageError>> + Send {
         self.lock().remove(key);
-        Ok(())
+        ready(Ok(()))
     }
 
-    async fn list(&self, prefix: &Key) -> Result<Vec<Key>, StorageError> {
-        Ok(self
+    fn list(&self, prefix: &Key) -> impl Future<Output = Result<Vec<Key>, StorageError>> + Send {
+        let keys = self
             .lock()
             .keys()
             .filter(|k| k.as_str().starts_with(prefix.as_str()))
             .cloned()
-            .collect())
+            .collect();
+        ready(Ok(keys))
     }
 }

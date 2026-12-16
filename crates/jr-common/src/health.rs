@@ -63,7 +63,10 @@ mod tests {
     #[tokio::test]
     async fn readyz_reflects_flag() {
         let r = Readiness::new();
-        assert_eq!(readyz(State(r.clone())).await, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            readyz(State(r.clone())).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
         r.set(true);
         assert_eq!(readyz(State(r)).await, StatusCode::OK);
     }

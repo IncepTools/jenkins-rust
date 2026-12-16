@@ -1,6 +1,6 @@
 [package]
 name = "jr-storage"
-description = "Storage abstraction for jr- services: validated keys, local filesystem and in-memory backends."
+description = "Storage abstraction for jr- services: validated keys, local filesystem, in-memory and object-store backends."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,17 @@ publish.workspace = true
 bytes = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+object_store = { workspace = true, optional = true, features = ["fs"] }
+futures-util = { workspace = true, optional = true }
+
+[features]
+default = []
+# `ObjectStoreBackend`: any `object_store::ObjectStore` (in-memory and local filesystem built in).
+object-store = ["dep:object_store", "dep:futures-util"]
+# Cloud backends. Each pulls in an HTTP client; none is enabled by default.
+aws = ["object-store", "object_store/aws"]
+gcp = ["object-store", "object_store/gcp"]
+azure = ["object-store", "object_store/azure"]
 
 [dev-dependencies]
 tempfile = { workspace = true }

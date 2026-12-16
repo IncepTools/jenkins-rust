@@ -8,5 +8,11 @@
   // Allow duplicate headings in different sections (e.g. "Open questions")
   "MD024": { "siblings_only": true },
   // Fenced code blocks may omit a language for ASCII diagrams
-  "MD040": false
+  "MD040": false,
+  // Compact tables (|---|) are the house style; newer markdownlint versions flag them
+  "MD060": false,
+  // Bold labels are used as sub-labels inside sections on purpose
+  "MD036": false,
+  // The pull request template starts at "##" because GitHub shows it inside a page
+  "MD041": false
 }

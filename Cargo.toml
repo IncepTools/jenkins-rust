@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "bench/gen", "bench/driver"]
 
 [workspace.package]
 version = "0.0.0"
@@ -15,11 +15,46 @@ publish = false
 # Internal
 jr-common = { path = "crates/jr-common" }
 jr-storage = { path = "crates/jr-storage" }
+jr-proto = { path = "crates/jr-proto" }
 
 # Runtime and I/O
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "fs", "io-util", "sync", "time", "net"] }
 bytes = "1"
 axum = "0.8"
+
+# Object storage (jr-storage `object-store` feature). Cloud backends are opt-in features.
+# 0.14.0–0.14.2 keep rust-version 1.85; the MSRV-aware resolver (resolver 3) picks one of them.
+object_store = { version = "0.14", default-features = false }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+
+# gRPC (jr-proto, services). protox compiles .proto files in pure Rust: no system protoc.
+# `tls-ring`: TLS and mTLS on gRPC ports through rustls with the ring provider.
+tonic = { version = "0.14", features = ["tls-ring"] }
+tonic-prost = "0.14"
+tonic-prost-build = "0.14"
+# Standard `grpc.health.v1` service (understood by grpc-java and Kubernetes gRPC probes).
+tonic-health = "0.14"
+# Named directly only to pick rustls' crypto provider: with jr-storage's cloud features, rustls has
+# both `ring` and `aws-lc-rs` compiled in and cannot choose one by itself.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+prost = "0.14"
+protox = "0.10"
+tokio-stream = { version = "0.1", features = ["net"] }
+
+# Security: write tokens (HMAC-SHA256) and random keys
+hmac = "0.12"
+sha2 = "0.10"
+getrandom = "0.3"
+
+# Metrics (Prometheus text format, served by the health router)
+metrics = "0.25"
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
+
+# Trace export (OpenTelemetry over OTLP/HTTP, off unless an endpoint is configured)
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client"] }
+tracing-opentelemetry = { version = "0.34", default-features = false }
 
 # Data
 serde = { version = "1", features = ["derive"] }
@@ -37,6 +72,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"]
 # Tests only
 proptest = "1"
 tempfile = "3"
+# Throwaway TLS certificates generated at test time (no key files in the repository).
+# x509-cert builds the certificates; ring (already used by rustls) makes and signs with the keys.
+# Not rcgen (its `time` dependency has an advisory whose fix needs Rust 1.88) and not p256
+# (crypto-bigint 0.5 has an unfixed advisory).
+x509-cert = { version = "0.2", features = ["builder", "pem"] }
+ring = "0.17"
+signature = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

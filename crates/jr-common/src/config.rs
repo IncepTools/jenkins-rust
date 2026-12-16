@@ -73,7 +73,13 @@ mod tests {
         let mut f = tempfile::NamedTempFile::new().unwrap();
         writeln!(f, "port = 8080").unwrap();
         let cfg: Sample = load_config(Some(f.path())).unwrap();
-        assert_eq!(cfg, Sample { name: String::new(), port: 8080 });
+        assert_eq!(
+            cfg,
+            Sample {
+                name: String::new(),
+                port: 8080
+            }
+        );
     }
 
     #[test]

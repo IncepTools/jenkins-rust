@@ -20,8 +20,13 @@ impl LocalFsStore {
     /// Uses `root` as the store directory, creating it if needed.
     pub async fn open(root: impl Into<PathBuf>) -> Result<Self, StorageError> {
         let root = root.into();
-        tokio::fs::create_dir_all(&root).await.map_err(|source| io(&root, source))?;
-        Ok(Self { root, tmp_counter: AtomicU64::new(0) })
+        tokio::fs::create_dir_all(&root)
+            .await
+            .map_err(|source| io(&root, source))?;
+        Ok(Self {
+            root,
+            tmp_counter: AtomicU64::new(0),
+        })
     }
 
     fn path_of(&self, key: &Key) -> PathBuf {
@@ -31,18 +36,25 @@ impl LocalFsStore {
 }
 
 fn io(path: &Path, source: std::io::Error) -> StorageError {
-    StorageError::Io { path: path.to_path_buf(), source }
+    StorageError::Io {
+        path: path.to_path_buf(),
+        source,
+    }
 }
 
 impl BlobStore for LocalFsStore {
     async fn put(&self, key: &Key, data: Bytes) -> Result<(), StorageError> {
         let path = self.path_of(key);
         if let Some(parent) = path.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|e| io(parent, e))?;
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| io(parent, e))?;
         }
         let n = self.tmp_counter.fetch_add(1, Ordering::Relaxed);
         let tmp = path.with_extension(format!("{}.{n}{TMP_SUFFIX}", std::process::id()));
-        tokio::fs::write(&tmp, &data).await.map_err(|e| io(&tmp, e))?;
+        tokio::fs::write(&tmp, &data)
+            .await
+            .map_err(|e| io(&tmp, e))?;
         if let Err(e) = tokio::fs::rename(&tmp, &path).await {
             let _ = tokio::fs::remove_file(&tmp).await;
             return Err(io(&path, e));
@@ -85,8 +97,12 @@ impl BlobStore for LocalFsStore {
                     stack.push(path);
                     continue;
                 }
-                let Ok(rel) = path.strip_prefix(&self.root) else { continue };
-                let rel = rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+                let Ok(rel) = path.strip_prefix(&self.root) else {
+                    continue;
+                };
+                let rel = rel
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/");
                 if rel.ends_with(TMP_SUFFIX) {
                     continue;
                 }

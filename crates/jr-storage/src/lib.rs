@@ -5,13 +5,15 @@
 //!
 //! - [`MemoryStore`]: in-memory, for tests.
 //! - [`LocalFsStore`]: a directory on local disk, with atomic writes.
-//!
-//! Object-storage backends (S3, GCS, Azure) are added later behind the same trait.
+//! - `ObjectStoreBackend` (cargo feature `object-store`): any `object_store::ObjectStore`.
+//!   Add the `aws`, `gcp` or `azure` feature for S3, Google Cloud Storage or Azure Blob Storage.
 
 mod error;
 mod key;
 mod local;
 mod memory;
+#[cfg(feature = "object-store")]
+mod objstore;
 
 use std::future::Future;
 
@@ -21,6 +23,11 @@ pub use error::StorageError;
 pub use key::{Key, KeyError, MAX_KEY_LEN};
 pub use local::LocalFsStore;
 pub use memory::MemoryStore;
+/// Re-export, so users build stores with the same `object_store` version this crate uses.
+#[cfg(feature = "object-store")]
+pub use object_store;
+#[cfg(feature = "object-store")]
+pub use objstore::{DEFAULT_OBJECT_STORE_TIMEOUT, ObjectStoreBackend};
 
 /// A store of immutable-by-convention blobs addressed by [`Key`].
 ///

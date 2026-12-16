@@ -9,15 +9,18 @@
 
 CRATE ?=
 PKG := $(if $(CRATE),-p $(CRATE),--workspace)
+# Optional cargo features (for example jr-storage's object-store backend) are built and tested
+# too. Cloud features compile their HTTP clients; tests never contact a real cloud service.
+FEATURES ?= --all-features
 CARGO ?= cargo
 
-.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny run-logd docker-logd up clean
+.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints docker-logd up clean
 
 help:
 	@sed -n '1,8p' Makefile
 	@echo
 	@echo "Setup:   make setup (dry run: scripts/setup.sh) | make doctor | make hooks"
-	@echo "Run:     make run-logd | make docker-logd | make up"
+	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make docker-logd | make up"
 
 setup:
 	scripts/setup.sh --yes
@@ -30,16 +33,16 @@ hooks:
 	@echo "git hooks installed (scripts/git-hooks)"
 
 check:
-	$(CARGO) check $(PKG) --all-targets
+	$(CARGO) check $(PKG) $(FEATURES) --all-targets
 
 fmt:
 	$(CARGO) fmt --all
 
 clippy:
-	$(CARGO) clippy $(PKG) --all-targets -- -D warnings
+	$(CARGO) clippy $(PKG) $(FEATURES) --all-targets -- -D warnings
 
 quick: fmt clippy
-	PROPTEST_CASES=32 $(CARGO) test $(PKG)
+	PROPTEST_CASES=32 $(CARGO) test $(PKG) $(FEATURES)
 
 manifest-check:
 	@if [ -f jenkins/pom.xml ]; then python3 tests/upstream/run_upstream_tests.py --check; \
@@ -51,22 +54,32 @@ docs-check:
 
 test:
 	$(CARGO) fmt --all -- --check
-	$(CARGO) clippy --workspace --all-targets -- -D warnings
-	$(CARGO) test --workspace
+	$(CARGO) clippy --workspace $(FEATURES) --all-targets -- -D warnings
+	$(CARGO) test --workspace $(FEATURES)
 	$(MAKE) manifest-check docs-check
 
 deny:
 	$(CARGO) deny check
 
+# Line coverage per file. Needs: cargo install cargo-llvm-cov; rustup component add llvm-tools-preview
+coverage:
+	$(CARGO) llvm-cov $(PKG) $(FEATURES) --locked --summary-only
+
 ci: test deny
 
 nightly:
-	PROPTEST_CASES=20000 $(CARGO) test --workspace --release
+	PROPTEST_CASES=20000 $(CARGO) test --workspace $(FEATURES) --release
 	@for c in jr-logd jr-artifacts jr-fingerprints jr-history jr-microvm-cloud; do \
 	  python3 tests/upstream/run_upstream_tests.py --component $$c --run || exit 1; done
 
 run-logd:
 	$(CARGO) run -p jr-logd -- --config config/jr-logd.example.toml
+
+run-artifacts:
+	$(CARGO) run -p jr-artifacts -- --config config/jr-artifacts.example.toml
+
+run-fingerprints:
+	$(CARGO) run -p jr-fingerprints -- --config config/jr-fingerprints.example.toml
 
 docker-logd:
 	docker build -f docker/jr-logd.Dockerfile -t jr-logd:dev .
