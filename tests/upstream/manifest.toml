@@ -21,9 +21,19 @@ tests = [
   { module = "test", class = "hudson.console.AnnotatedLargeTextTest" },
   { module = "test", class = "hudson.console.ConsoleAnnotatorTest" },
   { module = "test", class = "hudson.model.RunTest" },
+  # The adapter adds an AdministrativeMonitor (core extension point).
+  { module = "test", class = "jenkins.management.AdministrativeMonitorsConfigurationTest" },
+  { module = "test", class = "jenkins.management.AdministrativeMonitorsDecoratorTest" },
 ]
-# Pipeline log storage (JEP-210) is tested in the workflow-api plugin, not core.
-external = ["jenkinsci/workflow-api-plugin: org.jenkinsci.plugins.workflow.log.* tests"]
+# Pipeline log storage (JEP-210) is tested in the workflow-api plugin, not core. Class names
+# checked in workflow-api 1429.v7a_1b_efb_a_f7c5 (tests jar). The adapter's own JenkinsRule tests
+# are in java-adapters/jr-logd-adapter/src/test.
+external = [
+  "jenkinsci/workflow-api-plugin: org.jenkinsci.plugins.workflow.log.FileLogStorageTest",
+  "jenkinsci/workflow-api-plugin: org.jenkinsci.plugins.workflow.log.LogStorageTestBase (base class to run against the adapter's storage)",
+  "jenkinsci/workflow-api-plugin: org.jenkinsci.plugins.workflow.log.TaskListenerDecoratorTest",
+  "jenkinsci/workflow-api-plugin: org.jenkinsci.plugins.workflow.log.TaskListenerDecoratorOrderTest",
+]
 
 [[component]]
 name = "jr-artifacts"

@@ -1,0 +1,5 @@
+<?jelly escape-by-default='true'?>
+<div>
+  Sends Pipeline console logs to the jr-logd service (JEP-210 log storage). Off by default; while
+  off, Pipeline builds use the stock file log storage, unchanged.
+</div>

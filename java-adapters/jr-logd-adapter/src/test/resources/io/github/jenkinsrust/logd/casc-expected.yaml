@@ -1,0 +1,12 @@
+address: "localhost:7411"
+allowPlaintext: true
+autoRollback: false
+deadlineSeconds: 7
+enabled: true
+incompleteThresholdPercent: "2.5"
+minBuildsForRates: 50
+mismatchThresholdPercent: "0.5"
+mode: PRIMARY
+tlsClientCredentialsId: "jr-logd-client"
+tlsEnabled: true
+tlsServerCaCertificate: "test-ca-placeholder"

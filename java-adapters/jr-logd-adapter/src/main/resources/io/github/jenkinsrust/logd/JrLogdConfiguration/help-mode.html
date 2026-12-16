@@ -1,0 +1,8 @@
+<div>
+  <p><b>Shadow</b>: the stock log file stays the source of truth and is what users see. A copy of
+  every byte is sent to jr-logd in the background and compared (length and SHA-256) at the end of
+  the build. Failures in jr-logd never affect the build.</p>
+  <p><b>Primary</b>: as Shadow, and for finished builds whose copy matched, plain and raw console
+  text is read from jr-logd. Any read error falls back to the stock file. The stock file is still
+  written. HTML console rendering and per-step logs keep using the stock file.</p>
+</div>

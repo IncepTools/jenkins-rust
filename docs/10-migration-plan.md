@@ -114,6 +114,15 @@ happens:
 | `jr-edge` | Serve assets from Rust for a % of requests | Body hash + `Cache-Control`/`ETag` equality | Never cache authenticated, per-user pages |
 | `jr-history` | Index built from `RunListener` events + backfill scan | Query results equal to the same query done over `Run` objects | Backfill must be idempotent and throttled |
 
+**`jr-logd` as built.** Stage 2 keeps writes asynchronous, not synchronous as the §10.3 table
+says: a synchronous network write per console line would let a slow service slow the build.
+Instead the adapter compares the whole log (length and SHA-256) at build end and spills to a
+local file while the service is down, which gives the same evidence that nothing was lost.
+Per-step log comparison is not possible yet (the v1 contract has no per-step offsets). The
+rollback triggers implemented are the mismatch and incomplete-copy rates; error rate, latency
+and version-mismatch rollback while running are still open. Details:
+[jr-logd adapter](components/logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback).
+
 ---
 
 ## 10.5 Equivalence verification

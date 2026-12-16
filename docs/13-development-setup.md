@@ -258,3 +258,4 @@ rust-analyzer with `check.command = "clippy"`, and EditorConfig support.
 | `jenkins/` is empty | `git submodule update --init --depth 1 jenkins` |
 | Port 7410 already in use | Change `listen` in your config file |
 | Hooks don't run | `make hooks`, then check `git config core.hooksPath` |
+| `Unknown packaging: hpi` when building a Java adapter with Ubuntu/Debian's `maven` package | Use the Maven wrapper: `./mvnw -B -ntp verify` in the adapter folder. The distribution package ships Eclipse Sisu 0.3.5, which does not load the `hpi` packaging that `maven-hpi-plugin` registers; Apache Maven (Sisu 1.0.0) does. See [`java-adapters/README.md`](../java-adapters/README.md#build) |

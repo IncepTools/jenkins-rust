@@ -1,0 +1,14 @@
+unclassified:
+  jrLogd:
+    enabled: true
+    address: "localhost:7411"
+    mode: PRIMARY
+    deadlineSeconds: 7
+    autoRollback: false
+    mismatchThresholdPercent: 0.5
+    incompleteThresholdPercent: 2.5
+    minBuildsForRates: 50
+    tlsEnabled: true
+    tlsServerCaCertificate: "test-ca-placeholder"
+    tlsClientCredentialsId: "jr-logd-client"
+    allowPlaintext: true

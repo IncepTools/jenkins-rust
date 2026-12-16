@@ -1,0 +1,9 @@
+<div>
+  Encrypt the gRPC channel to jr-logd with TLS. Turn this on when jr-logd has a
+  <code>[tls]</code> table with <code>cert_file</code> and <code>key_file</code>.
+  The server certificate must name the host in the service address.
+  <p>
+  With TLS off, the channel is plaintext, which the adapter allows only to a loopback address
+  (<code>localhost</code>, <code>127.0.0.0/8</code>, <code>::1</code>) unless
+  "Allow plaintext" is ticked.
+</div>
