@@ -1,0 +1,23 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<build>
+  <actions>
+    <hudson.model.CauseAction>
+      <causeBag class="linked-hash-map">
+        <entry>
+          <hudson.triggers.TimerTrigger_-TimerTriggerCause/>
+          <int>1</int>
+        </entry>
+      </causeBag>
+    </hudson.model.CauseAction>
+  </actions>
+  <queueId>7</queueId>
+  <timestamp>1767229696940</timestamp>
+  <startTime>1767229696962</startTime>
+  <result>UNSTABLE</result>
+  <duration>249232</duration>
+  <charset>UTF-8</charset>
+  <keepLog>false</keepLog>
+  <builtOn></builtOn>
+  <workspace>/var/jenkins_home/workspace/folder-0001/job-00004</workspace>
+  <scm class="hudson.scm.NullChangeLogParser"/>
+</build>

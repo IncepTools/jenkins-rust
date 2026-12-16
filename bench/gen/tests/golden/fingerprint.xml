@@ -1,0 +1,21 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<fingerprint>
+  <timestamp>2026-01-01 00:00:00.0 UTC</timestamp>
+  <original>
+    <name>folder-0002/job-00002</name>
+    <number>1</number>
+  </original>
+  <md5sum>3edffcdc1f877be0c03e6bafc0dc0cb6</md5sum>
+  <fileName>lib-4413.jar</fileName>
+  <usages>
+    <entry>
+      <string>folder-0001/job-00001</string>
+      <ranges>2</ranges>
+    </entry>
+    <entry>
+      <string>folder-0002/job-00002</string>
+      <ranges>1</ranges>
+    </entry>
+  </usages>
+  <facets/>
+</fingerprint>

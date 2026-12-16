@@ -1,0 +1,90 @@
+# Plugin set for benchmarks (docs/06 §6.1), in the jenkins-plugin-manager format:
+# one `plugin-id` or `plugin-id:version` per line.
+#
+# PLACEHOLDER: this list was written offline. Neither the ranking nor the install counts were
+# checked against the update center's statistics, and it has fewer than the ~100 plugins
+# docs/06 asks for. Before the first baseline run (roadmap 0.6), replace it with the top
+# plugins by installs from the Jenkins update-center statistics (stats.jenkins.io), and pin
+# every line to `id:version`. Record the file's hash in each report.
+#
+# TODO(pin): versions are deliberately unpinned. The resolved versions must be pinned
+# (for example from `jenkins-plugin-cli --list` after a test install) before any measurement.
+
+# Pipeline
+workflow-aggregator
+workflow-api
+workflow-job
+workflow-cps
+workflow-support
+workflow-step-api
+workflow-scm-step
+workflow-durable-task-step
+workflow-basic-steps
+workflow-multibranch
+pipeline-model-definition
+pipeline-stage-view
+pipeline-graph-analysis
+pipeline-input-step
+pipeline-build-step
+pipeline-stage-step
+pipeline-milestone-step
+pipeline-utility-steps
+durable-task
+branch-api
+cloudbees-folder
+lockable-resources
+
+# SCM and webhooks
+scm-api
+git
+git-client
+github
+github-api
+github-branch-source
+bitbucket
+gitlab-plugin
+
+# Credentials and security
+credentials
+credentials-binding
+plain-credentials
+ssh-credentials
+ssh-agent
+script-security
+matrix-auth
+role-strategy
+ldap
+pam-auth
+
+# Build and reporting
+junit
+jacoco
+warnings-ng
+htmlpublisher
+build-timeout
+timestamper
+ws-cleanup
+ant
+gradle
+maven-plugin
+email-ext
+mailer
+antisamy-markup-formatter
+ansicolor
+parameterized-trigger
+copyartifact
+
+# Agents and clouds
+ssh-slaves
+docker-workflow
+docker-plugin
+kubernetes
+configuration-as-code
+
+# UI and operations
+dashboard-view
+build-name-setter
+metrics
+prometheus
+monitoring
+job-dsl

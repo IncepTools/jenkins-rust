@@ -13,7 +13,7 @@ Jenkins version, and plugin set.
 | Jenkins | Current LTS **and** latest weekly, same version for baseline and candidate |
 | JDK | Temurin 21 (and 25 as a second run) |
 | Heap | Fixed `-Xms`=`-Xmx` per scenario so GC behaviour is comparable |
-| Plugins | Pinned `bench/plugins.txt` (~100 most-installed), installed with `jenkins-plugin-manager` |
+| Plugins | Pinned `bench/plugins.txt` (~100 most-installed), installed with `jenkins-plugin-manager`. **The current file is a placeholder**: written offline, not ranked by real install counts, versions not pinned yet |
 | Hardware | Recorded in every report: CPU model, cores, RAM, disk type, network |
 | Agents | Docker inbound agents on the same network; count recorded |
 | Runs | Each scenario run at least 5 times; report median and p95, plus spread |
@@ -30,6 +30,19 @@ Builds a `JENKINS_HOME` of a chosen size, written in the stock format:
 
 Job mix: 60% Pipeline (Declarative), 20% multibranch, 20% freestyle. Builds carry real-looking
 actions (JUnit results, git `BuildData`, causes) so heap use is realistic.
+
+**Built:** `jr-bench-gen` ([bench/README.md](../bench/README.md#data-generator-jr-bench-gen)).
+It writes these sizes as presets `s`, `m` and `l` (plus `tiny` for tests), deterministically
+from a seed, with overrides for every column and for the log shape (plain, ANSI colour,
+Pipeline console notes). Differences from the plan above, until they are added:
+
+- No multibranch projects: the mix is 80% Pipeline, 20% freestyle (`--pipeline-percent`).
+- Pipeline builds are scripted, one stage and one `sh` step; builds carry causes only, no
+  JUnit or git `BuildData` actions, so heap per build is lower than planned.
+- The sizes are dominated by artifacts: S is about 21 GiB, M about 10 TiB, L about 1 PiB.
+  Scenarios other than B4 should use `--artifacts 0` or smaller artifacts.
+
+Where each file format was checked is listed in [bench/README.md](../bench/README.md#where-each-format-was-checked).
 
 ## 6.3 Scenarios
 
@@ -48,11 +61,16 @@ actions (JUnit results, git `BuildData`, causes) so heap use is realistic.
 
 - **JDK Flight Recorder:** `-XX:StartFlightRecording=duration=…,filename=…,settings=profile`
 - **async-profiler:** CPU, allocation, lock and wall-clock flame graphs
-- **Load:** `k6` (HTTP), a small Rust load driver for builds and webhooks (`bench/driver`)
+- **Load:** `k6` (HTTP), and `jr-bench-driver` (`bench/driver`, **built**): fixed-rate,
+  open-loop build triggers (API token and crumb), page reads, and GitHub webhooks signed with
+  `X-Hub-Signature-256`; JSON report with p50/p95/p99 and errors
+  ([usage](../bench/README.md#load-driver-jr-bench-driver))
 - **System:** `pidstat`, `iostat`, cgroup stats when containerised
 - **Jenkins:** the Metrics plugin and Prometheus plugin for queue length, executor usage, and HTTP timings
 
 ## 6.5 Report template (`bench/reports/<date>-<component>.md`)
+
+A copy to start from is in [bench/reports/TEMPLATE.md](../bench/reports/TEMPLATE.md).
 
 ```
 # <Component> vs baseline: <scenario IDs>
