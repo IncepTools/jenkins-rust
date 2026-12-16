@@ -1,13 +1,14 @@
 # `jr-fingerprints`: fingerprint storage
 
-Status: **Draft** · Phase 1 · Order 3
+Status: **Service implemented** (Rust crate `crates/jr-fingerprints`, gRPC API
+`jr.fingerprints.v1`); Java adapter not started · Phase 1 · Order 3
 
 ## Problem
 
 A fingerprint (`hudson.model.Fingerprint`) records which builds produced or used a file, keyed
 by its MD5. By default each one is a separate XML file under
-`$JENKINS_HOME/fingerprints/<xx>/<yy>/<md5>.xml`. Busy controllers end up with millions of tiny
-files, slow cleanup (`FingerprintCleanupThread`), and file-system strain.
+`$JENKINS_HOME/fingerprints/<xx>/<yy>/<rest of md5>.xml`. Busy controllers end up with millions
+of tiny files, slow cleanup (`FingerprintCleanupThread`), and file-system strain.
 
 ## Extension point
 
@@ -23,45 +24,187 @@ public abstract void iterateAndCleanupFingerprints(TaskListener taskListener);
 ```
 
 The stock implementation is `jenkins.fingerprints.FileFingerprintStorage`. Study the existing
-Redis and PostgreSQL fingerprint storage plugins created for JEP-226 before starting.
+Redis and PostgreSQL fingerprint storage plugins created for JEP-226 before starting the
+adapter (not yet done; see [open questions](#open-questions)).
+
+### Upstream facts (verified)
+
+Checked in the pinned `jenkins/` submodule (commit `579a6e1b5202`). Paths are relative to
+`jenkins/`.
+
+| Fact | Where |
+|---|---|
+| `FingerprintStorage` is `@Restricted(Beta.class)`: an adapter must opt in to Beta APIs (`useBeta`) | `core/src/main/java/jenkins/fingerprints/FingerprintStorage.java` |
+| The five abstract methods above, with these exact signatures. `iterateAndCleanupFingerprints` and `cleanFingerprint` are `@since 2.246` | same file |
+| `isReady()` is documented as "Returns true if there's some data in the fingerprint database". Its only core caller for the configured storage is `FingerprintMap.isReady()`, which `FingerprintCheckAction` and `ProjectRelationshipAction` use to decide whether to offer their pages | same file; `core/src/main/java/hudson/model/FingerprintMap.java`; `core/src/main/java/jenkins/model/view/` |
+| `cleanFingerprint(fp, listener)` (non-abstract) deletes a fingerprint that is not alive and has no facet blocking deletion, otherwise calls `fp.trim()` on the instance from `Jenkins._getFingerprint` | `FingerprintStorage.java` |
+| `FingerprintCleanupThread.execute` calls the configured storage's `iterateAndCleanupFingerprints`, then also the file storage's when another storage is configured and the file storage `isReady()` | `core/src/main/java/hudson/model/FingerprintCleanupThread.java` |
+| The id is `Fingerprint.getHashString()` = `Util.toHexString(md5sum)`, which uses `HexFormat.of()`: 32 **lowercase** hex characters | `core/src/main/java/hudson/model/Fingerprint.java`; `core/src/main/java/hudson/Util.java` |
+| File layout: `fingerprints/` + `id[0..2]` + `/` + `id[2..4]` + `/` + `id[4..]` + `.xml` (the file name drops the first four characters); cleanup only visits two-character directories and files matching `[0-9a-f]{28}\.xml` | `core/src/main/java/jenkins/fingerprints/FileFingerprintStorage.java` |
+| `FileFingerprintStorage.isReady()` is `new File(root, "fingerprints").exists()` | same file |
+| A `Fingerprint` holds: `timestamp` (`Date`), `original` (`BuildPtr`, nullable: job full name + `int` number), `md5sum`, `fileName`, `usages` (`Hashtable<String, RangeSet>` keyed by job full name), and persisted facets (`PersistedList<FingerprintFacet>`) | `Fingerprint.java` |
+| `Range` is `[start, end)` of `int`, immutable, constructor asserts `start < end`. `RangeSet` is a mutable list of ranges, kept sorted by `add(int)` and `add(RangeSet)` | `Fingerprint.java` (`Range`, `RangeSet`) |
+| `RangeSet.fromString` (used when reading the compact XML form) does not sort or merge: `"1,2"` gives `[1,2),[2,3)`, `"5,1"` gives an unsorted list | `Fingerprint.java` (`RangeSet.fromString`) |
+| `RangeSet.ConverterImpl.serialize` writes `1-3,5` for builds 1, 2, 3, 5 (inclusive `M-N`) | `Fingerprint.java` |
+| `Fingerprint.load(id)`: if the configured (non-file) storage returns null and the file storage is ready, the file record is loaded, saved to the configured storage and deleted from disk: **lazy migration is built into core** | `Fingerprint.java` (`load`) |
+| `Fingerprint.save()` and `Fingerprint.delete(id)` also delete the file copy when another storage is configured and the file storage is ready | `Fingerprint.java` (`save`, `delete`) |
+| With no persisted facets, `FileFingerprintStorage.save` writes a hand-built XML fast path (JENKINS-16301); otherwise XStream through `XmlFile` | `FileFingerprintStorage.java` |
+
+Not verified (no source in this repository): the Redis and PostgreSQL JEP-226 plugins; how
+core reacts when `save()` throws during fingerprint recording. The earlier claim that "core
+treats fingerprinting as unavailable when `isReady()` is false, so recording is skipped with a
+warning" is **not** supported by the code above: `isReady()` only gates the two UI pages, and
+`save()` errors propagate as `IOException`. The adapter must handle this
+([failure behaviour](#failure-behaviour)).
 
 ## Design
 
-- The adapter serialises a `Fingerprint` to XML with Jenkins' own XStream (so plugin
-  `FingerprintFacet`s round-trip unchanged) and sends `{id, xml, job refs}` to the service.
-- `jr-fingerprints` stores rows in SQLite or PostgreSQL:
+- The adapter maps each `FingerprintStorage` method to one gRPC call. It sends the structured
+  record (id, timestamp, original build, file name, per-job ranges) and each persisted facet
+  serialised with Jenkins' own XStream as opaque bytes, so plugin `FingerprintFacet`s
+  round-trip unchanged. Rust never needs to understand plugin facets.
+- `jr-fingerprints` stores one versioned protobuf record per fingerprint in a
+  `jr_storage::BlobStore` (local disk, or S3/GCS/Azure through `object_store`), sharded like
+  Jenkins' files. It stores and returns exactly what it was sent.
+- `iterateAndCleanupFingerprints` in the adapter pages through ids with `List`, loads each one
+  and calls core's `cleanFingerprint`, which keeps all liveness and facet decisions in Java.
 
-```sql
-CREATE TABLE fingerprint (
-  id          CHAR(32) PRIMARY KEY,   -- MD5 hex
-  xml         BYTEA NOT NULL,         -- zstd-compressed XStream XML, opaque to the service
-  file_name   TEXT,
-  created_at  TIMESTAMPTZ NOT NULL,
-  updated_at  TIMESTAMPTZ NOT NULL
-);
-CREATE TABLE fingerprint_usage (
-  fingerprint_id CHAR(32) REFERENCES fingerprint(id) ON DELETE CASCADE,
-  job_full_name  TEXT NOT NULL,
-  build_from     INT NOT NULL,
-  build_to       INT NOT NULL
-);
-CREATE INDEX ON fingerprint_usage (job_full_name);
-```
+A relational layout (SQLite or PostgreSQL with a `fingerprint_usage` table, so cleanup could
+become a set-based query) was the first plan. It is deferred: the blob layout needs no new
+dependency, matches the other Phase 1 services, and cleanup still has to call Jenkins to decide
+liveness. See [open questions](#open-questions).
 
-- The usage table makes cleanup a set-based query ("usages whose builds no longer exist")
-  instead of loading every file.
-- The XML stays opaque to the service. Rust never needs to understand plugin facets.
+## Implemented
+
+### gRPC API
+
+Contract: [`proto/jr/fingerprints/v1/fingerprints.proto`](../../proto/jr/fingerprints/v1/fingerprints.proto),
+service `jr.fingerprints.v1.FingerprintService`. The port also serves `grpc.health.v1.Health`
+(service name `jr.fingerprints.v1.FingerprintService`) and `jr.common.v1.InfoService`.
+
+| RPC | `FingerprintStorage` method | Behaviour |
+|---|---|---|
+| `Save(fingerprint)` | `save` | Replaces any record with the same id. `INVALID_ARGUMENT` for a bad id or a record above `max_record_bytes` |
+| `Load(id)` | `load` | `found = false` when missing. `DATA_LOSS` if the stored record is corrupt or belongs to another id |
+| `Delete(id)` | `delete` | Deleting a missing id is not an error |
+| `IsReady()` | `isReady` | Live storage check; `ready = false` when storage fails or shutdown has begun. Never an error |
+| `List(page_token, page_size)` | `iterateAndCleanupFingerprints` | Ids in ascending order, by continuation token |
+
+Record fields: `id`, `timestamp_millis`, `original {job, number}` (unset = none), `file_name`,
+`usages [{job, ranges [{start, end}]}]` (end exclusive, in the order sent), `facets [bytes]`.
+Build numbers are `int32`, like Java `int`.
+
+Error codes (`status_from`): `INVALID_ARGUMENT` (bad id, missing record, bad page token, too
+large), `DEADLINE_EXCEEDED` (storage timeout), `UNAVAILABLE` (storage error), `DATA_LOSS`
+(corrupt record), `INTERNAL` (record written by a newer format version).
+
+### Ids and storage layout
+
+- An id must be exactly 32 lowercase hex characters (`FingerprintId::parse`). Anything else
+  is rejected at the boundary, so an id can never escape its key.
+- Key: `fp/<id[0..2]>/<id[2..4]>/<id>`. Same two-level sharding as Jenkins; the full id is
+  kept in the key so listing never has to rebuild it.
+- Health probe key: `fp-health-probe` (read only; outside `fp/`).
+
+### Record format
+
+`StoredRecord { format_version: uint32 = 1, fingerprint: jr.fingerprints.v1.Fingerprint }`,
+protobuf. The v1 wire message only gains fields, so newer services read older records. A
+record with an unknown `format_version` is refused (`INTERNAL`), never guessed at. The encoded
+bytes are pinned by a snapshot test (`tests/store.rs`, `record_format_is_pinned`), rule R9.
+No compression: records are small.
+
+### Ranges
+
+`RangeSet` (in the library) ports `Fingerprint.Range` and `Fingerprint.RangeSet`: `add(int)`
+and `add(RangeSet)` step for step, `includes`, and `ConverterImpl.serialize`
+(`to_jenkins_string`). Property tests check them against a set-of-numbers model: on canonical
+input, `add` and `add_set` give the canonical union, and `add_set` equals repeated `add`.
+Non-canonical input is kept as Jenkins keeps it. One deliberate difference: adding build
+`Integer.MAX_VALUE` is an error (Jenkins overflows into a negative end). The service itself
+does not rewrite ranges; this is for future server-side updates and import.
+
+### Pagination
+
+`List` walks the 256 first-level shards (`fp/00` … `fp/ff`) in order, one storage `list` per
+shard, at most `max_shards_per_list` shards per call. The token is the last id covered (opaque
+to callers). Because the position is an id, not an offset, saves and deletes during an
+iteration (cleanup deletes as it goes) never make it skip or repeat another id. A page can be
+short or empty and still have a next token. Tested by a property test over random ids, page
+sizes and shard caps, and by a delete-while-iterating test.
+
+### Limits and timeouts
+
+| Key | Default | Meaning |
+|---|---|---|
+| `max_record_bytes` | 4 MiB | Largest encoded record; the gRPC decode limit is this plus 64 KiB |
+| `default_page_size` / `max_page_size` | 1000 / 10000 | `List` page size for 0 / cap |
+| `max_shards_per_list` | 32 | Storage `list` calls per `List` |
+| `storage_timeout_secs` | 30 | Each storage operation |
+| `grpc_max_concurrent_streams` | 256 | Calls in flight per connection |
+| `shutdown_grace_secs` | 30 | Running calls after `SIGTERM` |
+| `health_check_interval_secs` | 5 | Storage probe for `/readyz` and gRPC health |
+
+Ports: HTTP `7430` (`/healthz`, `/readyz`, `/metrics`), gRPC `7431`. All keys:
+[`config/jr-fingerprints.example.toml`](../../config/jr-fingerprints.example.toml).
+
+### Metrics
+
+`jr_fingerprints_rpc_requests_total{method}`, `jr_fingerprints_rpc_errors_total{method,code}`,
+`jr_fingerprints_rpc_duration_seconds{method}`. No ids or job names in labels.
+
+### Security note: no write tokens
+
+Unlike `jr-logd`, there are no write tokens. The only caller is the controller's adapter;
+agents never call this service. Access control is therefore the transport: in production set
+`[tls] cert_file`, `key_file` **and** `client_ca_file` (mutual TLS), so only a client with a
+certificate from that CA, the controller, can connect. Plaintext is refused on non-loopback
+addresses unless `allow_plaintext = true`; TLS without `client_ca_file` starts with a loud
+warning, because then any client that reaches the port can read, overwrite and delete
+fingerprints. Jenkins decides permissions before the adapter calls (AGENTS.md rule 3).
+Fingerprint ids and job names are not secrets but are kept out of metric labels and spans.
+
+### Tests
+
+`crates/jr-fingerprints/tests/`: `id.rs` (validation, key layout, property tests),
+`store.rs` (round trip on memory and local disk, byte-exact facets, size limit, corrupt and
+foreign records, pinned format, pagination property test, delete while iterating),
+`ranges.rs` (Jenkins examples and model property tests), `grpc.rs` (end to end over
+`127.0.0.1:0`), `binary.rs` (real binary: start, `/readyz`, `/metrics`, gRPC, `SIGTERM`, bad
+configs).
+
+### Known limits
+
+- `LocalFsStore::list` walks the whole data directory and filters by prefix, so each shard
+  listing costs O(all records) on local disk. Full cleanup iteration is 256 such walks. Object
+  stores list by prefix natively. Fix belongs in `jr-storage`.
+- One storage `list` returns a whole first-level shard (1/256 of all ids) in memory.
+- No import or export command yet ([architecture §3.8](../03-architecture.md#38-data-ownership-and-migration)).
+  Core's lazy migration in `Fingerprint.load` covers reads, but not cleanup of records never
+  loaded.
 
 ## Compatibility
 
-- `/fingerprint/<md5>/` pages and `Fingerprint` API calls return the same data.
+- `/fingerprint/<md5>/` pages and `Fingerprint` API calls return the same data, as long as the
+  adapter rebuilds the `Fingerprint` from the stored record exactly (adapter work).
 - An import command reads the existing `fingerprints/` tree. An export command writes it back.
+  Neither exists yet.
 
 ## Failure behaviour
 
-`isReady()` returns false when the service is down. Core then treats fingerprinting as
-unavailable, so builds continue and fingerprint recording is skipped with a warning.
+- `IsReady` returns `ready = false` when storage is down or the service is shutting down. In
+  core this only hides the fingerprint-check and project-relationship pages (see upstream facts).
+- `save`, `load` and `delete` failures reach Jenkins as `IOException` from the adapter. What
+  the adapter does then (fail the step, or log and continue) is an adapter decision, not yet
+  made; it must follow [architecture §3.7](../03-architecture.md#37-failure-modes).
 
 ## Open questions
 
 - Is the gain large enough on its own, or should this ship together with `jr-history`'s database?
+- Blob records versus the relational layout: does a set-based cleanup query justify a database
+  dependency? Measure cleanup time on the Phase 0 data set first (R15).
+- Should the service offer an `AddUsage(id, job, build)` call using `RangeSet`, so recording a
+  use does not need a load and a full save over the network?
+- Should `List` return the job names per id, so cleanup can skip loading fingerprints whose
+  jobs all exist?
+- Should TLS without `client_ca_file` refuse to start instead of warning?

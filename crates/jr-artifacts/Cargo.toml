@@ -1,0 +1,38 @@
+[package]
+name = "jr-artifacts"
+description = "Artifact storage for Jenkins builds: per-file SHA-256, atomic manifest commit, ranged reads."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+bytes = { workspace = true }
+clap = { workspace = true }
+getrandom = { workspace = true }
+hmac = { workspace = true }
+jr-common = { workspace = true }
+jr-proto = { workspace = true }
+jr-storage = { workspace = true }
+metrics = { workspace = true }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tonic = { workspace = true }
+tonic-health = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true
