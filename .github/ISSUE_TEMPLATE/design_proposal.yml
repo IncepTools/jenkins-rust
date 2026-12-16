@@ -1,0 +1,38 @@
+name: Design proposal
+description: Propose an architectural change. Accepted proposals become an ADR in docs/adr/.
+labels: ["design", "triage"]
+body:
+  - type: input
+    id: title
+    attributes:
+      label: Short title
+      placeholder: "e.g. Store jr-logd segment index in SQLite"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: The problem, constraints, and facts (link to upstream classes, JEPs, or benchmark reports).
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options considered
+      description: At least two, with pros and cons.
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Proposed decision
+    validations:
+      required: true
+  - type: textarea
+    id: compat
+    attributes:
+      label: Compatibility, security and rollback
+      description: Effect on plugins, JENKINS_HOME, permissions; how to roll back.
+    validations:
+      required: true

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Tier 1 before pushing: fmt, clippy and tests with a small number of property cases.
+# The full suite (tier 2) is `make test`, and CI runs it on every pull request.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+if [ -f Cargo.toml ]; then
+  cargo fmt --all -- --check || { echo "Run: cargo fmt --all"; exit 1; }
+  cargo clippy --workspace --all-targets --quiet -- -D warnings
+  PROPTEST_CASES=32 cargo test --workspace --quiet
+fi

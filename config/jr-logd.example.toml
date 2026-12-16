@@ -1,0 +1,8 @@
+# Example configuration for jr-logd. All keys are optional; these are the defaults.
+# Run: cargo run -p jr-logd -- --config config/jr-logd.example.toml
+
+listen = "127.0.0.1:7410"        # health endpoints (/healthz, /readyz); gRPC API later
+data_dir = "data/jr-logd"        # local filesystem backend
+log_format = "text"              # "text" or "json"
+segment_size = 1048576           # uncompressed bytes per segment (1 MiB)
+compression_level = 3            # zstd level

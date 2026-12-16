@@ -1,0 +1,34 @@
+name: Benchmark report
+description: Share baseline or comparison numbers (anonymised).
+labels: ["benchmark"]
+body:
+  - type: markdown
+    attributes:
+      value: Follow the method in docs/06-benchmarking.md. Remove hostnames, job names, and anything confidential.
+  - type: input
+    id: scenario
+    attributes:
+      label: Scenario IDs
+      placeholder: "B1, B3"
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Jenkins version, JDK, heap, plugin list hash, data size (S/M/L), hardware, bare metal or VM.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: Median and p95 per metric, number of runs.
+    validations:
+      required: true
+  - type: textarea
+    id: profiles
+    attributes:
+      label: Profiles and notes
+      description: Links to flame graphs or JFR files (attach or link; do not paste huge files).

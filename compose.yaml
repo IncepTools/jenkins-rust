@@ -1,0 +1,17 @@
+# Local stack for development. Start: docker compose up --build
+# jr-logd health: curl http://localhost:7410/healthz
+services:
+  jr-logd:
+    build:
+      context: .
+      dockerfile: docker/jr-logd.Dockerfile
+    ports:
+      - "127.0.0.1:7410:7410"
+    volumes:
+      - jr-logd-data:/var/lib/jr-logd
+    environment:
+      RUST_LOG: "info,jr_logd=debug"
+    restart: unless-stopped
+
+volumes:
+  jr-logd-data:

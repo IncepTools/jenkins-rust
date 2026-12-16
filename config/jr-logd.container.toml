@@ -1,0 +1,6 @@
+# Configuration used inside the container image (docker/jr-logd.Dockerfile).
+listen = "0.0.0.0:7410"
+data_dir = "/var/lib/jr-logd"
+log_format = "json"
+segment_size = 1048576
+compression_level = 3

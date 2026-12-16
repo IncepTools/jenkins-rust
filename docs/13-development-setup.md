@@ -1,0 +1,260 @@
+# 13. Development setup
+
+Status: **Accepted**
+
+Step-by-step instructions to install everything, build the project, run it, and work on it
+day to day. There are three ways to get a working environment. Pick one:
+
+| Option | Best for | Time |
+|---|---|---|
+| **A. Your own machine** (Linux, macOS, or Windows with WSL2) | Daily development | 10–20 min |
+| **B. Dev container** (VS Code "Reopen in Container" or GitHub Codespaces) | Zero local setup; identical environment for everyone | 5–10 min (first build) |
+| **C. Docker only** | Running `jr-logd` without installing Rust | 5 min |
+
+---
+
+## 13.1 What you need
+
+| Tool | Version | Needed for | Required? |
+|---|---|---|---|
+| git | 2.30+ | Everything | Yes |
+| Rust (via rustup) | stable, minimum 1.85 | Building Rust crates | Yes |
+| C compiler + make | any recent (`gcc`/`clang`) | Building `zstd` (C library inside `jr-logd`), the `Makefile` | Yes |
+| Python | 3.11+ | `tests/upstream` runner (uses `tomllib`) | Yes |
+| cargo-deny | latest | Supply-chain checks (`make ci`) | Recommended |
+| lychee | latest | Offline link check (`make test`) | Recommended |
+| Node.js (npx) | LTS | Markdown lint | Recommended |
+| Docker | recent | Container image, local stack | Recommended |
+| JDK | 21 or 25 (Temurin) | Building Jenkins, Java adapters, upstream tests | For Jenkins work |
+| Maven | 3.9+ | Same | For Jenkins work |
+| KVM (`/dev/kvm`) | – | MicroVM work | For microVM work (Linux only) |
+
+Check your machine at any time:
+
+```bash
+scripts/doctor.sh      # or: make doctor
+```
+
+It installs nothing. It shows ✓, ✗ (required and missing), or - (optional), with a hint for each.
+
+---
+
+## 13.2 Option A: your own machine
+
+### Step 1: system packages
+
+These need administrator rights, so run them yourself.
+
+**Ubuntu / Debian**
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config git make python3 curl
+```
+
+**Fedora**
+
+```bash
+sudo dnf install -y gcc gcc-c++ make pkgconf-pkg-config git python3 curl
+```
+
+**macOS**
+
+```bash
+xcode-select --install          # C compiler, make, git
+brew install python@3.12        # if python3 is older than 3.11
+```
+
+**Windows:** use **WSL2** with Ubuntu (`wsl --install -d Ubuntu`), then follow the Ubuntu steps
+inside WSL. Native Windows builds aren't supported.
+
+Optional, for Jenkins and adapter work: JDK 21 (for example `sudo apt-get install -y openjdk-21-jdk`
+or [Temurin](https://adoptium.net/)) and Maven 3.9+.
+
+### Step 2: get the code
+
+```bash
+git clone https://github.com/IncepTools/jenkins-rust.git
+cd jenkins-rust
+
+# Optional: upstream Jenkins source, pinned (large; only for Jenkins-internals work)
+git submodule update --init --depth 1 jenkins
+```
+
+### Step 3: run the setup script
+
+Look at what it will do first, then apply it:
+
+```bash
+scripts/setup.sh          # dry run: prints every step
+scripts/setup.sh --yes    # or: make setup
+```
+
+It works at user level only and never uses `sudo`:
+
+1. Installs **rustup** from <https://rustup.rs> if it is missing (into `~/.cargo` and `~/.rustup`).
+2. Installs the toolchain named in `rust-toolchain.toml` (stable) with `rustfmt` and `clippy`.
+3. Installs `cargo-deny`.
+4. Turns on the project's git hooks (`git config core.hooksPath scripts/git-hooks`).
+5. Downloads all crate dependencies (`cargo fetch`).
+
+Open a new terminal afterwards (or run `. "$HOME/.cargo/env"`) so `cargo` is on your `PATH`.
+
+Prefer doing it by hand? These commands are equivalent:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+. "$HOME/.cargo/env"
+rustup toolchain install          # reads rust-toolchain.toml
+rustup component add rustfmt clippy
+cargo install --locked cargo-deny
+make hooks
+```
+
+### Step 4: verify
+
+```bash
+make doctor      # every required line shows ✓
+make check       # compiles the workspace (first run downloads and builds dependencies)
+make test        # full suite: fmt, clippy, all tests, upstream manifest, docs links
+```
+
+On the first successful build, Cargo creates **`Cargo.lock`**. Commit it: the project ships
+binaries, and the Docker build uses `--locked`.
+
+### Step 5: run `jr-logd`
+
+```bash
+make run-logd                    # = cargo run -p jr-logd -- --config config/jr-logd.example.toml
+```
+
+In another terminal:
+
+```bash
+curl -i http://127.0.0.1:7410/healthz    # 200 OK: process is alive
+curl -i http://127.0.0.1:7410/readyz     # 200 OK: storage is ready
+```
+
+Stop it with Ctrl-C; it shuts down gracefully. Log data goes to `data/jr-logd/` (git-ignored).
+Turn on debug logs with `RUST_LOG=jr_logd=debug make run-logd`.
+
+---
+
+## 13.3 Option B: dev container
+
+Needs Docker and VS Code with the *Dev Containers* extension, or a GitHub Codespace.
+
+1. Open the repository in VS Code.
+2. Run **"Dev Containers: Reopen in Container"**.
+3. Wait for the first build. `postCreateCommand` runs `scripts/setup.sh --yes` automatically.
+4. Use the same commands as Option A from Step 4 on (`make check`, `make test`, `make run-logd`).
+   Port 7410 is forwarded.
+
+The container has Rust, JDK 21 + Maven, Python 3.12, Node.js, and Docker-in-Docker
+(`.devcontainer/devcontainer.json`). It has no KVM, so microVM work needs a Linux host.
+
+---
+
+## 13.4 Option C: Docker only
+
+```bash
+docker compose up --build          # or: make up
+curl -i http://127.0.0.1:7410/healthz
+```
+
+Or build and run the image directly:
+
+```bash
+make docker-logd                   # docker build -f docker/jr-logd.Dockerfile -t jr-logd:dev .
+docker run --rm -p 127.0.0.1:7410:7410 -v jr-logd-data:/var/lib/jr-logd jr-logd:dev
+```
+
+The image is multi-stage: it compiles with the official Rust image and ships only the binary on
+`distroless/cc` as a non-root user. Container config is in `config/jr-logd.container.toml`. The
+image build needs a committed `Cargo.lock` (see Step 4).
+
+---
+
+## 13.5 Daily workflow
+
+```bash
+git switch -c my-change            # never work on main
+# edit code…
+make check CRATE=jr-logd           # tier 0: while coding (seconds)
+make quick CRATE=jr-logd           # tier 1: before committing (fmt + clippy + crate tests)
+git commit -s                      # hooks: fmt check + compile check, message format
+make test                          # tier 2: before opening the pull request
+git push                           # hook: fmt check + clippy + quick tests
+```
+
+The tiers are explained in [Rust guidelines §12.5](12-rust-guidelines.md#125-how-much-to-test-and-when),
+and the coding rules in [§12.1](12-rust-guidelines.md#121-the-top-rules-always-follow-these).
+
+### Git hooks (`scripts/git-hooks/`)
+
+| Hook | Runs | Time |
+|---|---|---|
+| `pre-commit` | Only when Rust files are staged: `cargo fmt --check`, `cargo check`. Always: blocks `.env`/`*.pem`/`*.key`; warns if the `jenkins` submodule pointer is staged | Seconds |
+| `commit-msg` | Subject ≤ 72 characters, no trailing full stop; warns without `Signed-off-by` | Instant |
+| `pre-push` | fmt check, clippy, tests with 32 property cases | ~1 min |
+
+Skip once in an emergency with `--no-verify`; CI still runs everything.
+
+### Handy commands
+
+| Command | What it does |
+|---|---|
+| `cargo c` | `check --workspace --all-targets` |
+| `cargo lint` | clippy with `-D warnings` |
+| `cargo t` | `test --workspace` |
+| `cargo logd` | run `jr-logd` with the example config |
+| `PROPTEST_CASES=5000 cargo test -p jr-logd --test model` | heavier property test for one crate |
+| `cargo test -p jr-storage key::` | run only tests whose name matches |
+| `cargo doc --workspace --no-deps --open` | API docs in the browser |
+| `python3 tests/upstream/run_upstream_tests.py --list` | upstream Jenkins tests per component |
+
+### Editor
+
+VS Code picks up `.vscode/settings.json` (format on save, clippy as the checker, `jenkins/` and
+`target/` excluded from indexing) and suggests the extensions in `.vscode/extensions.json`
+(rust-analyzer, Even Better TOML, CodeLLDB, EditorConfig, markdownlint). Other editors: use
+rust-analyzer with `check.command = "clippy"`, and EditorConfig support.
+
+---
+
+## 13.6 Project files reference
+
+| File | Purpose |
+|---|---|
+| `Cargo.toml` | Workspace members, shared dependency versions, shared lints, release profile |
+| `Cargo.lock` | Exact dependency versions (created on first build; commit it) |
+| `rust-toolchain.toml` | Toolchain channel and components |
+| `rustfmt.toml`, `clippy.toml` | Formatting and lint configuration |
+| `deny.toml` | Allowed licences, advisories, sources (`cargo deny check`) |
+| `.cargo/config.toml` | Cargo aliases and default `PROPTEST_CASES` |
+| `Makefile` | Tiered checks, setup, run and Docker targets (`make help`) |
+| `scripts/setup.sh`, `scripts/doctor.sh` | One-time setup; environment check |
+| `scripts/git-hooks/` | pre-commit, commit-msg, pre-push |
+| `.devcontainer/devcontainer.json` | Dev container / Codespaces environment |
+| `.vscode/` | Shared editor settings and extension recommendations |
+| `docker/jr-logd.Dockerfile`, `compose.yaml`, `.dockerignore` | Container image and local stack |
+| `config/*.toml` | Example and container service configs |
+| `.github/workflows/` | CI: docs checks, Rust checks |
+| `.editorconfig`, `.gitattributes` | Whitespace and line-ending rules for every editor |
+
+---
+
+## 13.7 Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `cargo: command not found` after setup | Open a new terminal or run `. "$HOME/.cargo/env"` |
+| `error: linker 'cc' not found`, or `zstd-sys` fails to build | Install the C toolchain (Step 1) |
+| `failed to run custom build command for zstd-sys` on macOS | `xcode-select --install` |
+| Clippy errors you didn't touch | Your toolchain is newer than CI's: `rustup update`, then fix or report the new lint |
+| `tomllib` import error | Python is older than 3.11: install a newer `python3` |
+| Docker build fails at `--locked` | Commit `Cargo.lock` (generated by the first `make check`) |
+| `/dev/kvm` exists but no access | `sudo usermod -aG kvm $USER`, then log out and in again |
+| `jenkins/` is empty | `git submodule update --init --depth 1 jenkins` |
+| Port 7410 already in use | Change `listen` in your config file |
+| Hooks don't run | `make hooks`, then check `git config core.hooksPath` |

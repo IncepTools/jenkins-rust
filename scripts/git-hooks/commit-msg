@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Checks the commit message format described in CONTRIBUTING.md.
+set -euo pipefail
+msg_file=$1
+subject=$(grep -v '^#' "$msg_file" | head -n1)
+
+if [ -z "$subject" ]; then echo "commit-msg: empty subject"; exit 1; fi
+if [ "${#subject}" -gt 72 ]; then
+  echo "commit-msg: subject is ${#subject} characters; keep it to 72 or fewer."; exit 1
+fi
+if printf '%s' "$subject" | grep -qE '\.$'; then
+  echo "commit-msg: drop the full stop at the end of the subject."; exit 1
+fi
+if ! grep -q '^Signed-off-by: ' "$msg_file"; then
+  echo "commit-msg: warning: no Signed-off-by line. Use 'git commit -s' (Developer Certificate of Origin)."
+fi

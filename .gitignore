@@ -1,0 +1,35 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Java / Maven (adapter plugins)
+**/target/
+*.class
+.idea/
+*.iml
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Benchmark and test output (large; published as release assets instead)
+/bench/results/
+/bench/reports/**/*.jfr
+/bench/reports/**/*.html
+*.jfr
+
+# MicroVM test images and snapshots
+/tools/vmtest/images/
+*.ext4
+*.snap
+*.mem
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+
+# Local secrets: never commit
+.env
+.env.*
+*.pem
+*.key

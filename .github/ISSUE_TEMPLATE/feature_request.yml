@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest an improvement that fits the project's goals.
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What Jenkins pain point does this solve? Numbers help.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: checkboxes
+    id: fit
+    attributes:
+      label: Fit with project rules
+      options:
+        - label: It does not change Jenkins behaviour when switched off (see docs/10-migration-plan.md §10.1).
+          required: true
+        - label: It keeps existing plugins working unchanged.
+          required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

@@ -1,0 +1,67 @@
+# Upstream Jenkins tests that each component must keep passing.
+#
+# These tests live in the pinned `jenkins/` submodule (jenkinsci/jenkins). We do not copy them:
+# we re-run them, first on stock Jenkins (baseline) and later with our adapter plugin installed
+# and switched on. A test that passes on stock but fails with the adapter is a compatibility bug.
+#
+# module = Maven module inside jenkins/ ("core" for unit tests, "test" for JenkinsRule tests)
+# class  = fully qualified test class; the runner checks that its source file exists.
+#
+# Keep entries sorted by component. Update when the submodule pointer moves.
+
+[meta]
+pinned_upstream_commit = "579a6e1b52029e3cbd65b58e292cccb247db590a"
+jenkins_version = "2.596-SNAPSHOT"
+
+[[component]]
+name = "jr-logd"
+why = "Console log reading, annotation and partial-line handling must stay byte-identical."
+tests = [
+  { module = "core", class = "hudson.console.AnnotatedLargeTextPartialLineTest" },
+  { module = "test", class = "hudson.console.AnnotatedLargeTextTest" },
+  { module = "test", class = "hudson.console.ConsoleAnnotatorTest" },
+  { module = "test", class = "hudson.model.RunTest" },
+]
+# Pipeline log storage (JEP-210) is tested in the workflow-api plugin, not core.
+external = ["jenkinsci/workflow-api-plugin: org.jenkinsci.plugins.workflow.log.* tests"]
+
+[[component]]
+name = "jr-artifacts"
+why = "Archiving, browsing and downloading artifacts must behave as with the default ArtifactManager."
+tests = [
+  { module = "test", class = "hudson.tasks.ArtifactArchiverTest" },
+  { module = "test", class = "hudson.model.DirectoryBrowserSupportTest" },
+  { module = "test", class = "hudson.model.RunTest" },
+]
+external = ["jenkinsci/artifact-manager-s3-plugin: reference implementation and its tests (JEP-202)"]
+
+[[component]]
+name = "jr-fingerprints"
+why = "FingerprintStorage contract (JEP-226), fingerprint recording and cleanup."
+tests = [
+  { module = "core", class = "hudson.model.FingerprintTest" },
+  { module = "test", class = "hudson.model.FingerprintTest" },
+  { module = "test", class = "hudson.model.FingerprintCleanupThreadTest" },
+  { module = "test", class = "hudson.tasks.FingerprinterTest" },
+  { module = "test", class = "jenkins.fingerprints.FingerprintStorageTest" },
+]
+
+[[component]]
+name = "jr-history"
+why = "Lazy build loading and build-number lookup semantics."
+tests = [
+  { module = "core", class = "jenkins.model.lazy.AbstractLazyLoadRunMapTest" },
+  { module = "test", class = "hudson.model.RunMapTest" },
+  { module = "test", class = "jenkins.model.lazy.LazyBuildMixInTest" },
+]
+
+[[component]]
+name = "jr-microvm-cloud"
+why = "The runner toggle relies on QueueTaskDispatcher, Cloud provisioning and JobProperty."
+tests = [
+  { module = "test", class = "hudson.model.queue.QueueTaskDispatcherTest" },
+  { module = "test", class = "hudson.model.QueueTest" },
+  { module = "test", class = "hudson.slaves.NodeProvisionerTest" },
+  { module = "test", class = "hudson.slaves.CloudTest" },
+  { module = "test", class = "hudson.model.JobPropertyTest" },
+]

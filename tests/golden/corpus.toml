@@ -1,0 +1,87 @@
+# Golden corpus: cases whose observable output must be identical on stock Jenkins and with any
+# jr- component enabled (docs/10-migration-plan.md §10.1). Phase 0 turns each case into a job
+# definition under golden/jobs/ and records the stock output as the expected result.
+
+[[case]]
+id = "log-unicode-ansi"
+component = ["jr-logd"]
+what = "UTF-8 multibyte text, emoji, right-to-left text, ANSI colour codes"
+check = "byte equality of /consoleText and progressive console"
+
+[[case]]
+id = "log-long-lines"
+component = ["jr-logd"]
+what = "Single 10 MiB line without newline; output ending without newline"
+check = "byte equality; X-Text-Size and X-More-Data headers"
+
+[[case]]
+id = "log-large"
+component = ["jr-logd"]
+what = "2 GiB console log written over 30 minutes"
+check = "hash equality; flat controller heap"
+
+[[case]]
+id = "log-masked-secret"
+component = ["jr-logd"]
+what = "withCredentials printing a secret in several encodings"
+check = "secret masked identically; never present in jr-logd storage"
+
+[[case]]
+id = "log-parallel-steps"
+component = ["jr-logd"]
+what = "parallel branches interleaving output; per-step logs"
+check = "overall and per-node log equality"
+
+[[case]]
+id = "artifact-edge-names"
+component = ["jr-artifacts"]
+what = "Spaces, unicode, very long paths, dot-files, nested empty directories"
+check = "listing, per-file hash, zip download equality"
+
+[[case]]
+id = "artifact-empty-and-huge"
+component = ["jr-artifacts"]
+what = "Zero-byte file and a 5 GiB file"
+check = "size and hash equality; range requests"
+
+[[case]]
+id = "artifact-symlinks"
+component = ["jr-artifacts"]
+what = "Symlinks inside and pointing outside the workspace"
+check = "same archive behaviour and same refusal for escaping links"
+
+[[case]]
+id = "artifact-stash-unstash"
+component = ["jr-artifacts"]
+what = "stash/unstash across agents with includes/excludes"
+check = "restored file tree equality"
+
+[[case]]
+id = "fingerprint-upstream-downstream"
+component = ["jr-fingerprints"]
+what = "Artifact produced by job A, used by job B"
+check = "fingerprint page and API equality; upstream/downstream links"
+
+[[case]]
+id = "history-deep-folders"
+component = ["jr-history"]
+what = "Folders 6 levels deep, 5,000 builds, deleted and kept builds"
+check = "build lookup by number, permalinks (lastSuccessful etc.), /api/json?tree=builds[...]"
+
+[[case]]
+id = "permissions-matrix"
+component = ["jr-logd", "jr-artifacts", "jr-fingerprints", "jr-history"]
+what = "Users with and without Item/READ, Run/ARTIFACTS on folders and jobs"
+check = "identical allow/deny for every URL and API call"
+
+[[case]]
+id = "microvm-toggle-off"
+component = ["jr-microvm-cloud"]
+what = "Whole corpus with plugin installed and disabled vs not installed"
+check = "zero differences (jr-diff)"
+
+[[case]]
+id = "microvm-toggle-on-labels"
+component = ["jr-microvm-cloud"]
+what = "node('linux && maven'), parallel blocks, agent none + per-stage agents, toggle on"
+check = "every block ran in a microVM matching the original label; never on a normal agent"

@@ -1,0 +1,14 @@
+# Keep the build context small: only what the images need.
+target/
+jenkins/
+.git/
+docs/
+tests/
+bench/
+data/
+*.md
+!crates/**/*.md
+.env
+.env.*
+*.pem
+*.key

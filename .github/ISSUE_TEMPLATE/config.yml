@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/IncepTools/jenkins-rust/discussions
+    about: Ask questions and discuss ideas before opening an issue.
+  - name: Security vulnerability
+    url: https://github.com/IncepTools/jenkins-rust/security/advisories/new
+    about: Report security problems privately. Never in a public issue.
+  - name: Help with Jenkins itself
+    url: https://community.jenkins.io/
+    about: Problems with Jenkins core or plugins (not this project) belong in the Jenkins community.

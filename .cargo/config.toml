@@ -1,0 +1,10 @@
+# Short aliases for common commands. Examples: `cargo lint`, `cargo t`.
+[alias]
+lint = "clippy --workspace --all-targets -- -D warnings"
+t = "test --workspace"
+c = "check --workspace --all-targets"
+logd = "run -p jr-logd -- --config config/jr-logd.example.toml"
+
+[env]
+# Keep property tests quick by default; CI and `make nightly` raise this.
+PROPTEST_CASES = { value = "64", force = false }
