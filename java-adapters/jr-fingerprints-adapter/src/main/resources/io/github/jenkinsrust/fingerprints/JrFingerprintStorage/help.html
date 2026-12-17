@@ -1,0 +1,6 @@
+<div>
+  Stores fingerprints in the jr-fingerprints service. Core moves each fingerprint from its stock
+  file into jr-fingerprints when it is loaded, and deletes the stock file; while jr-fingerprints is
+  unreachable, fingerprints still in stock files are served from them and saving fails. Going back
+  to the file storage needs an export, which does not exist yet.
+</div>

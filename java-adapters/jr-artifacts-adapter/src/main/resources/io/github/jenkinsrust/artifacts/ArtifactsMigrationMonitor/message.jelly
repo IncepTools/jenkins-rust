@@ -1,0 +1,22 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+  <j:set var="controls">
+    <form method="post" action="${rootURL}/${it.url}/reset">
+      <f:submit value="Reset after review" />
+    </form>
+  </j:set>
+  <l:adminMonitor controls="${controls}">
+    <p><b>jr-artifacts adapter:</b> the copy of build artifacts in jr-artifacts is not healthy. The
+      stock archive is unaffected and serves every reader that is not using a verified jr-artifacts
+      copy.</p>
+    <j:if test="${it.guard.thresholdProblem != null}">
+      <p>Threshold exceeded: ${it.guard.thresholdProblem}</p>
+    </j:if>
+    <j:if test="${it.configuration.rolledBackTo != null}">
+      <p>${it.configuration.rollbackReason}. Effective mode is now ${it.configuration.effectiveMode}
+        (configured: ${it.configuration.mode}).</p>
+    </j:if>
+    <p>Check the jr-artifacts service and the Jenkins system log, then reset to return to the
+      configured mode and start a new observation window.</p>
+  </l:adminMonitor>
+</j:jelly>

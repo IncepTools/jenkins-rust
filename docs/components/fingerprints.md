@@ -1,7 +1,7 @@
 # `jr-fingerprints`: fingerprint storage
 
 Status: **Service implemented** (Rust crate `crates/jr-fingerprints`, gRPC API
-`jr.fingerprints.v1`); Java adapter not started · Phase 1 · Order 3
+`jr.fingerprints.v1`); Java adapter implemented, stages 1 to 3 ([adapter](#adapter)) · Phase 1 · Order 3
 
 ## Problem
 
@@ -182,6 +182,123 @@ configs).
 - No import or export command yet ([architecture §3.8](../03-architecture.md#38-data-ownership-and-migration)).
   Core's lazy migration in `Fingerprint.load` covers reads, but not cleanup of records never
   loaded.
+
+## Adapter
+
+Plugin [`java-adapters/jr-fingerprints-adapter`](../../java-adapters/jr-fingerprints-adapter/),
+package `io.github.jenkinsrust.fingerprints`, built on `jr-common-adapter` (channel, TLS and
+mutual TLS, loopback-only plaintext, health and `GetInfo` probe, `MigrationLadder`,
+`RollbackGuard`, settings base class, monitor base class). **Off by default.**
+
+### Why the stages work differently here
+
+Core decides what happens around a configured storage (see [upstream facts](#upstream-facts-verified)):
+when any storage other than the file storage is configured, `Fingerprint.save()` and
+`Fingerprint.delete(id)` delete the stock file afterwards, and `Fingerprint.load(id)` moves a
+stock file into the configured storage. So a "`FingerprintStorage` wrapper that writes to both"
+([migration plan §10.4](../10-migration-plan.md#104-per-component-migration-notes)) can't keep a
+stock copy: core deletes it right after every save. The adapter therefore keeps the stock storage
+configured for stages 1 and 2, and only becomes the configured storage in stage 3, when an
+administrator selects it.
+
+| Stage (`mode`) | Configured storage | Writes | Reads | Comparison |
+|---|---|---|---|---|
+| Off (default) | stock file storage | stock | stock | none; no gRPC call |
+| `SHADOW` | stock file storage | stock; every stock save copied in the background (`SaveableListener`), then read back | stock | each copy read back and compared; the daily sync copies missing records and deletes copies whose stock file is gone |
+| `VERIFY` | stock file storage | as `SHADOW` | stock | as `SHADOW`, and each sync compares every stock fingerprint with its copy; a difference is a mismatch |
+| `PRIMARY`, storage not selected | stock file storage | as `VERIFY` | stock | as `VERIFY` |
+| `PRIMARY`, `JrFingerprintStorage` selected | jr-fingerprints | jr-fingerprints (core deletes the stock file) | jr-fingerprints; a record that still has a stock file is moved in by core; stock file served while jr-fingerprints is down | none |
+
+Selecting the storage is core's own setting: **Manage Jenkins → System → Fingerprints**, or
+JCasC `unclassified: fingerprints: storage: jrFingerprintStorage`. The adapter never changes it.
+
+### Behaviour once selected
+
+- `load(id)`: if a stock file still exists and jr-fingerprints is up, the adapter answers "not
+  found", so core loads the stock file, saves it to jr-fingerprints and deletes the file. The
+  stock file always wins over an older shadow copy: every save since the switch deleted it. If
+  jr-fingerprints is down or the adapter is off, the stock file is served instead. Otherwise the
+  record comes from jr-fingerprints; a failed call is an `IOException`, never "not found", because
+  "not found" would make Jenkins start a new fingerprint and lose its history (AGENTS.md rule 5).
+- `save` and `delete`: a failed call is an `IOException`. There is no fallback write: core would
+  delete the stock copy right after it.
+- `isReady()`: cached health or stock files present; never a network call (core calls it while
+  rendering pages).
+- `iterateAndCleanupFingerprints`: pages through `List`, loads each fingerprint through core and
+  calls core's `cleanFingerprint`, so liveness and facet decisions stay in Jenkins. Core's
+  cleanup thread still runs the stock storage's cleanup too while stock files exist.
+- Selected while the adapter is off, or while the mode is not `PRIMARY`: the administrative
+  monitor says so. jr-fingerprints stays authoritative, because it holds the only copy of
+  migrated fingerprints.
+
+### Record mapping
+
+Only public core API and core's own XStream (`Fingerprint.getXStream()`):
+
+- To a record: id, timestamp, file name, original build (read as SYSTEM, because
+  `getOriginal()` hides it from users who can't see the job), usages sorted by job name (core's
+  `Hashtable` order is not stable), ranges as `[start, end)`, and each persisted facet serialised
+  on its own by core's XStream as opaque bytes. A subclass of `Fingerprint` is refused
+  (`IOException`) rather than losing its extra fields.
+- From a record: the adapter writes the XML the stock storage writes (`DateConverter` timestamp,
+  `original`, `md5sum`, `fileName`, compact `1-3,5` ranges, then the facet elements) and reads it
+  with core's XStream, as the stock storage reads its files. Plugin facets, the class filter and
+  converters behave exactly as for stock files, and ranges come back exactly as the stock storage
+  would return them. Tested: core's XStream output of a fingerprint with original build, odd job
+  and file names, non-canonical ranges and plugin facets is identical before and after the round
+  trip, and identical to the stock file read back.
+
+### Sync job (backfill and one-shot migration)
+
+`FingerprintSyncWork` runs once a day while the adapter is on; **Sync now** on the settings page
+starts one run. Never two at once.
+
+- Stock storage configured: walks `fingerprints/xx/yy/<28 hex>.xml` read-only, loads each through
+  the stock storage, copies missing records, re-checks then re-copies different ones (counted as
+  mismatches from `VERIFY` up), and deletes copies whose stock file is gone. The stock storage
+  fires no event on delete, so this is how deletes reach jr-fingerprints. Loading a stock file
+  through the stock storage deletes it if it is empty or malformed XML: that is the stock
+  storage's own behaviour, which its daily cleanup applies anyway.
+- `JrFingerprintStorage` selected: loads every remaining stock file through core
+  (`Fingerprint.load`), which moves it into jr-fingerprints and deletes the file. Core's stock
+  cleanup does the same for live fingerprints at its next daily run; this makes it happen now.
+
+### Rollback and monitor
+
+Same rule and settings as `jr-logd` (`autoRollback`, `mismatchThresholdPercent` default 0,
+`incompleteThresholdPercent` default 1, `minCopiesForRates` default 20): past a threshold the
+adapter drops one stage and `FingerprintsMigrationMonitor` shows in **Manage Jenkins** with
+**Reset after review**. Events: copy verified, copy read back different (mismatch), copy failed
+or dropped because the queue (10,000 ids) was full (incomplete), sync comparison equal or
+different. Saves while jr-fingerprints is down at the last probe are skipped, not counted (the
+next sync catches up). **Exception:** once `JrFingerprintStorage` is selected the stage is not
+dropped automatically (there is no stock copy left to fall back to); only the monitor shows.
+
+### Configuration
+
+`unclassified: jrFingerprints:` with the common keys (`enabled`, `address`, `deadlineSeconds`,
+`tlsEnabled`, `tlsServerCaCertificate`, `tlsClientCredentialsId`, `allowPlaintext`) and `mode`,
+`autoRollback`, `mismatchThresholdPercent`, `incompleteThresholdPercent`, `minCopiesForRates`.
+Saved as `io.github.jenkinsrust.fingerprints.JrFingerprintsConfiguration.xml`; the selected
+storage is saved by core as `class="io.github.jenkinsrust.fingerprints.JrFingerprintStorage"`.
+These names never change. Production: TLS with a client certificate (mutual TLS), because the
+service has no write tokens ([security note](#security-note-no-write-tokens)).
+
+### Adapter limits and open decisions
+
+- **No way back from stage 3 yet.** Selecting the file storage again after the switch would hide
+  every fingerprint core already moved. An export command (records back to stock files) is
+  needed first ([architecture §3.8](../03-architecture.md#38-data-ownership-and-migration)).
+- `save` in stage 3 fails the caller (for example fingerprint recording in a build) when
+  jr-fingerprints is down. Whether core should log and continue instead is not the adapter's
+  choice ([failure behaviour](#failure-behaviour)).
+- Stage 2 compares in the daily sync, not on every read: with the stock storage configured,
+  core offers no read hook. A read-path comparison would need the storage to be configured,
+  which deletes the stock copy.
+- `SaveableListener` is not fired by the adapter's own `save` (core leaves it to each storage;
+  there is no `XmlFile` to pass). Same as other non-file storages.
+- Every record is a full save over the network; an `AddUsage` call is still an open question.
+- Calls carry no `traceparent`: `FingerprintStorage` methods are not given the build.
 
 ## Compatibility
 

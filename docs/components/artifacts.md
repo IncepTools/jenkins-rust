@@ -1,6 +1,6 @@
 # `jr-artifacts`: artifact storage
 
-Status: **Service implemented** (`crates/jr-artifacts`, gRPC API `jr.artifacts.v1`); Java adapter not started · Phase 1 · Order 2
+Status: **Service implemented** (`crates/jr-artifacts`, gRPC API `jr.artifacts.v1`); Java adapter implemented (stages 1 to 3, automatic rollback) · Phase 1 · Order 2
 
 ## Problem
 
@@ -51,7 +51,7 @@ the `jr-logd` pattern: one gRPC port (default `7421`) that also serves `grpc.hea
 `jr.common.v1.InfoService`, an HTTP port (default `7420`) with `/healthz`, `/readyz` and
 `/metrics`, TLS or mutual TLS, a TOML config
 ([`config/jr-artifacts.example.toml`](../../config/jr-artifacts.example.toml)) and graceful
-shutdown. The Java adapter (`ArtifactManagerFactory`) is not written yet.
+shutdown. The Java adapter is described in [Java adapter](#java-adapter-implemented-stages-1-to-3-automatic-rollback).
 
 This first version differs from the design above in one way: **bytes flow through the
 service.** Agents stream files to `jr-artifacts` over gRPC, and downloads stream back the same
@@ -105,6 +105,48 @@ artifacts/<hex(job full name)>/<build number>/uploads/<upload id>/c-000000   (4 
 - **Formats are versioned:** `manifest.json` and `meta.json` carry `format: 1`; a test pins the
   manifest's JSON.
 
+### Cleanup of uncommitted uploads
+
+An upload that no `Commit` ever names (an aborted build, a cancelled stream, a controller
+restart between `Upload` and `Commit`) is invisible but uses space. A background task, the
+**upload collector** (`UploadGc`), deletes such uploads after a time to live (TTL).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `upload_gc_ttl_secs` | `86400` (24 h) | An upload must stay uncommitted this long before it is deleted. Raised to `token_ttl_secs` if lower |
+| `upload_gc_interval_secs` | `3600` (1 h) | Time between sweeps. `0` turns the collector off |
+
+Both keys are optional, so configuration files written before the collector existed still load.
+
+How a sweep works:
+
+1. List the store in 256 shards (`artifacts/00` … `artifacts/ff`, the first byte of the
+   hex-encoded job name), so no single listing holds the whole store.
+2. For each build with uploads, read the manifest. Uploads it references are committed and are
+   never candidates.
+3. The store has no modification times, so the collector keeps its own clock: an upload's age
+   starts when a sweep first sees it uncommitted. A restart resets every clock; it can delay a
+   deletion but never make one early. At most 100 000 uploads are tracked at once.
+4. Once an upload is older than the TTL, take the build's lock (the same lock `Commit` holds),
+   read the manifest again, and delete the upload only if it is still unreferenced:
+   `meta.json` first, then the chunks.
+
+Safety rules:
+
+- **Committed files are never deleted.** A `Commit` that runs before the delete keeps its
+  upload; a `Commit` that runs after it fails with `FAILED_PRECONDITION` (unknown upload), never
+  with a manifest that points at deleted data. Because `meta.json` goes first, a delete that
+  stops part-way still leaves nothing a `Commit` can reference.
+- **When unsure, keep.** A manifest that cannot be read, keys that do not map back exactly to a
+  build, and uploads still being written by this process are skipped.
+- **Shutdown.** The task stops on the same signal as the servers. A sweep in progress is
+  abandoned; every delete is idempotent, and the next start finishes the job after the TTL.
+
+The build lock is per process, like the commit lock. With several replicas, a replica could
+delete an upload that another replica is still writing, if that upload is older than the TTL.
+Keep the TTL far above the longest upload, or run the collector on one replica only
+(`upload_gc_interval_secs = 0` on the others).
+
 ### Limits and timeouts
 
 Every value is configurable and bounded: chunk size (4 MiB), largest file (8 GiB), files per
@@ -130,19 +172,186 @@ nothing for 300 s is dropped.
 `jr_artifacts_upload_bytes_total`, `jr_artifacts_read_bytes_total`,
 `jr_artifacts_active_uploads`, `jr_artifacts_active_reads`,
 `jr_artifacts_hash_mismatches_total`, `jr_artifacts_rpc_requests_total{method}`,
-`jr_artifacts_rpc_errors_total{method,code}`.
+`jr_artifacts_rpc_errors_total{method,code}`, and for the upload collector
+`jr_artifacts_gc_uploads_reclaimed_total`, `jr_artifacts_gc_bytes_reclaimed_total` (exact for
+finished uploads, estimated from the chunk count for unfinished ones) and
+`jr_artifacts_gc_errors_total`.
 
 ### Not yet done
 
-- The Java adapter (`ArtifactManagerFactory`, `VirtualFile`), and its upstream test manifest
-  and golden corpus entries.
+- Golden corpus cases run against the adapter (the cases exist; no runner drives them yet).
 - Presigned upload and download URLs; deduplication; per-job quotas.
-- Cleanup of uploads that were never committed. Today they are invisible and are removed only
-  when the build is deleted.
 - The listing reads the whole manifest. Fine for the default 100 000 files; a listing index
   (see above) is a later optimisation, only if a benchmark shows the need.
 - Commits are serialised per build inside one process. Several `jr-artifacts` replicas writing
   the same build need a store-level conditional write first.
+
+## Java adapter (implemented: stages 1 to 3, automatic rollback)
+
+The adapter is the Jenkins plugin [`java-adapters/jr-artifacts-adapter`](../../java-adapters/jr-artifacts-adapter/).
+It implements JEP-202 in core: `ArtifactManagerFactory`, `ArtifactManager` and a `VirtualFile`.
+It is **off by default**, and it shares the channel, TLS, health probe, minimum-version check,
+trace propagation, connection settings and rollback counting with the other adapters through
+[`jr-common-adapter`](../../java-adapters/jr-common-adapter/).
+
+**Checked against upstream** (`jenkins/` submodule, `core/src/main/java`):
+`Run.pickArtifactManager()` asks each factory in `ArtifactManagerConfiguration` in order, while
+holding the build's lock, the first time a build archives; the first non-null manager is saved in
+`build.xml` and bound again with `onLoad(Run)` when the build loads. Builds that never archive, and
+builds that no factory claimed, use `StandardArtifactManager`, which is not saved.
+`ArtifactArchiver` calls `build.pickArtifactManager().archive(...)`. `StandardArtifactManager` is
+public; its `delete()` and `onLoad()` are `final`, so the adapter wraps it instead of extending it.
+Several `VirtualFile` methods (`hasSymlink`, `list(OpenOption...)`, `open(OpenOption...)`,
+`isDescendant`, `supportsQuickRecursiveListing`) are `@Restricted(NoExternalUse.class)`; the adapter
+does not override them and keeps core's defaults.
+
+### Turning it on
+
+Two settings, both needed:
+
+1. **Manage Jenkins → System → jr-artifacts**: `enabled`, `address` and the stage
+   (`unclassified: jrArtifacts:` in JCasC).
+2. **Manage Jenkins → System → Artifact Management for Builds**: add "jr-artifacts"
+   (`unclassified: artifactManager: artifactManagerFactories: [jrArtifacts]`). The entry has no
+   settings. A factory listed before it (for example `artifact-manager-s3`) wins; the adapter
+   never wraps another plugin's manager.
+
+```yaml
+unclassified:
+  artifactManager:
+    artifactManagerFactories:
+      - jrArtifacts
+  jrArtifacts:
+    enabled: true
+    address: "localhost:7421"
+    mode: SHADOW
+```
+
+| Setting | UI and JCasC key (`unclassified: jrArtifacts:`) | Default |
+|---|---|---|
+| On/off | `enabled` | `false` |
+| Service address | `address` (`host:port` or gRPC target) | empty |
+| Mode (migration stage) | `mode`: `SHADOW`, `VERIFY` or `PRIMARY` | `SHADOW` |
+| Deadline per call | `deadlineSeconds` (1–300) | 5 |
+| Deadline per file upload | `transferDeadlineSeconds` (1–21600) | 600 |
+| Automatic rollback | `autoRollback` | `true` |
+| Mismatch threshold | `mismatchThresholdPercent` (0–100) | 0 (any mismatch) |
+| Incomplete-copy threshold | `incompleteThresholdPercent` (0–100) | 1 |
+| Copies before the incomplete rate is judged | `minBuildsForRates` | 20 |
+| TLS, server CA, client certificate, plaintext rule | `tlsEnabled`, `tlsServerCaCertificate`, `tlsClientCredentialsId`, `allowPlaintext` | as for [jr-logd](logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback) |
+
+The rollback state is saved with the configuration but has no JCasC key.
+
+**Stable saved names.** These are written to disk and must never change: the configuration file
+`io.github.jenkinsrust.artifacts.JrArtifactsConfiguration.xml`; the factory element
+`<io.github.jenkinsrust.artifacts.JrArtifactManagerFactory/>` in
+`jenkins.model.ArtifactManagerConfiguration.xml`; the manager element
+`<artifactManager class="io.github.jenkinsrust.artifacts.JrArtifactManager"/>` in a build's
+`build.xml` (no fields); the `Mode` constant names; the monitor ID `ArtifactsMigrationMonitor`; and
+the per-build state file `jr-artifacts.properties`. Tests pin the first three.
+
+### How a build's manager is chosen
+
+`managerFor(build)` returns `null` (the stock manager, nothing saved in `build.xml`) when the
+adapter is off, has no address, or the last health probe did not find jr-artifacts `SERVING` and
+listing `jr.artifacts.v1`. It reads only cached state: core calls it under the build's lock, so it
+does no I/O. Otherwise the build gets `JrArtifactManager`, which wraps the build's
+`StandardArtifactManager`.
+
+### What each stage does
+
+In **every** stage the stock manager archives first, unchanged (same transfer from the agent,
+same errors, same `builds/<n>/archive/`), and the stock archive is kept. The build never waits for
+jr-artifacts and never fails because of it, and nothing is written to the build log.
+
+| Stage | `archive()` | `root()` (browse, download, `Run.getArtifacts()`, `copyArtifacts`) | Comparison |
+|---|---|---|---|
+| `SHADOW` | stock, then a background copy | the stock archive: the very `VirtualFile` the stock manager returns | at finalization: every file's path, size and SHA-256 against a recursive `List` |
+| `VERIFY` | as `SHADOW` | the stock archive | as `SHADOW`; plus, the first time a verified build's artifacts are looked at, every file is read back with `Read` and its size and SHA-256 compared with the stock file, in the background |
+| `PRIMARY` | as `SHADOW` | for a build whose copy was verified, a view served from jr-artifacts (`Stat`, `List`, `Read`), falling back to the stock archive on any error; otherwise the stock archive | as `SHADOW` |
+
+**Copy.** After `archive()` returns, the paths it archived are queued. A background thread reads
+each file from the stock archive on the controller and sends it: `BeginArchive` for a write token
+(renewed at half its lifetime), one `Upload` stream per file with flow control and the SHA-256 in
+the finish message, then one `Commit` per `archive()` call (in steps of 10 000 uploads, the
+service's limit). The copies of one build run in order, so a later `archive()` of the same path
+replaces the earlier one, as in stock. Before the first copy of a build, the adapter deletes
+anything jr-artifacts holds under the same job name and number (left by a deleted or renamed job).
+A path that is not a regular file inside the stock archive (for example a symbolic link that
+leaves it) is not copied: stock browsing does not show it either.
+
+**Verification.** When the build is finalized (`RunListener.onFinalized`), the stock archive is
+walked and every file hashed by streaming, and compared with a recursive `List` of the copy (which
+carries the SHA-256 the service computed when it stored the file). The result is written to
+`builds/<n>/jr-artifacts.properties` with the job name and number the copy is stored under:
+`VERIFIED`, `MISMATCH` or `INCOMPLETE` (a copy failed, the queue was full, the adapter was turned
+off, or the controller restarted during the build). Stages 2 and 3 use only `VERIFIED` copies.
+
+**Stage 3 view.** Names, kinds, sizes, listings and bytes come from jr-artifacts. The view's
+identity (`getName`, `toURI`, so `equals`) is the stock file's, so URLs do not change. Timestamps,
+file modes and symbolic links come from the stock archive, because the v1 contract does not carry
+them. A path jr-artifacts does not know is looked up in the stock archive. Files are read in 1 MiB
+windows, one `Read` per window with the per-call deadline, so a slow browser never holds a call
+open; `skip()` moves the offset without reading, which serves ranged downloads. On any error the
+stream switches to the stock file at the same offset. `toExternalURL()` stays `null` (bytes are
+proxied through the controller, see open questions).
+
+**Delete.** `delete()` runs the stock delete, removes the state file at once (so stages 2 and 3
+stop using the copy), and deletes the copy with `Delete` in the background. With the adapter off,
+the copy stays in jr-artifacts and is logged.
+
+**Turning it off.** With the adapter disabled, `root()` returns the stock archive for every build,
+including builds made with the adapter, and new builds get the stock manager. Removing the plugin
+leaves an element core cannot load in those builds' `build.xml`; core then uses the stock manager
+and serves the stock archive (expected from core's loading code; not covered by a test).
+
+### Where uploads run
+
+**Decision: on the controller, for stages 1 to 3.** The copy reads the files from the stock
+archive on the controller, after the stock manager has already brought them there from the agent.
+
+| Option | For | Against |
+|---|---|---|
+| Controller (chosen) | No new requirement on agents: no network path from agents to jr-artifacts, no gRPC classes sent to agents over Remoting, no client certificate or token on agents. Copies exactly the bytes stock stored, which is what is compared. Runs after `archive()` returned, so builds do not wait | The controller reads each archived file a second time and sends it again; no load is taken off the controller yet |
+| Agent (`MasterToSlaveFileCallable` with the write token) | Bytes go from the agent straight to jr-artifacts: the actual goal of this component | Every agent needs a route and TLS trust to jr-artifacts; grpc-java (several MiB) would be loaded on agents through Remoting; the copy would race with the stock transfer from the same workspace |
+
+While the stock archive is the source of truth (stages 1 to 3), the controller already carries
+every byte, so an agent-side upload would add requirements without removing load. Agent-side upload
+belongs to **stage 4** (Rust only), where it is the point. The code is ready for it: `Uploader`
+uses only the write token, which `BeginArchive` scopes to one build for 15 minutes and which needs
+no client certificate when the service sets `upload_without_client_cert`. A stage 4 `archive()`
+would call `BeginArchive` on the controller, pass the token to a callable on the agent, and
+`Commit` the returned upload ids on the controller. Whether agents then speak gRPC or upload to
+presigned URLs is the open question below.
+
+### Adapter failure behaviour
+
+| Failure | Effect |
+|---|---|
+| jr-artifacts down when a build first archives | Stock manager; counted as a stock fallback |
+| An upload or commit fails during the build | The build is not affected; the copy is recorded `INCOMPLETE` |
+| Copy differs at finalization | `MISMATCH`; any mismatch rolls back one stage (default threshold 0 %) |
+| Stage 2 read-back differs, or stage 3 `Read` answers `DATA_LOSS` | Counted as a read mismatch; rolls back one stage. The reader still gets the stock bytes |
+| jr-artifacts unavailable in stage 3 | That operation falls back to the stock archive; not a mismatch |
+
+The migration monitor in **Manage Jenkins** shows threshold problems and rollbacks, with
+**Reset after review**. Every gRPC call has a deadline. All background work is bounded: two copy
+threads with a queue of 1000 builds (a copy that cannot be queued is recorded `INCOMPLETE`), one
+comparison thread with a queue of 100 (a comparison that cannot be queued is counted as skipped).
+
+### Known limits of this version
+
+- Not covered: `stash`/`unstash` (`StashManager`) stays stock.
+- The rollback triggers implemented are the mismatch and incomplete-copy rates; error-rate and
+  latency rollback, as for jr-logd, are open.
+- Stage 2 compares on first access per build since Jenkins started, the whole archive, not a
+  sample per read.
+- A job renamed after its builds were copied keeps its copies under the old name; the state file
+  remembers it, so reads and deletes still find them. A new job with the old name starts each
+  build from an empty copy.
+- When the stock archive hides symbolic links inside the archive (`NOFOLLOW_LINKS`
+  options in `DirectoryBrowserSupport`), the stage 3 view shows the linked content instead; the
+  golden case `artifact-symlinks` is the place to check it (expected from the code; not tested).
 
 ## Why a Rust service and not just `artifact-manager-s3`?
 
@@ -171,5 +380,10 @@ in priority. That decision gets recorded in an ADR.
 
 ## Open questions
 
-- Do we implement `StashManager` in the first release or after?
+- Do we implement `StashManager` in the first release or after? (Not in the first adapter.)
 - Proxy downloads through `jr-artifacts`, or always redirect to the backend? (Security trade-off.)
+  The adapter proxies today; `toExternalURL()` returns `null`.
+- **Presigned URLs** for agent uploads and browser downloads: not implemented, and not decided.
+  They need a new RPC in `jr.artifacts.v1` (for example `PrepareUpload`/`PrepareDownload`), a
+  decision on who may receive a URL (Jenkins checks permission before issuing it), and an expiry
+  short enough that a leaked URL does little harm. Decide before stage 4.

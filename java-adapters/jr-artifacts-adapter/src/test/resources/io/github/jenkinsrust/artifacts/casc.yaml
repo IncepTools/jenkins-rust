@@ -1,0 +1,18 @@
+unclassified:
+  artifactManager:
+    artifactManagerFactories:
+      - jrArtifacts
+  jrArtifacts:
+    enabled: true
+    address: "localhost:7421"
+    mode: PRIMARY
+    deadlineSeconds: 7
+    transferDeadlineSeconds: 900
+    autoRollback: false
+    mismatchThresholdPercent: 0.5
+    incompleteThresholdPercent: 2.5
+    minBuildsForRates: 50
+    tlsEnabled: true
+    tlsServerCaCertificate: "test-ca-placeholder"
+    tlsClientCredentialsId: "jr-artifacts-client"
+    allowPlaintext: true

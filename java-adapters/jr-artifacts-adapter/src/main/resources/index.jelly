@@ -1,0 +1,5 @@
+<?jelly escape-by-default='true'?>
+<div>
+  Copies archived build artifacts to the jr-artifacts service (JEP-202 artifact manager). Off by
+  default; while off, builds use the stock artifact manager, unchanged.
+</div>

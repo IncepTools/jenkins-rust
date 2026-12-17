@@ -1,0 +1,26 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+  <j:set var="controls">
+    <form method="post" action="${rootURL}/${it.url}/reset">
+      <f:submit value="Reset after review" />
+    </form>
+  </j:set>
+  <l:adminMonitor controls="${controls}">
+    <p><b>jr-events adapter:</b> needs attention.</p>
+    <j:if test="${it.guard.thresholdProblem != null}">
+      <p>Webhook handling through jr-events is not healthy: ${it.guard.thresholdProblem}.</p>
+    </j:if>
+    <j:if test="${it.configuration.rolledBackTo != null}">
+      <p>${it.configuration.rollbackReason}. Effective mode is now ${it.configuration.effectiveMode}
+        (configured: ${it.configuration.mode}). Webhooks meant for delivery stay queued in jr-events.</p>
+    </j:if>
+    <j:if test="${it.heldProblem != null}">
+      <p>${it.heldProblem}.</p>
+    </j:if>
+    <j:if test="${it.doubleDeliveryProblem != null}">
+      <p>${it.doubleDeliveryProblem}.</p>
+    </j:if>
+    <p>Check jr-events, the SCM plugin endpoints and the Jenkins system log, then reset to return
+      to the configured mode and start a new observation window.</p>
+  </l:adminMonitor>
+</j:jelly>

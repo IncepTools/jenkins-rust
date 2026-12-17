@@ -1,0 +1,15 @@
+<div>
+  <p><b>Observe</b> (stage 1, matches jr-events' default <code>mode = "observe"</code>): the SCM
+  providers keep calling the stock endpoints, and also send a copy to jr-events. The adapter
+  subscribes, compares each event with the deliveries the stock endpoints received (by delivery id,
+  for providers with an endpoint path below), and acknowledges it. It never forwards anything, so it
+  never triggers a build. Events jr-events accepted in <code>deliver</code> mode are held in its
+  queue, unacknowledged, until the adapter runs in Deliver.</p>
+  <p><b>Deliver</b> (with jr-events <code>mode = "deliver"</code>): webhooks reach Jenkins only
+  through jr-events. Each event is posted again, byte for byte with its signature headers, to the
+  endpoint path configured for its provider, and acknowledged after a 2xx answer. Any other answer
+  or a failure leaves it queued in jr-events and counts for automatic rollback. Events marked
+  observe-only are never forwarded. <b>Remove the stock webhooks from the providers first</b> (point
+  them only at jr-events), or every push is handled twice. Delivery is at least once: an event can
+  arrive twice if its acknowledgement is lost.</p>
+</div>

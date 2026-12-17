@@ -57,6 +57,23 @@ tests = [
 ]
 
 [[component]]
+name = "jr-events"
+why = "The adapter observes webhook requests through PluginServletFilter, forwards to the SCM plugins' crumb-exempt endpoints, and adds an AdministrativeMonitor."
+tests = [
+  { module = "core", class = "hudson.util.PluginServletFilterTest" },
+  { module = "test", class = "hudson.security.csrf.CrumbExclusionTest" },
+  { module = "test", class = "jenkins.management.AdministrativeMonitorsConfigurationTest" },
+  { module = "test", class = "jenkins.management.AdministrativeMonitorsDecoratorTest" },
+]
+# The webhook endpoints the adapter forwards to belong to the SCM plugins, not core. Their tests
+# are not checked in this repository (class names unverified). The adapter's own JenkinsRule tests
+# are in java-adapters/jr-events-adapter/src/test.
+external = [
+  "jenkinsci/github-plugin: webhook endpoint tests (unverified class names)",
+  "jenkinsci/scm-api-plugin: SCMEvent tests (only relevant if Native mode is built; unverified class names)",
+]
+
+[[component]]
 name = "jr-history"
 why = "Lazy build loading and build-number lookup semantics."
 tests = [

@@ -1,0 +1,13 @@
+address: "localhost:7421"
+allowPlaintext: true
+autoRollback: false
+deadlineSeconds: 7
+enabled: true
+incompleteThresholdPercent: "2.5"
+minBuildsForRates: 50
+mismatchThresholdPercent: "0.5"
+mode: PRIMARY
+tlsClientCredentialsId: "jr-artifacts-client"
+tlsEnabled: true
+tlsServerCaCertificate: "test-ca-placeholder"
+transferDeadlineSeconds: 900

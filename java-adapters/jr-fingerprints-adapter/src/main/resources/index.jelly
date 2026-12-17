@@ -1,0 +1,6 @@
+<?jelly escape-by-default='true'?>
+<div>
+  Stores fingerprints (JEP-226 fingerprint storage) in the jr-fingerprints service: shadow copy,
+  verification, then jr-fingerprints as the fingerprint storage. Off by default; while off,
+  Jenkins uses its stock fingerprint files, unchanged.
+</div>

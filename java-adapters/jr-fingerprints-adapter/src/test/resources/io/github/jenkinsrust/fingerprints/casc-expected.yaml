@@ -1,0 +1,12 @@
+address: "localhost:7431"
+allowPlaintext: true
+autoRollback: false
+deadlineSeconds: 9
+enabled: true
+incompleteThresholdPercent: "2.5"
+minCopiesForRates: 40
+mismatchThresholdPercent: "0.5"
+mode: PRIMARY
+tlsClientCredentialsId: "jr-fingerprints-client"
+tlsEnabled: true
+tlsServerCaCertificate: "test-ca-placeholder"

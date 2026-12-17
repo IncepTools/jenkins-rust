@@ -1,0 +1,23 @@
+unclassified:
+  jrEvents:
+    enabled: true
+    # A loopback port where nothing listens: the adapter must not reach a real jr-events.
+    address: "localhost:1"
+    mode: DELIVER
+    deadlineSeconds: 9
+    maxInFlight: 128
+    forwardBaseUrl: "http://localhost:8080/"
+    forwardTimeoutSeconds: 12
+    githubPath: "github-webhook/"
+    gitlabPath: "gitlab-hook/"
+    giteaPath: "gitea-hook/"
+    bitbucketPath: "bitbucket-hook/"
+    gitlabTokenCredentialsId: "gitlab-token"
+    autoRollback: false
+    mismatchThresholdPercent: 0.5
+    incompleteThresholdPercent: 2.5
+    minEventsForRates: 40
+    tlsEnabled: true
+    tlsServerCaCertificate: "test-ca-placeholder"
+    tlsClientCredentialsId: "jr-events-client"
+    allowPlaintext: true

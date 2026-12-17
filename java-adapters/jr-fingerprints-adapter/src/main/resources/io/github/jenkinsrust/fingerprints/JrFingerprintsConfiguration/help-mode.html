@@ -1,0 +1,15 @@
+<div>
+  <p><b>Shadow</b>: the stock file storage stays configured and is what users see. Every
+  fingerprint it saves is copied to jr-fingerprints in the background and read back to check the
+  copy. A daily sync (and <b>Sync now</b>) copies older fingerprints and removes copies whose stock
+  file is gone. Failures in jr-fingerprints never affect builds.</p>
+  <p><b>Verify</b>: as Shadow; each sync also compares every stock fingerprint with its copy. Any
+  difference counts as a mismatch for automatic rollback.</p>
+  <p><b>Primary</b>: takes effect once "jr-fingerprints" is selected as the fingerprint storage in
+  the <b>Fingerprints</b> section (JCasC <code>fingerprints: storage: jrFingerprintStorage</code>);
+  until then it behaves as Verify. Once selected, jr-fingerprints is authoritative. Core moves each
+  fingerprint from its stock file into jr-fingerprints when it is loaded, and deletes the stock
+  file; while jr-fingerprints is unreachable, fingerprints still in stock files are served from
+  them, and saving a fingerprint fails. Going back to the file storage needs an export, which does
+  not exist yet, so automatic rollback does not leave this stage once the storage is selected.</p>
+</div>

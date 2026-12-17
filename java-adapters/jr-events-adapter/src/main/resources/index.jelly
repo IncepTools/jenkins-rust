@@ -1,0 +1,6 @@
+<?jelly escape-by-default='true'?>
+<div>
+  Consumes the jr-events webhook gateway: observes and compares mirrored webhooks, then forwards
+  queued webhooks to the SCM plugin endpoints at a pace the controller can take. Off by default;
+  while off, webhooks reach the plugin endpoints as in stock Jenkins.
+</div>

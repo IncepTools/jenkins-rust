@@ -1,0 +1,7 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:description>
+    Stores fingerprints in jr-fingerprints. Configure the connection in the jr-fingerprints section
+    and set its mode to Primary. Fingerprints move out of the stock files as they are loaded.
+  </f:description>
+</j:jelly>

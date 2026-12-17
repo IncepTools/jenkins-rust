@@ -1,0 +1,16 @@
+unclassified:
+  fingerprints:
+    storage: jrFingerprintStorage
+  jrFingerprints:
+    enabled: true
+    address: "localhost:7431"
+    mode: PRIMARY
+    deadlineSeconds: 9
+    autoRollback: false
+    mismatchThresholdPercent: 0.5
+    incompleteThresholdPercent: 2.5
+    minCopiesForRates: 40
+    tlsEnabled: true
+    tlsServerCaCertificate: "test-ca-placeholder"
+    tlsClientCredentialsId: "jr-fingerprints-client"
+    allowPlaintext: true

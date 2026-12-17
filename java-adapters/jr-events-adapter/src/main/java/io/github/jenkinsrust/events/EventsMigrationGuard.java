@@ -1,0 +1,121 @@
+package io.github.jenkinsrust.events;
+
+import edu.umd.cs.findbugs.annotations.CheckForNull;
+import edu.umd.cs.findbugs.annotations.NonNull;
+import io.github.jenkinsrust.common.RollbackGuard;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Applies the automatic rollback rule of docs/10-migration-plan.md §10.3 to the jr-events adapter.
+ * The counting and the rule are shared ({@link RollbackGuard}, jr-common-adapter); this class names
+ * the events and connects the guard to {@link JrEventsConfiguration}.
+ *
+ * <ul>
+ *   <li>{@link Mode#DELIVER}: a forward the endpoint accepted (2xx) is a match; one it rejected
+ *       (any other HTTP status) is a mismatch; one that failed (timeout, I/O error, after retries)
+ *       is incomplete. Past a threshold the adapter drops to {@link Mode#OBSERVE}, where events
+ *       meant for delivery stay queued in jr-events instead of being forwarded.</li>
+ *   <li>{@link Mode#OBSERVE}: each comparison with the stock endpoints counts as a compared read
+ *       (equal, or seen by one side only). There is no lower stage, so a threshold only shows the
+ *       {@link EventsMigrationMonitor}.</li>
+ * </ul>
+ */
+public final class EventsMigrationGuard {
+
+    private static final Logger LOGGER = Logger.getLogger(EventsMigrationGuard.class.getName());
+    private static final EventsMigrationGuard INSTANCE = new EventsMigrationGuard();
+
+    private final RollbackGuard guard = new RollbackGuard(new RollbackGuard.Policy() {
+        @Override
+        public double mismatchThresholdPercent() {
+            return JrEventsConfiguration.get().getMismatchThresholdPercent();
+        }
+
+        @Override
+        public double incompleteThresholdPercent() {
+            return JrEventsConfiguration.get().getIncompleteThresholdPercent();
+        }
+
+        @Override
+        public int minOutcomesForRates() {
+            return JrEventsConfiguration.get().getMinEventsForRates();
+        }
+
+        @Override
+        public boolean autoRollback() {
+            return JrEventsConfiguration.get().isAutoRollback();
+        }
+
+        @Override
+        public boolean rollBackOneStage(@NonNull String why) {
+            JrEventsConfiguration cfg = JrEventsConfiguration.get();
+            Mode from = cfg.getEffectiveMode();
+            Mode to = from.lower();
+            if (to == null) {
+                return false;
+            }
+            cfg.rollBack(from, to, why);
+            LOGGER.log(Level.WARNING, "jr-events adapter rolled back from {0} to {1}: {2}. Events meant for "
+                    + "delivery now stay queued in jr-events", new Object[] {from, to, why});
+            return true;
+        }
+    });
+
+    private EventsMigrationGuard() {}
+
+    /** @return the process-wide guard */
+    public static EventsMigrationGuard get() {
+        return INSTANCE;
+    }
+
+    void recordForwarded() {
+        guard.recordMatch();
+    }
+
+    void recordRejected(@NonNull String event, int status) {
+        guard.recordMismatch("forward of " + event + " was answered HTTP " + status);
+    }
+
+    void recordForwardFailed(@NonNull String event, @NonNull String reason) {
+        guard.recordIncomplete("forward of " + event + " failed (" + reason + ")");
+    }
+
+    /**
+     * A comparison of observed webhooks; counts only while the effective stage is
+     * {@link Mode#OBSERVE}, where it is the evidence for moving on.
+     */
+    void recordObserved(boolean equal, @NonNull String detail) {
+        JrEventsConfiguration cfg = JrEventsConfiguration.get();
+        if (cfg.isActive() && cfg.getEffectiveMode() == Mode.OBSERVE) {
+            guard.recordComparedRead(equal, detail);
+        }
+    }
+
+    /** @return the mismatch rate in percent since the last reset */
+    public double getMismatchRatePercent() {
+        return guard.getMismatchRatePercent();
+    }
+
+    /** @return the incomplete rate in percent since the last reset */
+    public double getIncompleteRatePercent() {
+        return guard.getIncompleteRatePercent();
+    }
+
+    /** @return the first threshold currently exceeded, or null */
+    @CheckForNull
+    public String getThresholdProblem() {
+        return guard.getThresholdProblem();
+    }
+
+    /** @return the last event that tripped a threshold, or null */
+    @CheckForNull
+    public String getLastProblem() {
+        return guard.getLastProblem();
+    }
+
+    /** Starts a new observation window (after an administrator reviewed the problem). */
+    public void reset() {
+        guard.reset();
+    }
+}

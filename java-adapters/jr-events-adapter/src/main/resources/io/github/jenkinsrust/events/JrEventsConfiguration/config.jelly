@@ -1,0 +1,73 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:c="/lib/credentials">
+  <f:section title="jr-events (webhook gateway)">
+    <f:entry field="enabled">
+      <f:checkbox title="Enable the jr-events adapter" />
+    </f:entry>
+    <f:entry title="Service address" field="address">
+      <f:textbox />
+    </f:entry>
+    <f:entry field="tlsEnabled">
+      <f:checkbox title="Use TLS" />
+    </f:entry>
+    <f:entry title="Server CA certificate (PEM)" field="tlsServerCaCertificate">
+      <f:textarea />
+    </f:entry>
+    <f:entry title="Client certificate for mutual TLS" field="tlsClientCredentialsId">
+      <c:select />
+    </f:entry>
+    <f:entry field="allowPlaintext">
+      <f:checkbox title="Allow plaintext to a non-loopback address (insecure)" />
+    </f:entry>
+    <f:entry title="Mode" field="mode">
+      <f:select />
+    </f:entry>
+    <f:entry title="Deadline per call (seconds)" field="deadlineSeconds">
+      <f:number clazz="positive-number" min="1" max="300" default="5" />
+    </f:entry>
+    <f:entry title="Events in flight" field="maxInFlight">
+      <f:number clazz="positive-number" min="1" max="1024" default="64" />
+    </f:entry>
+    <f:entry title="Forward base URL" field="forwardBaseUrl">
+      <f:textbox />
+    </f:entry>
+    <f:entry title="Forward timeout (seconds)" field="forwardTimeoutSeconds">
+      <f:number clazz="positive-number" min="1" max="300" default="30" />
+    </f:entry>
+    <f:entry title="GitHub endpoint path" field="githubPath">
+      <f:textbox />
+    </f:entry>
+    <f:entry title="GitLab endpoint path" field="gitlabPath">
+      <f:textbox />
+    </f:entry>
+    <f:entry title="GitLab token for forwarded webhooks" field="gitlabTokenCredentialsId">
+      <c:select />
+    </f:entry>
+    <f:entry title="Gitea endpoint path" field="giteaPath">
+      <f:textbox />
+    </f:entry>
+    <f:entry title="Bitbucket endpoint path" field="bitbucketPath">
+      <f:textbox />
+    </f:entry>
+    <f:entry field="autoRollback">
+      <f:checkbox title="Roll back one stage automatically when a threshold is exceeded" default="true" />
+    </f:entry>
+    <f:entry title="Mismatch threshold (%)" field="mismatchThresholdPercent">
+      <f:textbox default="0" />
+    </f:entry>
+    <f:entry title="Failed-forward threshold (%)" field="incompleteThresholdPercent">
+      <f:textbox default="5" />
+    </f:entry>
+    <f:entry title="Forwards before the failed-forward rate is judged" field="minEventsForRates">
+      <f:number clazz="positive-number" min="1" default="20" />
+    </f:entry>
+    <f:validateButton title="Test connection" progress="Testing..." method="testConnection" with="address,deadlineSeconds,tlsEnabled,tlsServerCaCertificate,tlsClientCredentialsId,allowPlaintext" />
+    <f:entry title="Status">
+      <div>Health: ${instance.health}</div>
+      <div>Effective mode: ${instance.effectiveMode}</div>
+      <j:if test="${instance.rollbackReason != null}"><div>${instance.rollbackReason}</div></j:if>
+      <div>Service: ${instance.serviceStatus}</div>
+      <div>Since start: ${instance.stats}</div>
+    </f:entry>
+  </f:section>
+</j:jelly>

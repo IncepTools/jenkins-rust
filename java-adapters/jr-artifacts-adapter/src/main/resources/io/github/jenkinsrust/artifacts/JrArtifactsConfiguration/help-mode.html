@@ -1,0 +1,12 @@
+<div>
+  <p><b>Shadow</b>: the stock archive (<code>builds/&lt;n&gt;/archive</code>) stays the source of truth
+  and is what users see. After each archive step, the archived files are copied from the controller
+  to jr-artifacts in the background. When the build is finalized, the copy is compared with the
+  stock archive (paths, sizes and SHA-256). Failures in jr-artifacts never affect the build.</p>
+  <p><b>Verify</b>: as Shadow; in addition, the first time a verified build's artifacts are looked
+  at, every file is read back from jr-artifacts in the background and compared with the stock
+  file. Users are still served the stock archive.</p>
+  <p><b>Primary</b>: as Shadow, and for builds whose copy matched, browsing, listing and downloads
+  are served from jr-artifacts. Any error falls back to the stock archive, which is still written.
+  Timestamps and file modes still come from the stock archive.</p>
+</div>

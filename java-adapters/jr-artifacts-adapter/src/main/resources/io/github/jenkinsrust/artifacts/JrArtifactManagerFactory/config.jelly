@@ -1,0 +1,8 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:block>
+    The connection, the migration stage and the rollback settings are global: see the
+    "jr-artifacts (artifact storage)" section. While the adapter is disabled, builds use the stock
+    artifact manager.
+  </f:block>
+</j:jelly>
