@@ -1,3 +1,10 @@
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/IncepTools/brand/main/logo/mark-1024.png#gh-light-mode-only" alt="" width="76">
+<img src="https://raw.githubusercontent.com/IncepTools/brand/main/logo/mark-dark-1024.png#gh-dark-mode-only" alt="" width="76">
+
+</div>
+
 # Jenkins Rust
 
 **Make Jenkins faster and lighter by moving its hottest paths into Rust, without breaking a single existing plugin.**
@@ -361,3 +368,19 @@ their names.
 
 [MIT](LICENSE), the same licence as Jenkins core and most Jenkins plugins, which makes upstream
 adoption easy. The `jenkins/` submodule is upstream Jenkins under its own MIT licence.
+
+---
+
+<div align="center">
+
+<a href="https://github.com/DataDack">
+<img src="https://raw.githubusercontent.com/IncepTools/brand/main/sponsor/sponsored-by-datadack-900.png#gh-light-mode-only" alt="Sponsored by DataDack" height="56">
+<img src="https://raw.githubusercontent.com/IncepTools/brand/main/sponsor/sponsored-by-datadack-dark-900.png#gh-dark-mode-only" alt="Sponsored by DataDack" height="56">
+</a>
+
+<sub>
+
+An <a href="https://github.com/IncepTools">IncepTools</a> project &middot; <a href="https://www.datadack.com">datadack.com</a> &middot; <a href="https://github.com/DataDack">github.com/DataDack</a>
+
+</sub>
+</div>
