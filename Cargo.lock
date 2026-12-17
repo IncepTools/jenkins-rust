@@ -1211,6 +1211,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "jr-events"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "bytes",
+ "clap",
+ "hmac",
+ "jr-common",
+ "jr-proto",
+ "jr-storage",
+ "metrics",
+ "prost",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-stream",
+ "toml",
+ "tonic",
+ "tonic-health",
+ "tracing",
+]
+
+[[package]]
 name = "jr-fingerprints"
 version = "0.0.0"
 dependencies = [

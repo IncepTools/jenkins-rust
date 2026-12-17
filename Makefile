@@ -14,13 +14,13 @@ PKG := $(if $(CRATE),-p $(CRATE),--workspace)
 FEATURES ?= --all-features
 CARGO ?= cargo
 
-.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints docker-logd up clean
+.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker-logd up clean
 
 help:
 	@sed -n '1,8p' Makefile
 	@echo
 	@echo "Setup:   make setup (dry run: scripts/setup.sh) | make doctor | make hooks"
-	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make docker-logd | make up"
+	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make run-events | make docker-logd | make up"
 
 setup:
 	scripts/setup.sh --yes
@@ -80,6 +80,9 @@ run-artifacts:
 
 run-fingerprints:
 	$(CARGO) run -p jr-fingerprints -- --config config/jr-fingerprints.example.toml
+
+run-events:
+	$(CARGO) run -p jr-events -- --config config/jr-events.example.toml
 
 docker-logd:
 	docker build -f docker/jr-logd.Dockerfile -t jr-logd:dev .

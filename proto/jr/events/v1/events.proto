@@ -1,0 +1,119 @@
+// Webhook gateway (jr-events), version 1.
+//
+// Design: docs/components/events.md. Rules for this file: docs/03-architecture.md §3.4.
+// Backwards compatible within v1: add fields, never renumber or remove them.
+//
+// SCM providers send webhooks to jr-events over HTTP. jr-events checks each signature, reads the
+// repository, ref and head commit from push events, drops repeated deliveries, optionally
+// coalesces bursts, and keeps every accepted webhook in a durable queue. The only caller of this
+// API is the Java adapter on the controller (jr-events-adapter). It subscribes, re-posts each
+// event's original payload and headers to the SCM plugin's own endpoint ("Forward" mode) at a pace
+// the controller can take, and acknowledges each event once it is handled. There are no write
+// tokens: the gRPC port is meant to require mutual TLS, so only the controller can call it.
+
+syntax = "proto3";
+
+package jr.events.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.jenkinsrust.proto.events.v1";
+option java_outer_classname = "EventsProto";
+
+service EventService {
+  // Streams queued events in queue order (oldest first), at most `max_in_flight` without an
+  // acknowledgement. Delivery is at least once: events not acknowledged when the stream ends,
+  // or when the service restarts, are sent again with a higher `delivery_attempt`.
+  //
+  // One subscriber at a time: a new Subscribe takes over, and the older stream ends. The stream
+  // also ends when the service shuts down; the adapter subscribes again.
+  rpc Subscribe(SubscribeRequest) returns (stream Event);
+
+  // Removes handled events from the queue. Unknown or already removed sequences are ignored,
+  // so Ack is safe to retry.
+  rpc Ack(AckRequest) returns (AckResponse);
+
+  // Queue depth and mode, for the adapter's admin monitor and status page.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+}
+
+// Which SCM provider sent the webhook (the `/webhook/<provider>` path it arrived on).
+enum Provider {
+  PROVIDER_UNSPECIFIED = 0;
+  PROVIDER_GITHUB = 1;
+  PROVIDER_GITLAB = 2;
+  PROVIDER_GITEA = 3;
+  PROVIDER_BITBUCKET = 4;
+}
+
+// One HTTP request header, as received. Repeated rather than a map, to keep order and duplicates.
+message Header {
+  string name = 1;
+  string value = 2;
+}
+
+// One accepted webhook.
+message Event {
+  // Position in the queue. Increases with every accepted webhook; unique for the lifetime of
+  // the queue's data directory. Used by Ack.
+  uint64 sequence = 1;
+  Provider provider = 2;
+  // The provider's event type header, unchanged (for example `push`, `Push Hook`,
+  // `repo:refs_changed`).
+  string event_type = 3;
+  // The provider's delivery id header; empty if the provider sent none.
+  string delivery_id = 4;
+  // Normalised repository name (`owner/name`, or `PROJECT/slug` for Bitbucket Server); empty
+  // when it could not be read from the payload.
+  string repository = 5;
+  // Full ref of a push (`refs/heads/main`); empty for other events.
+  string git_ref = 6;
+  // Commit at the head of the ref after a push; empty for other events.
+  string head = 7;
+  // When jr-events accepted the webhook (of the newest webhook, after coalescing).
+  int64 received_unix_millis = 8;
+  // The headers the SCM plugin needs to process the payload (content type, event type,
+  // delivery id, signature), in the order received. Never includes shared-secret tokens.
+  repeated Header headers = 9;
+  // The request body exactly as received, byte for byte. The signature headers still match it.
+  bytes payload = 10;
+  // How many earlier webhooks were merged into this one by coalescing (0 when none).
+  uint32 coalesced = 11;
+  // Set when the webhook was accepted in observe-only mode: the controller's own endpoint also
+  // received it, so the adapter must compare, never forward (no double-triggered builds).
+  bool observe_only = 12;
+  // 1 on the first delivery, then counts redeliveries.
+  uint32 delivery_attempt = 13;
+}
+
+message SubscribeRequest {
+  // Most events sent but not yet acknowledged. 0 means the server default; larger values are
+  // capped by the server.
+  uint32 max_in_flight = 1;
+}
+
+message AckRequest {
+  // Sequences of handled events.
+  repeated uint64 sequences = 1;
+}
+
+message AckResponse {
+  // How many of the sequences were still queued and are now removed.
+  uint32 removed = 1;
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  // Events in the queue, delivered or not, until acknowledged.
+  uint64 queued = 1;
+  // Of those, sent to the current subscriber and not yet acknowledged.
+  uint64 in_flight = 2;
+  // Payload bytes held in the queue.
+  uint64 queued_bytes = 3;
+  // Whether the service runs in observe-only mode.
+  bool observe_only = 4;
+  // Whether a subscriber is connected.
+  bool subscribed = 5;
+  // `received_unix_millis` of the oldest queued event; 0 when the queue is empty.
+  int64 oldest_received_unix_millis = 6;
+}

@@ -1,0 +1,349 @@
+//! Webhook intake over real HTTP: signature checks, status codes, limits, and what ends up in
+//! the queue.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+mod common;
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use common::{A, B, Flaky, get, post, post_github, push_body};
+use jr_events::{
+    EventQueue, Mode, Provider, QueueOptions, RateLimiter, Secret, WebhookConfig, WebhookState,
+};
+use tokio::io::AsyncWriteExt as _;
+
+const SECRET: &[u8] = b"test-webhook-secret";
+
+struct Intake {
+    addr: SocketAddr,
+    queue: EventQueue<Flaky>,
+    store: Flaky,
+    state: WebhookState<Flaky>,
+}
+
+#[derive(Default)]
+struct Setup {
+    queue: QueueOptions,
+    hook: WebhookConfig,
+    rate: u32,
+}
+
+async fn start(setup: Setup) -> Intake {
+    let store = Flaky::default();
+    let queue = EventQueue::open(store.clone(), setup.queue).await.unwrap();
+    let secrets = HashMap::from([
+        (Provider::GitHub, Secret::new(SECRET)),
+        (Provider::GitLab, Secret::new(b"gitlab-token")),
+        (Provider::Gitea, Secret::new(SECRET)),
+    ]);
+    let state = WebhookState::new(
+        queue.clone(),
+        secrets,
+        RateLimiter::new(setup.rate, 100),
+        setup.hook,
+    );
+    assert!(format!("{state:?}").contains("github"));
+    let app = jr_events::webhook_router(state.clone())
+        .merge(jr_events::status_router(queue.clone(), Mode::Observe));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    Intake {
+        addr,
+        queue,
+        store,
+        state,
+    }
+}
+
+#[tokio::test]
+async fn signed_push_is_queued_byte_exact() {
+    let intake = start(Setup::default()).await;
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    let resp = post_github(intake.addr, SECRET, "del-1", &body).await;
+    assert_eq!(resp.status, 202, "{resp:?}");
+
+    let sub = intake.queue.subscribe();
+    let ev = sub.next(10).await.unwrap().unwrap();
+    assert_eq!(ev.payload, body);
+    assert_eq!(ev.event_type, "push");
+    assert_eq!(ev.delivery_id, "del-1");
+    assert_eq!(ev.repository, "o/r");
+    assert_eq!(ev.git_ref, "refs/heads/main");
+    assert_eq!(ev.head, B);
+    assert!(ev.observe_only, "observe mode is the default");
+    let names: Vec<&str> = ev.headers.iter().map(|h| h.name.as_str()).collect();
+    assert!(names.contains(&"x-hub-signature-256"), "{names:?}");
+    assert!(names.contains(&"content-type"));
+    assert!(!names.contains(&"content-length") && !names.contains(&"host"));
+
+    // The provider resends the same delivery: answered 200, not queued again.
+    let again = post_github(intake.addr, SECRET, "del-1", &body).await;
+    assert_eq!(again.status, 200);
+    assert_eq!(intake.queue.status().queued, 1);
+
+    let status = get(intake.addr, "/status").await;
+    assert_eq!(status.status, 200);
+    let json: serde_json::Value = serde_json::from_str(&status.body).unwrap();
+    assert_eq!(json["mode"], "observe");
+    assert_eq!(json["queued"], 1);
+    assert_eq!(json["in_flight"], 1);
+    assert_eq!(json["subscribed"], true);
+}
+
+#[tokio::test]
+async fn bad_or_missing_signatures_are_rejected() {
+    let intake = start(Setup::default()).await;
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    let wrong = post_github(intake.addr, b"another-secret", "d1", &body).await;
+    assert_eq!(wrong.status, 401);
+    let unsigned = post(
+        intake.addr,
+        "/webhook/github",
+        &[("X-GitHub-Event", "push"), ("X-GitHub-Delivery", "d2")],
+        &body,
+    )
+    .await;
+    assert_eq!(unsigned.status, 401);
+    let malformed = post(
+        intake.addr,
+        "/webhook/github",
+        &[
+            ("X-GitHub-Event", "push"),
+            ("X-Hub-Signature-256", "md5=00"),
+        ],
+        &body,
+    )
+    .await;
+    assert_eq!(malformed.status, 401);
+    assert_eq!(intake.queue.status().queued, 0);
+}
+
+#[tokio::test]
+async fn unknown_providers_and_bad_requests() {
+    let intake = start(Setup::default()).await;
+    let body = b"{}";
+    assert_eq!(
+        post(intake.addr, "/webhook/svn", &[], body).await.status,
+        404
+    );
+    // Bitbucket is a known provider, but has no secret configured here.
+    let bb = post(
+        intake.addr,
+        "/webhook/bitbucket",
+        &[("X-Event-Key", "repo:push")],
+        body,
+    )
+    .await;
+    assert_eq!(bb.status, 404);
+    // No event type header.
+    let sig = common::github_signature(SECRET, body);
+    let no_type = post(
+        intake.addr,
+        "/webhook/github",
+        &[("X-Hub-Signature-256", &sig)],
+        body,
+    )
+    .await;
+    assert_eq!(no_type.status, 400);
+    // Wrong method.
+    assert_eq!(get(intake.addr, "/webhook/github").await.status, 405);
+}
+
+#[tokio::test]
+async fn gitlab_token_is_checked_and_never_stored() {
+    let intake = start(Setup::default()).await;
+    let body = serde_json::json!({
+        "ref": "refs/heads/main", "before": A, "after": B,
+        "project": { "path_with_namespace": "g/p" }
+    })
+    .to_string();
+    let headers = [
+        ("X-Gitlab-Event", "Push Hook"),
+        ("X-Gitlab-Event-UUID", "u-1"),
+        ("X-Gitlab-Token", "gitlab-token"),
+    ];
+    let resp = post(intake.addr, "/webhook/gitlab", &headers, body.as_bytes()).await;
+    assert_eq!(resp.status, 202, "{resp:?}");
+    let bad = post(
+        intake.addr,
+        "/webhook/gitlab",
+        &[("X-Gitlab-Event", "Push Hook"), ("X-Gitlab-Token", "nope")],
+        body.as_bytes(),
+    )
+    .await;
+    assert_eq!(bad.status, 401);
+
+    let sub = intake.queue.subscribe();
+    let ev = sub.next(10).await.unwrap().unwrap();
+    assert_eq!(ev.repository, "g/p");
+    assert_eq!(ev.delivery_id, "u-1");
+    assert!(
+        ev.headers.iter().all(|h| h.name != "x-gitlab-token"),
+        "the shared token must not be written to the queue"
+    );
+}
+
+#[tokio::test]
+async fn oversized_bodies_are_refused() {
+    let intake = start(Setup {
+        hook: WebhookConfig {
+            max_payload_bytes: 64,
+            ..WebhookConfig::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    let big = vec![b'x'; 100];
+    // Declared too large.
+    let resp = post_github(intake.addr, SECRET, "d1", &big).await;
+    assert_eq!(resp.status, 413);
+    // Not declared (chunked): refused while reading.
+    let sig = common::github_signature(SECRET, &big);
+    let head = format!(
+        "POST /webhook/github HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\
+         X-GitHub-Event: push\r\nX-Hub-Signature-256: {sig}"
+    );
+    let mut chunked = format!("{:x}\r\n", big.len()).into_bytes();
+    chunked.extend_from_slice(&big);
+    chunked.extend_from_slice(b"\r\n0\r\n\r\n");
+    let resp = common::raw_request(intake.addr, &head, &chunked).await;
+    assert_eq!(resp.status, 413, "{resp:?}");
+    assert_eq!(intake.queue.status().queued, 0);
+}
+
+#[tokio::test]
+async fn slow_bodies_time_out_and_busy_intake_answers_503() {
+    let intake = start(Setup {
+        hook: WebhookConfig {
+            read_timeout: Duration::from_millis(300),
+            max_concurrent: 1,
+            ..WebhookConfig::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    // A sender that declares 10 bytes and sends 2 holds the only intake slot.
+    let mut slow = tokio::net::TcpStream::connect(intake.addr).await.unwrap();
+    slow.write_all(
+        b"POST /webhook/github HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\
+          X-GitHub-Event: push\r\nConnection: close\r\n\r\n{}",
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    let busy = post_github(intake.addr, SECRET, "d1", &body).await;
+    assert_eq!(busy.status, 503);
+    assert_eq!(busy.header("retry-after").as_deref(), Some("30"));
+
+    let mut response = Vec::new();
+    tokio::io::AsyncReadExt::read_to_end(&mut slow, &mut response)
+        .await
+        .unwrap();
+    assert_eq!(common::parse(&response).status, 408);
+    // The slot is free again.
+    let ok = post_github(intake.addr, SECRET, "d1", &body).await;
+    assert_eq!(ok.status, 202);
+}
+
+#[tokio::test]
+async fn rate_limit_per_repository() {
+    let intake = start(Setup {
+        rate: 1,
+        ..Setup::default()
+    })
+    .await;
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    assert_eq!(
+        post_github(intake.addr, SECRET, "d1", &body).await.status,
+        202
+    );
+    let limited = post_github(intake.addr, SECRET, "d2", &body).await;
+    assert_eq!(limited.status, 429);
+    let wait: u64 = limited.header("retry-after").unwrap().parse().unwrap();
+    assert!((1..=61).contains(&wait), "{wait}");
+    // Another repository is not affected.
+    let other = push_body("o/other", "refs/heads/main", A, B);
+    assert_eq!(
+        post_github(intake.addr, SECRET, "d3", &other).await.status,
+        202
+    );
+}
+
+#[tokio::test]
+async fn full_queue_and_storage_failures_answer_503() {
+    let intake = start(Setup {
+        queue: QueueOptions {
+            max_events: 1,
+            ..QueueOptions::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    assert_eq!(
+        post_github(intake.addr, SECRET, "d1", &body).await.status,
+        202
+    );
+    let full = post_github(intake.addr, SECRET, "d2", &body).await;
+    assert_eq!(full.status, 503);
+    assert!(full.header("retry-after").is_some());
+
+    intake.queue.ack(&[1]).await.unwrap();
+    intake.store.set_down(true);
+    let down = post_github(intake.addr, SECRET, "d3", &body).await;
+    assert_eq!(down.status, 503);
+    intake.store.set_down(false);
+    // The delivery that failed is accepted on retry.
+    assert_eq!(
+        post_github(intake.addr, SECRET, "d3", &body).await.status,
+        202
+    );
+}
+
+#[tokio::test]
+async fn deliver_mode_and_shutdown() {
+    let intake = start(Setup {
+        hook: WebhookConfig {
+            mode: Mode::Deliver,
+            ..WebhookConfig::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    // Gitea: unprefixed signature header.
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    let sig = common::github_signature(SECRET, &body);
+    let resp = post(
+        intake.addr,
+        "/webhook/gitea",
+        &[
+            ("X-Gitea-Event", "push"),
+            ("X-Gitea-Delivery", "g-1"),
+            ("X-Gitea-Signature", sig.trim_start_matches("sha256=")),
+        ],
+        &body,
+    )
+    .await;
+    assert_eq!(resp.status, 202, "{resp:?}");
+    let sub = intake.queue.subscribe();
+    let ev = sub.next(10).await.unwrap().unwrap();
+    assert!(!ev.observe_only);
+    assert_eq!(
+        ev.provider,
+        i32::from(jr_proto::events::v1::Provider::Gitea)
+    );
+
+    intake.state.begin_shutdown();
+    let resp = post_github(intake.addr, SECRET, "d9", &body).await;
+    assert_eq!(resp.status, 503);
+}

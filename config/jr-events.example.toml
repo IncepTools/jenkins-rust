@@ -1,0 +1,69 @@
+# Example configuration for jr-events. All keys are optional; these are the defaults.
+# Run: cargo run -p jr-events -- --config config/jr-events.example.toml
+
+listen = "127.0.0.1:7440"         # HTTP: /healthz, /readyz, /metrics (Prometheus), /status
+grpc_listen = "127.0.0.1:7441"    # gRPC API: jr.events.v1.EventService
+webhook_listen = "127.0.0.1:7442" # HTTP: POST /webhook/<provider> (github, gitlab, gitea, bitbucket)
+data_dir = "data/jr-events"       # durable queue, local filesystem backend
+log_format = "text"               # "text" or "json"
+
+# "observe": migration stage 1. Webhooks are mirrored to jr-events and also reach the
+# controller directly; events are marked observe_only and the adapter never forwards them.
+# "deliver": webhooks reach the controller only through jr-events.
+mode = "observe"
+
+# Webhook intake limits. Every value is bounded; 0 is raised to the minimum.
+max_payload_bytes = 26214400      # largest webhook body (25 MiB, GitHub's cap)
+webhook_read_timeout_secs = 30    # time to receive a webhook body
+max_concurrent_webhooks = 256     # webhooks processed at once; more get 503
+
+# Queue limits. A full queue answers 503 with Retry-After, and nothing is stored.
+max_queued_events = 100000
+max_queued_bytes = 4294967296     # payload bytes (4 GiB)
+dedupe_window_secs = 300          # repeated delivery ids within this window are answered 200 and not queued (0 = off)
+max_dedupe_entries = 100000       # delivery ids remembered (in memory only)
+coalesce_window_secs = 0          # merge pushes to the same repository and ref within this window (0 = off)
+
+# Per-repository rate limit on intake: webhooks per repository and minute (0 = off).
+# Over the limit: 429 with Retry-After. GitHub does not retry by itself, so leave this off
+# unless a sender is known to retry.
+rate_limit_per_repo_per_minute = 0
+max_tracked_repos = 10000
+
+# gRPC delivery.
+default_max_in_flight = 64        # unacknowledged events per subscriber when it asks for 0
+max_in_flight = 1024              # cap on unacknowledged events per subscriber
+grpc_max_concurrent_streams = 256 # HTTP/2 streams per gRPC connection
+
+# Timeouts, in seconds.
+storage_timeout_secs = 30         # each storage operation
+shutdown_grace_secs = 30          # after SIGTERM, time for running calls before exit
+health_check_interval_secs = 5    # storage check for /readyz, gRPC health
+
+# Accepted providers. A provider without a table is answered 404. Each secret is read from a
+# file once at start-up (surrounding whitespace removed); it is never logged. Unsigned
+# webhooks are always rejected.
+[providers]
+# github = { secret_file = "/etc/jr-events/github-webhook-secret" }
+# gitlab = { secret_file = "/etc/jr-events/gitlab-webhook-token" }
+# gitea = { secret_file = "/etc/jr-events/gitea-webhook-secret" }
+# bitbucket = { secret_file = "/etc/jr-events/bitbucket-webhook-secret" }
+
+# TLS on the gRPC port. Off by default: plaintext is allowed on a loopback address only.
+# A non-loopback grpc_listen without TLS refuses to start unless allow_plaintext = true.
+# There are no write tokens: only the controller's adapter should be able to call this
+# service, so in production set all three files (mutual TLS). TLS without client_ca_file
+# starts, with a warning. The webhook port has no TLS of its own: terminate TLS in front of it.
+[tls]
+# cert_file = "/etc/jr-events/tls/server.crt"
+# key_file = "/etc/jr-events/tls/server-key"
+# client_ca_file = "/etc/jr-events/tls/client-ca.crt"
+allow_plaintext = false           # accept plaintext on a non-loopback address (insecure)
+
+# OpenTelemetry trace export. Off unless otlp_endpoint (or the standard
+# OTEL_EXPORTER_OTLP_ENDPOINT environment variable) is set. Spans are sent over OTLP/HTTP to
+# <otlp_endpoint>/v1/traces, with service.name = "jr-events".
+[telemetry]
+# otlp_endpoint = "http://localhost:4318"
+sample_ratio = 1.0                # share of new traces recorded (0.0 to 1.0)
+export_timeout_secs = 10          # timeout for one export request
