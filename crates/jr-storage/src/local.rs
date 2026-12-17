@@ -81,20 +81,41 @@ impl BlobStore for LocalFsStore {
     }
 
     async fn list(&self, prefix: &Key) -> Result<Vec<Key>, StorageError> {
-        // Walk the directory tree iteratively (no recursion in async code).
+        // A key starts with `prefix` only if it lives in the directory named by the prefix's
+        // complete segments, under an entry whose name starts with the last (possibly partial)
+        // segment. So read that one directory, keep the entries whose names match, and walk
+        // only the matching subdirectories. Everything below a matching directory matches.
+        let (dir, stem) = match prefix.as_str().rsplit_once('/') {
+            Some((dir, stem)) => (self.root.join(dir), stem),
+            None => (self.root.clone(), prefix.as_str()),
+        };
         let mut out = Vec::new();
-        let mut stack = vec![self.root.clone()];
-        while let Some(dir) = stack.pop() {
+        // (directory, whether its entries still need the `stem` filter). Iterative, because
+        // async code cannot recurse without boxing.
+        let mut stack = vec![(dir, true)];
+        while let Some((dir, filter)) = stack.pop() {
             let mut entries = match tokio::fs::read_dir(&dir).await {
                 Ok(e) => e,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                // The prefix names a directory that does not exist, or a path through a regular
+                // file: no key can start with it.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    continue;
+                }
                 Err(e) => return Err(io(&dir, e)),
             };
             while let Some(entry) = entries.next_entry().await.map_err(|e| io(&dir, e))? {
+                if filter && !entry.file_name().to_string_lossy().starts_with(stem) {
+                    continue;
+                }
                 let path = entry.path();
                 let kind = entry.file_type().await.map_err(|e| io(&path, e))?;
                 if kind.is_dir() {
-                    stack.push(path);
+                    stack.push((path, false));
                     continue;
                 }
                 let Ok(rel) = path.strip_prefix(&self.root) else {
@@ -106,6 +127,7 @@ impl BlobStore for LocalFsStore {
                 if rel.ends_with(TMP_SUFFIX) {
                     continue;
                 }
+                // Always true by construction; kept as a cheap guard on the invariant.
                 if rel.starts_with(prefix.as_str()) {
                     out.push(Key::new(rel.clone()).map_err(|_| StorageError::CorruptKey(rel))?);
                 }

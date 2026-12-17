@@ -76,6 +76,10 @@ struct Config {
     shutdown_grace_secs: u64,
     /// How often storage is checked for `/readyz` and gRPC health.
     health_check_interval_secs: u64,
+    /// An upload not committed for this long is deleted. Raised to `token_ttl_secs` if lower.
+    upload_gc_ttl_secs: u64,
+    /// Time between two sweeps for uncommitted uploads. 0 turns the collector off.
+    upload_gc_interval_secs: u64,
     /// `[tls]`: TLS and mutual TLS on the gRPC port (off by default).
     tls: TlsConfig,
     /// `[telemetry]`: OpenTelemetry trace export (off by default).
@@ -108,6 +112,8 @@ impl Default for Config {
             storage_timeout_secs: store.storage_timeout.as_secs(),
             shutdown_grace_secs: 30,
             health_check_interval_secs: 5,
+            upload_gc_ttl_secs: jr_artifacts::DEFAULT_UPLOAD_GC_TTL.as_secs(),
+            upload_gc_interval_secs: jr_artifacts::DEFAULT_UPLOAD_GC_INTERVAL.as_secs(),
             tls: TlsConfig::default(),
             telemetry: TelemetryConfig::default(),
         }
@@ -123,6 +129,20 @@ impl Config {
             max_commit_uploads: self.max_commit_uploads,
             storage_timeout: Duration::from_secs(self.storage_timeout_secs),
         }
+    }
+
+    /// The upload collector's TTL and interval, or `None` when it is off. The TTL is never
+    /// shorter than a write token's lifetime, so an upload is not deleted while its token can
+    /// still be used to send more files for the same `Commit`.
+    fn upload_gc(&self) -> Option<(Duration, Duration)> {
+        if self.upload_gc_interval_secs == 0 {
+            return None;
+        }
+        let ttl = self.upload_gc_ttl_secs.max(self.token_ttl_secs);
+        Some((
+            Duration::from_secs(ttl),
+            Duration::from_secs(self.upload_gc_interval_secs),
+        ))
     }
 
     fn api(&self) -> ArtifactServiceConfig {
@@ -223,6 +243,9 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
+    // Uncommitted uploads are deleted after a TTL; the task stops with the servers.
+    spawn_upload_gc(&cfg, &store, &stop_rx);
+
     // Ready (HTTP /readyz and gRPC health) only while storage answers.
     tokio::spawn(jr_artifacts::run_storage_probe(
         store,
@@ -272,6 +295,32 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Starts the uncommitted-upload collector unless `upload_gc_interval_secs = 0`.
+fn spawn_upload_gc(
+    cfg: &Config,
+    store: &ArtifactStore<LocalFsStore>,
+    stop: &watch::Receiver<bool>,
+) {
+    let Some((ttl, interval)) = cfg.upload_gc() else {
+        tracing::info!("uncommitted-upload collector off (upload_gc_interval_secs = 0)");
+        return;
+    };
+    if cfg.upload_gc_ttl_secs < cfg.token_ttl_secs {
+        tracing::warn!(
+            upload_gc_ttl_secs = cfg.upload_gc_ttl_secs,
+            token_ttl_secs = cfg.token_ttl_secs,
+            "upload_gc_ttl_secs is shorter than token_ttl_secs; using token_ttl_secs"
+        );
+    }
+    tracing::info!(?ttl, ?interval, "uncommitted-upload collector on");
+    tokio::spawn(jr_artifacts::run_upload_gc(
+        store.clone(),
+        ttl,
+        interval,
+        stop.clone(),
+    ));
+}
+
 /// Completes once the stop flag is set (or its sender is gone).
 async fn stopped(mut rx: watch::Receiver<bool>) {
     let _ = rx.wait_for(|stop| *stop).await;
@@ -289,5 +338,28 @@ mod tests {
         assert_eq!(format!("{example:?}"), format!("{defaults:?}"));
         assert_eq!(example.store(), defaults.store());
         assert_eq!(example.api(), defaults.api());
+        assert_eq!(example.upload_gc(), defaults.upload_gc());
+    }
+
+    #[test]
+    fn upload_gc_defaults_off_switch_and_ttl_floor() {
+        let defaults = Config::default();
+        assert_eq!(
+            defaults.upload_gc(),
+            Some((Duration::from_secs(86_400), Duration::from_secs(3_600)))
+        );
+        // A config written before the collector existed still loads, with the defaults.
+        let old: Config = toml::from_str("token_ttl_secs = 900").unwrap();
+        assert_eq!(old.upload_gc(), defaults.upload_gc());
+
+        let off: Config = toml::from_str("upload_gc_interval_secs = 0").unwrap();
+        assert_eq!(off.upload_gc(), None);
+
+        let short: Config =
+            toml::from_str("upload_gc_ttl_secs = 10\ntoken_ttl_secs = 900").unwrap();
+        assert_eq!(
+            short.upload_gc().map(|(ttl, _)| ttl),
+            Some(Duration::from_secs(900))
+        );
     }
 }

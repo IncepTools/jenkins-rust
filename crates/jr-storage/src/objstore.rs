@@ -123,24 +123,39 @@ impl BlobStore for ObjectStoreBackend {
 
     async fn list(&self, prefix: &Key) -> Result<Vec<Key>, StorageError> {
         // Object stores list whole path segments ("p" lists "p/..."), but `BlobStore::list` uses
-        // plain string prefixes ("p" also matches "pq"). List the parent "directory" of the
-        // prefix and filter here.
+        // plain string prefixes ("p" also matches "pq"). So list only the direct children of the
+        // prefix's parent "directory" (one delimiter listing, no recursion), keep the children
+        // whose names start with the prefix, and list recursively only the matching
+        // subdirectories. Sibling subtrees that cannot match are never listed.
         let parent = match prefix.as_str().rsplit_once('/') {
             Some((dir, _)) => Some(Path::parse(dir).map_err(|e| backend("list", dir, e.into()))?),
             None => None,
         };
-        let metas = self
-            .bounded(
-                "list",
-                prefix.as_str(),
-                self.store.list(parent.as_ref()).try_collect::<Vec<_>>(),
-            )
-            .await?;
-        let mut out = Vec::new();
-        for meta in metas {
-            let name = meta.location.as_ref();
-            if name.starts_with(prefix.as_str()) {
-                out.push(Key::new(name).map_err(|_| StorageError::CorruptKey(name.to_owned()))?);
+        let store = &self.store;
+        let want = prefix.as_str();
+        let fut = async move {
+            let top = store.list_with_delimiter(parent.as_ref()).await?;
+            let mut names: Vec<String> = top
+                .objects
+                .into_iter()
+                .map(|m| String::from(m.location))
+                .filter(|n| n.starts_with(want))
+                .collect();
+            for dir in top.common_prefixes {
+                if !dir.as_ref().starts_with(want) {
+                    continue;
+                }
+                let metas = store.list(Some(&dir)).try_collect::<Vec<_>>().await?;
+                names.extend(metas.into_iter().map(|m| String::from(m.location)));
+            }
+            Ok(names)
+        };
+        let names = self.bounded("list", want, fut).await?;
+        let mut out = Vec::with_capacity(names.len());
+        for name in names {
+            // Always true by construction; kept as a cheap guard on the invariant.
+            if name.starts_with(want) {
+                out.push(Key::new(name.clone()).map_err(|_| StorageError::CorruptKey(name))?);
             }
         }
         out.sort();

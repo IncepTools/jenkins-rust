@@ -33,6 +33,12 @@ storage_timeout_secs = 30        # each storage operation
 shutdown_grace_secs = 30         # after SIGTERM, time for running calls before exit
 health_check_interval_secs = 5   # storage check for /readyz and gRPC health
 
+# Uploads that are never committed (aborted builds, cancelled streams) are deleted after a
+# time to live. The clock starts when the collector first sees an upload uncommitted, so a
+# restart only delays deletion. Committed files are never deleted by the collector.
+upload_gc_ttl_secs = 86400       # 24 h; raised to token_ttl_secs if lower
+upload_gc_interval_secs = 3600   # time between sweeps; 0 turns the collector off
+
 # TLS on the gRPC port. Off by default: plaintext is allowed on a loopback address only.
 # A non-loopback grpc_listen without TLS refuses to start unless allow_plaintext = true.
 # PEM files; client_ca_file turns on mutual TLS (every client needs a certificate from that CA).

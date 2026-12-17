@@ -15,8 +15,8 @@ use crate::{
 };
 
 const MANIFEST_NAME: &str = "manifest.json";
-const UPLOADS_DIR: &str = "uploads";
-const RECORD_NAME: &str = "meta.json";
+pub(crate) const UPLOADS_DIR: &str = "uploads";
+pub(crate) const RECORD_NAME: &str = "meta.json";
 
 /// Limits and timeouts of an [`ArtifactStore`]. Zero values are raised to 1.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,16 +91,48 @@ impl<S> std::fmt::Debug for ArtifactStore<S> {
     }
 }
 
-struct Inner<S> {
-    store: S,
-    opts: ArtifactStoreOptions,
-    /// One lock per build while a commit or delete runs, so concurrent commits of one build
-    /// never lose each other's files. Entries die with their last user.
+pub(crate) struct Inner<S> {
+    pub(crate) store: S,
+    pub(crate) opts: ArtifactStoreOptions,
+    /// One lock per build while a commit, delete or garbage collection runs, so concurrent
+    /// commits of one build never lose each other's files, and the upload collector never
+    /// deletes an upload that a commit is adding. Entries die with their last user.
     locks: StdMutex<HashMap<BuildRef, Weak<Mutex<()>>>>,
+    /// Storage directories of uploads whose [`UploadWriter`] is still alive in this process.
+    /// The upload collector never touches them.
+    active: Arc<StdMutex<HashSet<String>>>,
+}
+
+/// Marks an upload directory as active for as long as its [`UploadWriter`] lives.
+struct ActiveUpload {
+    set: Arc<StdMutex<HashSet<String>>>,
+    dir: String,
+}
+
+impl ActiveUpload {
+    fn new(set: &Arc<StdMutex<HashSet<String>>>, dir: &Key) -> Self {
+        let dir = dir.as_str().to_owned();
+        set.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(dir.clone());
+        Self {
+            set: Arc::clone(set),
+            dir,
+        }
+    }
+}
+
+impl Drop for ActiveUpload {
+    fn drop(&mut self) {
+        self.set
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.dir);
+    }
 }
 
 impl<S: BlobStore> Inner<S> {
-    async fn timed<T>(
+    pub(crate) async fn timed<T>(
         &self,
         fut: impl Future<Output = Result<T, jr_storage::StorageError>>,
     ) -> Result<T, ArtifactError> {
@@ -110,7 +142,7 @@ impl<S: BlobStore> Inner<S> {
         }
     }
 
-    fn build_lock(&self, build: &BuildRef) -> Arc<Mutex<()>> {
+    pub(crate) fn build_lock(&self, build: &BuildRef) -> Arc<Mutex<()>> {
         let mut locks = self.locks.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(lock) = locks.get(build).and_then(Weak::upgrade) {
             return lock;
@@ -121,7 +153,10 @@ impl<S: BlobStore> Inner<S> {
         lock
     }
 
-    async fn read_manifest(&self, prefix: &Key) -> Result<Option<Manifest>, ArtifactError> {
+    pub(crate) async fn read_manifest(
+        &self,
+        prefix: &Key,
+    ) -> Result<Option<Manifest>, ArtifactError> {
         let Some(data) = self
             .timed(self.store.get(&prefix.join(MANIFEST_NAME)?))
             .await?
@@ -146,7 +181,7 @@ impl<S: BlobStore> Inner<S> {
         .await
     }
 
-    async fn read_record(
+    pub(crate) async fn read_record(
         &self,
         prefix: &Key,
         upload: &str,
@@ -160,8 +195,16 @@ impl<S: BlobStore> Inner<S> {
         Ok(Some(record))
     }
 
+    /// Whether an [`UploadWriter`] for the upload directory `dir` is alive in this process.
+    pub(crate) fn is_active(&self, dir: &Key) -> bool {
+        self.active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(dir.as_str())
+    }
+
     /// Deletes every key strictly below `dir`.
-    async fn delete_below(&self, dir: &Key) -> Result<(), ArtifactError> {
+    pub(crate) async fn delete_below(&self, dir: &Key) -> Result<(), ArtifactError> {
         for key in self.timed(self.store.list(dir)).await? {
             // Exact-prefix check: `.../1` must not delete `.../10`.
             let inside = key
@@ -176,7 +219,7 @@ impl<S: BlobStore> Inner<S> {
     }
 }
 
-fn upload_dir(prefix: &Key, upload: &str) -> Result<Key, ArtifactError> {
+pub(crate) fn upload_dir(prefix: &Key, upload: &str) -> Result<Key, ArtifactError> {
     if !is_upload_id(upload) {
         return Err(ArtifactError::InvalidUploadId);
     }
@@ -202,6 +245,7 @@ impl<S: BlobStore> ArtifactStore<S> {
                 store,
                 opts: options.normalised(),
                 locks: StdMutex::new(HashMap::new()),
+                active: Arc::new(StdMutex::new(HashSet::new())),
             }),
         }
     }
@@ -209,6 +253,10 @@ impl<S: BlobStore> ArtifactStore<S> {
     /// The effective (normalised) options.
     pub fn options(&self) -> &ArtifactStoreOptions {
         &self.inner.opts
+    }
+
+    pub(crate) fn inner(&self) -> &Inner<S> {
+        &self.inner
     }
 
     /// Checks that storage answers (for readiness).
@@ -227,6 +275,7 @@ impl<S: BlobStore> ArtifactStore<S> {
         let id = new_upload_id()?;
         let dir = upload_dir(&build.prefix()?, &id)?;
         Ok(UploadWriter {
+            _active: ActiveUpload::new(&self.inner.active, &dir),
             inner: Arc::clone(&self.inner),
             dir,
             id,
@@ -407,8 +456,11 @@ impl<S: BlobStore> ArtifactStore<S> {
 /// [`ArtifactStore::begin_upload`].
 ///
 /// If it is dropped without [`Self::finish`] or [`Self::abort`] (a cancelled stream), its
-/// chunks stay in storage, invisible, until the build is deleted.
+/// chunks stay in storage, invisible, until the build is deleted or the upload collector
+/// ([`crate::UploadGc`]) reclaims them. While the writer lives, the collector leaves it alone.
 pub struct UploadWriter<S> {
+    /// Keeps the upload out of garbage collection while the writer lives.
+    _active: ActiveUpload,
     inner: Arc<Inner<S>>,
     dir: Key,
     id: String,

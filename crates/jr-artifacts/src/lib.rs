@@ -18,9 +18,12 @@
 //! artifacts/<hex(job full name)>/<build number>/uploads/<upload id>/meta.json
 //! artifacts/<hex(job full name)>/<build number>/uploads/<upload id>/c-000000
 //! ```
+//!
+//! Uploads that are never committed are deleted by [`UploadGc`] after a TTL.
 
 mod build_ref;
 mod error;
+mod gc;
 mod grpc;
 mod health;
 mod manifest;
@@ -31,6 +34,10 @@ mod token;
 
 pub use build_ref::BuildRef;
 pub use error::ArtifactError;
+pub use gc::{
+    DEFAULT_UPLOAD_GC_INTERVAL, DEFAULT_UPLOAD_GC_TTL, GcReport, METRIC_GC_BYTES_RECLAIMED,
+    METRIC_GC_ERRORS, METRIC_GC_UPLOADS_RECLAIMED, UploadGc, run_upload_gc,
+};
 pub use grpc::{
     ArtifactServiceConfig, ArtifactsService, METRIC_ACTIVE_READS, METRIC_ACTIVE_UPLOADS,
     METRIC_HASH_MISMATCHES, METRIC_READ_BYTES, METRIC_RPC_ERRORS, METRIC_RPC_REQUESTS,

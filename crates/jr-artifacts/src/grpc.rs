@@ -76,6 +76,19 @@ pub fn describe_metrics() {
         METRIC_RPC_ERRORS,
         "gRPC calls that failed, by method and status code."
     );
+    metrics::describe_counter!(
+        crate::METRIC_GC_UPLOADS_RECLAIMED,
+        "Uncommitted uploads deleted by the upload collector."
+    );
+    metrics::describe_counter!(
+        crate::METRIC_GC_BYTES_RECLAIMED,
+        metrics::Unit::Bytes,
+        "File bytes of uncommitted uploads deleted by the upload collector."
+    );
+    metrics::describe_counter!(
+        crate::METRIC_GC_ERRORS,
+        "Errors met by the upload collector; affected uploads are kept."
+    );
 }
 
 /// Limits and timeouts of the gRPC API. Every value is bounded; zero values are raised to 1.
