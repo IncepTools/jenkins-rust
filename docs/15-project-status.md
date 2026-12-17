@@ -1,8 +1,8 @@
 # 15. Project status
 
-Status: **Living document** · Last updated: 2026-12-16 · Covers the work up to and including
-the `jr-artifacts` and `jr-fingerprints` services, the `jr-logd` adapter TLS and tracing, and the
-Phase 0 `bench/` tools
+Status: **Living document** · Last updated: 2026-12-17 · Covers the work up to and including
+the `jr-events` service, the `jr-common-adapter` library, and the Java adapters for
+`jr-artifacts`, `jr-fingerprints` and `jr-events`
 
 This page shows how far the end-to-end migration has got: every module it needs, what is built,
 what is tested and what comes next. The plan itself is in the [Roadmap](04-roadmap.md); this page
@@ -22,15 +22,15 @@ after a go/no-go decision)
 
 | | Value |
 |---|---|
-| Modules and deliverables needed end to end (Phases 0–2 and both parallel tracks) | **37** |
-| ✅ Done | 7 |
-| 🟡 In progress | 6 (`jr-artifacts` and `jr-fingerprints` count here until their adapters exist) |
-| 📄 Design doc only | 9 |
-| ❌ Not started | 15 |
-| **Overall end-to-end migration (estimate)** | **~25%** |
-| Phase 1, `jr-logd` only (estimate) | ~85% |
-| Tests passing | **265** (233 Rust, 32 Java), 0 failing |
-| Rust line coverage | **88.8%** (5,859 of 6,595 lines, all Rust crates including `bench/`) |
+| Modules and deliverables needed end to end (Phases 0–2 and both parallel tracks), one per row in §15.2 | **31** |
+| ✅ Done | 8 |
+| 🟡 In progress | 8 (the four Phase 1 components count here until benchmark, PCT and ATH sign-off) |
+| 📄 Design doc only | 7 |
+| ❌ Not started | 8 |
+| **Overall end-to-end migration (estimate)** | **~30%** |
+| Phase 1 (estimate) | ~75%: all four services and adapters built; no benchmark, PCT or ATH sign-off yet |
+| Tests passing | **447** (334 Rust, 113 Java), 0 failing, 6 Java tests skipped by design |
+| Rust line coverage | **90.0%** (8,118 of 9,015 lines, all Rust crates including `bench/`) |
 | Java line coverage | Not measured yet |
 
 Phase 3 (a standalone Rust controller) is not counted. It is optional and starts only after the
@@ -54,9 +54,9 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | Module | Status | % | Notes |
 |---|---|---|---|
 | `jr-common` (Rust) | ✅ | 100% | Config, health, metrics, telemetry, shutdown |
-| `jr-proto` (Rust) | ✅ | 100% | `logd.proto` and `info.proto`; each new component adds its own |
+| `jr-proto` (Rust) | ✅ | 100% | `info`, `logd`, `artifacts`, `fingerprints` and `events` protos; each new component adds its own |
 | `jr-storage` (Rust) | ✅ | 100% | Memory, local disk, and S3/GCS/Azure behind the `object-store` feature |
-| `jr-common-adapter` (Java) | ❌ | 0% | Connection, TLS, health and admin-monitor code lives inside `jr-logd-adapter`; extract it before the second adapter |
+| `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base); all four adapters depend on it; 9 tests |
 | CI pipeline | 🟡 | 85% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing and Maven are in place; `buf lint` and `buf breaking` are missing |
 | Docker Compose test stack | 🟡 | 40% | Runs `jr-logd`; no Jenkins controller wired in yet |
 | `jr-diff` equivalence tool and golden corpus | 🟡 | 20% | 14 golden cases in `tests/golden/corpus.toml`; the `jr-diff` tool is a README only |
@@ -66,9 +66,9 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | Order | Component | Replaces | Rust service | Java adapter | Benchmark, PCT and ATH sign-off | % |
 |---|---|---|---|---|---|---|
 | 1 | [`jr-logd`](components/logd.md) | Pipeline console log storage | ✅ 95% | ✅ 90% (TLS/mTLS, tracing) | ❌ | **~85%** |
-| 2 | [`jr-artifacts`](components/artifacts.md) | Build artifact storage | ✅ (39 tests) | ❌ | ❌ | **~40%** |
-| 3 | [`jr-fingerprints`](components/fingerprints.md) | Fingerprint files | ✅ (42 tests) | ❌ | ❌ | **~40%** |
-| 4 | [`jr-events`](components/events.md) | Webhook intake | 📄 | 📄 | ❌ | 5% |
+| 2 | [`jr-artifacts`](components/artifacts.md) | Build artifact storage | ✅ (53 tests) | ✅ stages 1–3, rollback; uploads from the controller (15 tests + harness) | ❌ | **~70%** |
+| 3 | [`jr-fingerprints`](components/fingerprints.md) | Fingerprint files | ✅ (42 tests) | ✅ stages 1–3, sync and backfill, rollback (21 tests + harness) | ❌ | **~70%** |
+| 4 | [`jr-events`](components/events.md) | Webhook intake | ✅ (61 tests, Forward mode) | ✅ Observe and Deliver stages, rollback (21 tests + harness); Native mode not built | ❌ | **~70%** |
 
 PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harness (see the
 [Glossary](glossary.md)).
@@ -107,16 +107,21 @@ PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harne
 | Module | Language | Source lines | Test lines | Tests passing | Line coverage |
 |---|---|---|---|---|---|
 | `jr-common` | Rust | 825 | 43 + in-file | 14 | 87.6% |
-| `jr-proto` | Rust | 107 + 4 protos | – | – | not counted (generated) |
-| `jr-storage` | Rust | 602 | 271 + in-file | 42 | 92.1% |
+| `jr-proto` | Rust | generated + 5 protos | – | – | not counted (generated) |
+| `jr-storage` | Rust | 639 | 564 + in-file | 68 | 92.9% |
 | `jr-logd` | Rust | 2,657 | 1,703 + in-file | 65 | 92.5% |
-| `jr-artifacts` | Rust | 3,103 | 874 + in-file | 39 | 87.4% |
+| `jr-artifacts` | Rust | 3,763 | 1,215 + in-file | 53 | 87.2% |
 | `jr-fingerprints` | Rust | 1,818 | 1,037 + in-file | 42 | 90.0% |
+| `jr-events` | Rust | 3,507 | 1,634 + in-file | 61 | 94.6% |
 | `jr-bench-gen` | Rust | 1,621 | 278 + in-file | 19 | 91.9% |
 | `jr-bench-driver` | Rust | 920 | 257 + in-file | 12 | 73.5% |
 | `fuzz/` | Rust | 4 targets | – | about 1.6 million runs, 0 crashes | – |
-| `jr-logd-adapter` | Java | 2,942 | 1,395 | 32 (2 skipped by design) | not measured yet |
-| **Total** | | **~14,600** | **~5,850** | **265** | **88.8% (Rust)** |
+| `jr-common-adapter` | Java | 1,444 | 143 | 8 (1 skipped by design) | not measured yet |
+| `jr-logd-adapter` | Java | 2,016 | 1,496 | 31 (2 skipped by design) | not measured yet |
+| `jr-artifacts-adapter` | Java | 2,319 | 1,086 | 21 (1 skipped by design) | not measured yet |
+| `jr-fingerprints-adapter` | Java | 1,664 | 750 | 27 (1 skipped by design) | not measured yet |
+| `jr-events-adapter` | Java | 2,033 | 859 | 26 (1 skipped by design) | not measured yet |
+| **Total** | | **~25,200** | **~11,100** | **447** | **90.0% (Rust)** |
 
 "In-file" means unit tests inside the source files, counted in the source lines.
 
@@ -124,13 +129,13 @@ PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harne
 
 | Type | Count | Status |
 |---|---|---|
-| Rust unit tests | 87 | ✅ |
-| Rust integration tests (gRPC, store, TLS, health, tokens, ranges, parsers) | 106 | ✅ |
-| Rust binary tests (real process: start, serve, SIGTERM, bad config) | 12 | ✅ |
-| Storage contract tests (run against every backend) | 28 | ✅ |
-| Java tests on a real Jenkins (`JenkinsRule`), including TLS and tracing | 32 | ✅ (2 skipped by design) |
+| Rust unit tests | 114 | ✅ |
+| Rust integration tests (gRPC, store, TLS, health, tokens, ranges, parsers, webhooks, queue, upload GC) | 149 | ✅ |
+| Rust binary tests (real process: start, serve, SIGTERM, bad config) | 17 | ✅ |
+| Storage contract and prefix-listing tests (run against every backend) | 54 | ✅ |
+| Java tests (mostly on a real Jenkins with `JenkinsRule`), five modules | 113 | ✅ (6 skipped by design) |
 | Fuzz targets | 4 | ✅ (1 bug found and fixed) |
-| Upstream Jenkins tests tracked in the manifest | 22 | ✅ (22 of 22 found) |
+| Upstream Jenkins tests tracked in the manifest | 26 | ✅ (26 of 26 found) |
 
 ### Coverage gaps
 
@@ -141,6 +146,7 @@ PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harne
 | `jr-common/src/telemetry.rs` | 73% | 83% | OTLP exporter error paths |
 | `jr-storage/src/local.rs` | 74% | 88% | Errors while listing a directory |
 | `jr-artifacts/src/tls.rs` | – | 72% | TLS error branches |
+| `jr-events/src/tls.rs`, `jr-fingerprints/src/tls.rs` | – | 81% | TLS error branches |
 | `bench/driver/src/main.rs`, `bench/gen/src/main.rs` | – | 0% | CLI wiring; no binary test yet |
 | `bench/driver/src/secret.rs` | – | 58% | Env-var error paths |
 
@@ -155,9 +161,9 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | `cargo clippy -D warnings` (with and without `--all-features`) | ✅ |
 | `cargo deny check` | ✅ |
 | `cargo audit` | ⚠️ Passes with 2 warnings: `chrono` and `humantime` are unmaintained (via `object_store`, only with the `object-store` feature) |
-| `./mvnw verify` with SpotBugs | ✅ 32 tests, 0 bugs |
-| Upstream test manifest | ✅ 22 of 22 found |
-| Markdown lint and link check | ✅ |
+| `./mvnw verify` with SpotBugs (five modules) | ✅ 113 passing, 0 failing, 0 bugs |
+| Upstream test manifest | ✅ 26 of 26 found |
+| Markdown lint and link check | Links and anchors ✅ (offline check); markdownlint not run this round |
 
 ## 15.5 Next steps
 
@@ -169,10 +175,15 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | Network access for the plugin ranking, profiling and baseline run | `bench/README.md` |
 | OpenTelemetry plugin exception: the adapter stays active while the plugin's log export is off | [logd.md](components/logd.md) |
 | Write tokens: keep HMAC v1 now, move to Ed25519 before agents write directly? `jr-artifacts` now accepts tokens too, which ADR-0005 names as a trigger | [ADR-0005](adr/0005-logd-write-tokens.md) |
-| `jr-artifacts`: bytes go through the service; presigned direct-to-storage URLs not built | [artifacts.md](components/artifacts.md) |
+| `jr-artifacts`: bytes go through the service and the adapter proxies downloads; presigned direct-to-storage URLs not built (decide before stage 4). Archives over 10,000 files commit in several atomic steps | [artifacts.md](components/artifacts.md) |
 | `jr-artifacts`: path rules reject `\` and control characters, stricter than stock Jenkins on Unix | [artifacts.md](components/artifacts.md) |
 | `jr-fingerprints`: refuse to start with TLS but no client CA (today: warning)? Reject reversed ranges on save? | [fingerprints.md](components/fingerprints.md) |
 | Replace or accept the unmaintained `chrono` and `humantime` | `cargo audit` output |
+| `jr-artifacts`: upload collector and commit lock are per process; with several replicas run the collector on one only, or keep the TTL well above the longest upload | [artifacts.md](components/artifacts.md#cleanup-of-uncommitted-uploads) |
+| `jr-events`: queue is a `BlobStore` on local disk (one replica per data directory), not the SQLite/PostgreSQL in the design; de-duplication ids are in memory only | [events.md](components/events.md) |
+| `jr-events`: provider header and payload field names come from public docs; no recorded deliveries as fixtures yet. GitLab token is not stored, so Forward mode must re-add it | [events.md](components/events.md) |
+| `jr-fingerprints` adapter: no way back from stage 3 without an export command; stage 3 save fails the caller while the service is down (core deletes any fallback file); stage 2 compares in the daily sync, not on every read | [fingerprints.md](components/fingerprints.md#adapter) |
+| `jr-events` adapter: forward endpoint paths default to empty (plugin paths unverified); rejected forwards (3xx/4xx) are never acknowledged; observe mismatch threshold defaults to 0 %; two controllers on one queue keep taking the stream from each other | [events.md](components/events.md#adapter) |
 | Stage 2 log writes stay asynchronous (the migration plan says synchronous) | [logd.md](components/logd.md), [Migration plan](10-migration-plan.md) |
 
 ### Work in order
@@ -186,10 +197,10 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 5 | `jr-fingerprints` Rust service | ✅ Done |
 | 6 | Full test run | ✅ Done (265 passing, 0 failing) |
 | 7 | Commit the work so far | Waiting for your approval |
-| 8 | Extract `jr-common-adapter` (Java) | Next |
-| 9 | Java adapters for artifacts (`ArtifactManagerFactory`) and fingerprints (`FingerprintStorage`) | After 8 |
-| 10 | `jr-events` Rust service | Next, in parallel with 8 |
-| 11 | Garbage collection of uncommitted artifact uploads; faster prefix listing in `jr-storage` | Next |
+| 8 | Extract `jr-common-adapter` (Java) | ✅ Done |
+| 9 | Java adapters for artifacts (`ArtifactManagerFactory`) and fingerprints (`FingerprintStorage`) | ✅ Done |
+| 10 | `jr-events` Rust service and Java adapter | ✅ Done (Native mode not built) |
+| 11 | Garbage collection of uncommitted artifact uploads; faster prefix listing in `jr-storage` | ✅ Done |
 
 ## 15.6 How to refresh this page
 
@@ -197,7 +208,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 |---|---|
 | Rust tests | `cargo test --workspace --all-features --locked` |
 | Rust coverage | `make coverage` (needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools-preview`) |
-| Java tests | `cd java-adapters/jr-logd-adapter && ./mvnw -B -ntp verify` |
+| Java tests | `cd java-adapters && ./mvnw -B -ntp verify` |
 | Upstream manifest | `python3 tests/upstream/run_upstream_tests.py --check` |
 
 Update the date at the top whenever the numbers change.

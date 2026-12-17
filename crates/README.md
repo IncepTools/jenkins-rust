@@ -8,8 +8,9 @@ The Rust workspace. Build order follows dependencies: foundation first, then ser
 | [`jr-storage`](jr-storage/) | library | **Foundation, implemented** | `BlobStore` trait, validated `Key` (path-traversal safe), memory + local-FS backends |
 | [`jr-proto`](jr-proto/) | library | **Implemented** | Generated gRPC code (tonic + prost) for the contracts in [`/proto`](../proto/); built with `protox`, no system `protoc` |
 | [`jr-logd`](jr-logd/) | library + binary | **Core and gRPC API implemented** | Segmented, zstd-compressed, byte-exact console log storage, served over gRPC |
-| [`jr-artifacts`](jr-artifacts/) | library + binary | **Service implemented** (adapter pending) | JEP-202 artifact storage over gRPC: per-file uploads, atomic manifest commit, SHA-256-checked ranged reads; see [design](../docs/components/artifacts.md) |
-| [`jr-fingerprints`](jr-fingerprints/) | library + binary | **Service implemented** (adapter pending) | JEP-226 fingerprint storage over gRPC; see [design](../docs/components/fingerprints.md) |
+| [`jr-artifacts`](jr-artifacts/) | library + binary | **Service implemented** (adapter built) | JEP-202 artifact storage over gRPC: per-file uploads, atomic manifest commit, SHA-256-checked ranged reads; see [design](../docs/components/artifacts.md) |
+| [`jr-fingerprints`](jr-fingerprints/) | library + binary | **Service implemented** (adapter built) | JEP-226 fingerprint storage over gRPC; see [design](../docs/components/fingerprints.md) |
+| [`jr-events`](jr-events/) | library + binary | **Service implemented** (adapter built) | Webhook gateway: signed intake, durable queue, gRPC stream to the controller; see [design](../docs/components/events.md) |
 | [`jr-bench-gen`](../bench/gen/) | library + binary | **Implemented** (Phase 0) | Deterministic synthetic `JENKINS_HOME` generator |
 | [`jr-bench-driver`](../bench/driver/) | library + binary | **Implemented** (Phase 0) | Load driver: build triggers, page reads, signed webhooks; latency report |
 
@@ -17,7 +18,7 @@ The two `jr-bench-*` crates are workspace members outside `crates/` and depend o
 `jr-` crate.
 
 Planned, created only when work on them starts (see [docs/04-roadmap.md](../docs/04-roadmap.md)):
-`jr-events`, `jr-history`,
+`jr-history`,
 `jr-xml`, `jr-jenkinsfile`, `jr-vmm`.
 
 ## Dependency rules

@@ -77,9 +77,20 @@ All notable changes to this project are documented here. The format follows
   (`jr.fingerprints.v1`: `Save`, `Load`, `Delete`, `IsReady`, `List`), sharded versioned records
   on `jr-storage`, a port of Jenkins' `RangeSet` with property tests, paginated cleanup listing,
   health, metrics and TLS/mTLS; ports 7430 (HTTP) and 7431 (gRPC). Java adapter not started.
+- `jr-events` service: webhook gateway. Verifies GitHub, GitLab, Gitea and Bitbucket signatures,
+  de-duplicates by delivery id, optionally coalesces pushes, and keeps webhooks in a durable
+  bounded queue streamed to the controller over gRPC (`jr.events.v1`: `Subscribe`, `Ack`,
+  `GetStatus`). Observe-only mode by default. `make run-events`; ports 7440 (HTTP), 7441 (gRPC),
+  7442 (webhooks). Java adapter not started.
+- `jr-artifacts`: background collector deletes uploads never committed after
+  `upload_gc_ttl_secs` (default 24 h; sweep every `upload_gc_interval_secs`, default 1 h, 0 = off);
+  metrics `jr_artifacts_gc_uploads_reclaimed_total`, `jr_artifacts_gc_bytes_reclaimed_total`,
+  `jr_artifacts_gc_errors_total`. Committed artifacts are never deleted.
 
 ### Changed (Rust)
 
+- `jr-storage`: `LocalFsStore::list` and `ObjectStoreBackend::list` only visit the part of the
+  tree that can match the prefix; results and ordering are unchanged.
 - `jr-logd` writes are cheaper. A flush that leaves the last segment partial rewrites that
   segment on the next flush instead of adding a new short one. All full segments of one append
   share one manifest write. A 1 MiB append with 64-byte segments no longer takes over 30 s.
@@ -94,6 +105,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Added (Java adapters)
 
+- `java-adapters/jr-common-adapter`: library plugin shared by all adapters (gRPC channel with
+  TLS/mTLS and certificate credentials, loopback-only plaintext, deadlines, `grpc.health.v1` and
+  `GetInfo` checks, `traceparent` and the `TraceparentSource` extension point, connection settings
+  and form checks, migration-stage rollback, admin-monitor base). It bundles grpc-java once;
+  `jr-logd-adapter` depends on it (its `.hpi` shrinks from about 20 MB to about 200 KB). No change
+  to behaviour or configuration; old JCasC and saved XML load unchanged (tested).
+- `java-adapters/jr-artifacts-adapter`: JEP-202 artifact manager on `jr-artifacts`, stages 1–3
+  (shadow copy from the controller's stock archive with verification, read-back comparison,
+  Rust-primary reads with stock fallback), automatic rollback, admin monitor, JCasC `jrArtifacts`.
+  Off by default.
+- `java-adapters/jr-events-adapter`: subscribes to `jr-events`. Observe stage compares mirrored
+  webhooks with the stock endpoints and never forwards; Deliver stage re-posts queued webhooks
+  byte for byte to the configured SCM plugin endpoints and acknowledges after a 2xx answer;
+  automatic rollback to Observe holds events in the queue; admin monitor; JCasC `jrEvents`. Off by
+  default.
+- `java-adapters/jr-fingerprints-adapter`: JEP-226 `FingerprintStorage` on `jr-fingerprints`. Off
+  by default. Shadow copy via `SaveableListener` with read-back verification, a daily sync
+  (backfill, deletes, stage 2 comparison), stage 3 by selecting `jrFingerprintStorage` (core lazy
+  migration, stock-file fallback on read), automatic rollback and admin monitor, JCasC
+  `jrFingerprints`.
+- Java adapters build as one Maven reactor from `java-adapters/` (aggregator `pom.xml`, wrapper
+  moved up); CI job renamed to `java-adapters (mvn verify)`.
 - `java-adapters/jr-logd-adapter`: Jenkins plugin implementing JEP-210 `LogStorageFactory` against
   `proto/jr/logd/v1/logd.proto` (grpc-java stubs generated at build time). Off by default;
   configurable in the UI and JCasC (`unclassified: jrLogd:`). Shadow mode copies every console

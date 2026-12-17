@@ -16,9 +16,10 @@ It is **not** a rewrite of Jenkins in Rust. Read, in order:
 3. [docs/03-architecture.md](docs/03-architecture.md)
 4. [docs/10-migration-plan.md](docs/10-migration-plan.md): the zero-functional-change rules
 
-Current status: **foundation built**. `jr-common`, `jr-storage`, `jr-proto`, `jr-logd` (service and
-Java adapter), and the `jr-artifacts` and `jr-fingerprints` services (no Java adapters yet) exist in
-`crates/`; the Phase 0 tools are in `bench/`. Other planned crates don't exist yet: don't create
+Current status: **foundation built**. In `crates/`: `jr-common`, `jr-storage`, `jr-proto` and the
+`jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events` services. In `java-adapters/`: the
+`jr-common-adapter` library and the `jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events` adapters. The Phase 0 tools
+are in `bench/`. Other planned crates don't exist yet: don't create
 them unless the task asks for that component, and follow the build order in [docs/12-rust-guidelines.md §12.3](docs/12-rust-guidelines.md#123-build-order-main-things-first).
 
 ## 2. Non-negotiable rules
@@ -113,6 +114,7 @@ everything bounded, timeouts everywhere, never block the async runtime, validate
 | Before a commit (tier 1) | `make quick CRATE=<crate>` |
 | Before a pull request (tier 2) | `make test` |
 | Run jr-logd locally | `make run-logd` |
+| Run jr-artifacts, jr-fingerprints or jr-events locally | `make run-artifacts`, `make run-fingerprints`, `make run-events` |
 
 ## 7. Git and pull requests
 

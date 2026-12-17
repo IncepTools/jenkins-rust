@@ -123,6 +123,19 @@ rollback triggers implemented are the mismatch and incomplete-copy rates; error 
 and version-mismatch rollback while running are still open. Details:
 [jr-logd adapter](components/logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback).
 
+**`jr-artifacts` as built.** The stock archive always runs first and is kept. The adapter copies
+it to the service asynchronously, from the controller, after `archive()` returns, so agents need
+no route to the service. Stage 2 compares the whole archive on the first access per build, not a
+sample per read. Details: [jr-artifacts adapter](components/artifacts.md#java-adapter-implemented-stages-1-to-3-automatic-rollback).
+
+**`jr-fingerprints` as built.** The "wrapper writes to both" plan in the table above is not
+possible: when a storage other than the file storage is configured, core's
+`hudson.model.Fingerprint` deletes the stock file after every save and moves stock files into the
+configured storage on load. So the adapter is not the configured storage in stages 1 and 2. It
+copies each stock save in the background (through a `SaveableListener`) and a daily sync compares
+and backfills. Stage 3 starts when an admin selects `jrFingerprintStorage`; from then on there is
+no automatic way back. Details: [jr-fingerprints adapter](components/fingerprints.md#adapter).
+
 ---
 
 ## 10.5 Equivalence verification

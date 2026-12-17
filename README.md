@@ -105,10 +105,10 @@ Each Rust service:
 | Component | What it replaces | Jenkins extension point | Doc |
 |---|---|---|---|
 | `jr-logd` | Console log files on controller disk | Pipeline `LogStorage` (JEP-210), `AnnotatedLargeText` for freestyle | [logd](docs/components/logd.md) |
-| `jr-artifacts` (service built, adapter pending) | Artifact copy through the controller | `jenkins.model.ArtifactManager` (JEP-202) | [artifacts](docs/components/artifacts.md) |
-| `jr-fingerprints` (service built, adapter pending) | One XML file per fingerprint | `jenkins.fingerprints.FingerprintStorage` (JEP-226) | [fingerprints](docs/components/fingerprints.md) |
+| `jr-artifacts` (service and adapter built) | Artifact copy through the controller | `jenkins.model.ArtifactManager` (JEP-202) | [artifacts](docs/components/artifacts.md) |
+| `jr-fingerprints` (service and adapter built) | One XML file per fingerprint | `jenkins.fingerprints.FingerprintStorage` (JEP-226) | [fingerprints](docs/components/fingerprints.md) |
 | `jr-history` | Disk walking for build history | `jenkins.model.lazy.AbstractLazyLoadRunMap` (needs a new JEP) | [history](docs/components/history.md) |
-| `jr-events` | Webhook handling on controller threads | Webhook endpoints, `jenkins.scm.api.SCMEvent` | [events](docs/components/events.md) |
+| `jr-events` (service and adapter built) | Webhook handling on controller threads | Webhook endpoints, `jenkins.scm.api.SCMEvent` | [events](docs/components/events.md) |
 | `jr-jenkinsfile` | Slow, controller-side Jenkinsfile validation | Standalone CLI and language server | [jenkinsfile](docs/components/jenkinsfile.md) |
 | `jr-microvm-cloud` + `jr-vmm` | Normal build agents, **only when the microVM toggle is on** | `hudson.slaves.Cloud`, `QueueTaskDispatcher`, `JobProperty` (Kata backend first) | [runner toggle](docs/components/microvm-runner.md), [microVM plan](docs/11-microvm-isolation.md) |
 
