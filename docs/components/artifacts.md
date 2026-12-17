@@ -44,13 +44,13 @@ browser: /job/x/42/artifact/foo.zip → adapter VirtualFile ──────�
 
 ## Implemented
 
-The service side exists in [`crates/jr-artifacts`](../../crates/jr-artifacts) (library and
+The service side exists in [`crates/jr-artifacts`](https://github.com/IncepTools/jenkins-rust/tree/main/crates/jr-artifacts) (library and
 binary), with the contract in
-[`proto/jr/artifacts/v1/artifacts.proto`](../../proto/jr/artifacts/v1/artifacts.proto). It follows
+[`proto/jr/artifacts/v1/artifacts.proto`](https://github.com/IncepTools/jenkins-rust/blob/main/proto/jr/artifacts/v1/artifacts.proto). It follows
 the `jr-logd` pattern: one gRPC port (default `7421`) that also serves `grpc.health.v1.Health` and
 `jr.common.v1.InfoService`, an HTTP port (default `7420`) with `/healthz`, `/readyz` and
 `/metrics`, TLS or mutual TLS, a TOML config
-([`config/jr-artifacts.example.toml`](../../config/jr-artifacts.example.toml)) and graceful
+([`config/jr-artifacts.example.toml`](https://github.com/IncepTools/jenkins-rust/blob/main/config/jr-artifacts.example.toml)) and graceful
 shutdown. The Java adapter is described in [Java adapter](#java-adapter-implemented-stages-1-to-3-automatic-rollback).
 
 This first version differs from the design above in one way: **bytes flow through the
@@ -78,7 +78,7 @@ Jenkins has when `archive()` returns: no reader ever sees half of an archive ste
 copies nothing (upstream javadoc: `core/src/main/java/jenkins/model/ArtifactManager.java`). Plugins that copy artifacts (`copyArtifacts`) read through `VirtualFile`, which
 `List` and `Read` serve. A server-side copy can be added later without breaking v1.
 
-**Who may call what.** Jenkins decides permissions ([AGENTS.md rule 3](../../AGENTS.md)). Only
+**Who may call what.** Jenkins decides permissions ([AGENTS.md rule 3](https://github.com/IncepTools/jenkins-rust/blob/main/AGENTS.md)). Only
 `Upload` is a data-plane call, and it is bound by its token to one build: the upload is stored
 under the token's build, so it can only be committed there. With mutual TLS and
 `upload_without_client_cert = true`, every other call needs a client certificate.
@@ -188,11 +188,11 @@ finished uploads, estimated from the chunk count for unfinished ones) and
 
 ## Java adapter (implemented: stages 1 to 3, automatic rollback)
 
-The adapter is the Jenkins plugin [`java-adapters/jr-artifacts-adapter`](../../java-adapters/jr-artifacts-adapter/).
+The adapter is the Jenkins plugin [`java-adapters/jr-artifacts-adapter`](https://github.com/IncepTools/jenkins-rust/tree/main/java-adapters/jr-artifacts-adapter).
 It implements JEP-202 in core: `ArtifactManagerFactory`, `ArtifactManager` and a `VirtualFile`.
 It is **off by default**, and it shares the channel, TLS, health probe, minimum-version check,
 trace propagation, connection settings and rollback counting with the other adapters through
-[`jr-common-adapter`](../../java-adapters/jr-common-adapter/).
+[`jr-common-adapter`](https://github.com/IncepTools/jenkins-rust/tree/main/java-adapters/jr-common-adapter).
 
 **Checked against upstream** (`jenkins/` submodule, `core/src/main/java`):
 `Run.pickArtifactManager()` asks each factory in `ArtifactManagerConfiguration` in order, while

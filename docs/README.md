@@ -1,7 +1,87 @@
-# Documentation
+---
+hide:
+  - navigation
+---
 
-This folder holds the design of Jenkins Rust. Nothing described here is built yet unless a
-document says otherwise; [Project status](15-project-status.md) lists what is built.
+# Jenkins Rust
+
+**Make Jenkins faster and lighter by moving its hottest paths into Rust, without
+breaking a single existing plugin.**
+
+Around 2,000 plugins extend Jenkins core's Java classes directly, so a full
+rewrite is not on the table. Most of the slowness is not Java anyway — it is
+storage and data-flow design. So this project replaces **one subsystem at a
+time** with a Rust service, plugged in through extension points Jenkins already
+has. Every plugin keeps working, and every step can be measured and rolled back.
+
+[Vision and constraints :material-arrow-right:](01-vision-and-constraints.md){ .md-button .md-button--primary }
+[Project status](15-project-status.md){ .md-button }
+
+!!! info "Design first, code second"
+    Nothing described here is built yet unless a document says otherwise.
+    [Project status](15-project-status.md) is the authority on what exists.
+
+    This is an independent community project. It is not an official Jenkins
+    project and is not endorsed by the Jenkins project or the Linux Foundation.
+    "Jenkins" is a trademark of LF Charities.
+
+---
+
+<!-- markdownlint-disable MD030 -- Material grid cards require three spaces after the list marker to align card bodies. -->
+<div class="grid cards" markdown>
+
+-   :material-help-circle: **Why this exists**
+
+    ---
+
+    Why not a rewrite, what "compatible" means, and where the time actually goes.
+
+    [:material-arrow-right: Vision and constraints](01-vision-and-constraints.md)
+
+-   :material-sitemap: **Architecture**
+
+    ---
+
+    How Rust services and Java adapters fit together across the process boundary.
+
+    [:material-arrow-right: Architecture](03-architecture.md)
+
+-   :material-cube-outline: **Components**
+
+    ---
+
+    The design of each `jr-*` service, from `jr-logd` outwards.
+
+    [:material-arrow-right: All components](components/README.md)
+
+-   :material-map-marker-path: **Roadmap**
+
+    ---
+
+    What gets built, in which order, and how a phase is known to be done.
+
+    [:material-arrow-right: Roadmap](04-roadmap.md) · [Status](15-project-status.md)
+
+-   :material-file-document-edit: **Decisions**
+
+    ---
+
+    The significant choices, the reasoning, and what was traded away.
+
+    [:material-arrow-right: Architecture decisions](adr/README.md)
+
+-   :material-hammer-wrench: **Contributing**
+
+    ---
+
+    Dev setup, Rust guidelines, and the upstream JEP process.
+
+    [:material-arrow-right: Development setup](13-development-setup.md)
+
+</div>
+<!-- markdownlint-enable MD030 -->
+
+---
 
 ## Reading order
 
@@ -11,7 +91,7 @@ document says otherwise; [Project status](15-project-status.md) lists what is bu
 | 2 | [Jenkins core anatomy](02-jenkins-core-anatomy.md) | how upstream core is built and which parts we touch |
 | 3 | [Architecture](03-architecture.md) | how Rust services and Java adapters fit together |
 | 4 | [Roadmap](04-roadmap.md) | what gets built, in which order, and how we know a phase is done |
-| 5 | [Components](components/) | the design of each Rust service |
+| 5 | [Components](components/README.md) | the design of each Rust service |
 | 6 | [Benchmarking](06-benchmarking.md) | how performance is measured and compared |
 | 7 | [Compatibility and testing](07-compatibility-and-testing.md) | how we prove nothing breaks |
 | 8 | [Security](08-security.md) | authentication, permissions, threat model |
@@ -22,7 +102,7 @@ document says otherwise; [Project status](15-project-status.md) lists what is bu
 | 13 | [Development setup](13-development-setup.md) | how to install, build, run and work on the project |
 | 14 | [Feature gap analysis](14-feature-gap-analysis.md) | what Jenkins core lacks, what we add as opt-in components, and what waits for Phase 3 |
 | 15 | [Project status](15-project-status.md) | how far the migration has got: every module, % done, tests and coverage |
-| – | [Architecture decisions](adr/) | why key choices were made |
+| – | [Architecture decisions](adr/README.md) | why key choices were made |
 | – | [Glossary](glossary.md) | Jenkins and project terms |
 
 ## Component designs
@@ -50,5 +130,5 @@ document says otherwise; [Project status](15-project-status.md) lists what is bu
   after a benchmark in [Benchmarking](06-benchmarking.md) confirms them.
 - **Status tags** at the top of each document: `Draft`, `Proposed`, `Accepted`, `Implemented`,
   or `Superseded`.
-- A decision that changes the architecture gets a new ADR in [adr/](adr/). Existing ADRs are
+- A decision that changes the architecture gets a new ADR in [adr/](adr/README.md). Existing ADRs are
   never rewritten; a new ADR supersedes the old one.

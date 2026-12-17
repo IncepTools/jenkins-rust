@@ -42,7 +42,7 @@ sent to `jr-audit` from a background thread, never under a Jenkins lock.
 - Off: no listeners registered; no change.
 - Service down: events are buffered up to a limit, then written to a local spill file and replayed
   later. A gap is recorded as an explicit "gap" record, never silently
-  ([AGENTS.md rule 5](../../AGENTS.md#2-non-negotiable-rules)).
+  ([AGENTS.md rule 5](https://github.com/IncepTools/jenkins-rust/blob/main/AGENTS.md#2-non-negotiable-rules)).
 
 ## Open questions
 

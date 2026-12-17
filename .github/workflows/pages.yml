@@ -1,0 +1,64 @@
+name: docs site
+
+# Builds the MkDocs site on every change, and publishes it only when enabled.
+#
+# GitHub Pages cannot serve a PRIVATE repository on the free plan, so the
+# deploy job is gated behind a repository variable rather than failing on every
+# run. Once this repository is public (or the organization is on a paid plan):
+#
+#   gh api -X PATCH repos/IncepTools/jenkins-rust/pages -f build_type=workflow
+#   gh variable set PUBLISH_DOCS --body true --repo IncepTools/jenkins-rust
+#
+# The build job runs regardless, so a broken link or a page missing from the
+# nav fails the pull request either way.
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "mkdocs.yml", ".github/workflows/pages.yml"]
+  pull_request:
+    paths: ["docs/**", "mkdocs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
+      - run: pip install -r docs/requirements.txt
+
+      # --strict turns a broken link or a page missing from the nav into a
+      # failure. A docs site that silently drops a page is worse than one that
+      # fails to build.
+      - run: mkdocs build --strict
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && vars.PUBLISH_DOCS == 'true'
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.PUBLISH_DOCS == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

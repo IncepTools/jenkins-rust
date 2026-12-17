@@ -40,10 +40,10 @@ shows that the planned components wouldn't help, the plan changes. That is the p
 | # | Status |
 |---|---|
 | 0.1 | Done: `bench/` with README, report template |
-| 0.2 | Done: `jr-bench-gen` ([bench/README](../bench/README.md)); no multibranch jobs, actions limited to causes |
+| 0.2 | Done: `jr-bench-gen` ([bench/README](https://github.com/IncepTools/jenkins-rust/blob/main/bench/README.md)); no multibranch jobs, actions limited to causes |
 | 0.3 | Partial: placeholder `bench/plugins.txt`; ranking by install count and version pins still to do |
 | 0.4 | Done: `jr-bench-driver` (builds, pages, signed webhooks); k6 is not scripted |
-| 0.5, 0.6 | Not started: need a real Jenkins with plugins downloaded (commands in [bench/README](../bench/README.md)) |
+| 0.5, 0.6 | Not started: need a real Jenkins with plugins downloaded (commands in [bench/README](https://github.com/IncepTools/jenkins-rust/blob/main/bench/README.md)) |
 
 ### Exit gate
 

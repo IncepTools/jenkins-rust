@@ -46,7 +46,7 @@ where benchmarks show a need.
 
 The Rust service (`crates/jr-events`) implements steps 1–6 of the design for **Forward** mode.
 **Native** mode is not built. The Java adapter is described in [Adapter](#adapter). Run it with
-`make run-events` (config: [`config/jr-events.example.toml`](../../config/jr-events.example.toml)).
+`make run-events` (config: [`config/jr-events.example.toml`](https://github.com/IncepTools/jenkins-rust/blob/main/config/jr-events.example.toml)).
 
 ### Ports
 

@@ -78,7 +78,7 @@ liveness. See [open questions](#open-questions).
 
 ### gRPC API
 
-Contract: [`proto/jr/fingerprints/v1/fingerprints.proto`](../../proto/jr/fingerprints/v1/fingerprints.proto),
+Contract: [`proto/jr/fingerprints/v1/fingerprints.proto`](https://github.com/IncepTools/jenkins-rust/blob/main/proto/jr/fingerprints/v1/fingerprints.proto),
 service `jr.fingerprints.v1.FingerprintService`. The port also serves `grpc.health.v1.Health`
 (service name `jr.fingerprints.v1.FingerprintService`) and `jr.common.v1.InfoService`.
 
@@ -146,7 +146,7 @@ sizes and shard caps, and by a delete-while-iterating test.
 | `health_check_interval_secs` | 5 | Storage probe for `/readyz` and gRPC health |
 
 Ports: HTTP `7430` (`/healthz`, `/readyz`, `/metrics`), gRPC `7431`. All keys:
-[`config/jr-fingerprints.example.toml`](../../config/jr-fingerprints.example.toml).
+[`config/jr-fingerprints.example.toml`](https://github.com/IncepTools/jenkins-rust/blob/main/config/jr-fingerprints.example.toml).
 
 ### Metrics
 
@@ -185,7 +185,7 @@ configs).
 
 ## Adapter
 
-Plugin [`java-adapters/jr-fingerprints-adapter`](../../java-adapters/jr-fingerprints-adapter/),
+Plugin [`java-adapters/jr-fingerprints-adapter`](https://github.com/IncepTools/jenkins-rust/tree/main/java-adapters/jr-fingerprints-adapter),
 package `io.github.jenkinsrust.fingerprints`, built on `jr-common-adapter` (channel, TLS and
 mutual TLS, loopback-only plaintext, health and `GetInfo` probe, `MigrationLadder`,
 `RollbackGuard`, settings base class, monitor base class). **Off by default.**

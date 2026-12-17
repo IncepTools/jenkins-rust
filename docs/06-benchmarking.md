@@ -31,7 +31,7 @@ Builds a `JENKINS_HOME` of a chosen size, written in the stock format:
 Job mix: 60% Pipeline (Declarative), 20% multibranch, 20% freestyle. Builds carry real-looking
 actions (JUnit results, git `BuildData`, causes) so heap use is realistic.
 
-**Built:** `jr-bench-gen` ([bench/README.md](../bench/README.md#data-generator-jr-bench-gen)).
+**Built:** `jr-bench-gen` ([bench/README.md](https://github.com/IncepTools/jenkins-rust/blob/main/bench/README.md#data-generator-jr-bench-gen)).
 It writes these sizes as presets `s`, `m` and `l` (plus `tiny` for tests), deterministically
 from a seed, with overrides for every column and for the log shape (plain, ANSI colour,
 Pipeline console notes). Differences from the plan above, until they are added:
@@ -42,7 +42,7 @@ Pipeline console notes). Differences from the plan above, until they are added:
 - The sizes are dominated by artifacts: S is about 21 GiB, M about 10 TiB, L about 1 PiB.
   Scenarios other than B4 should use `--artifacts 0` or smaller artifacts.
 
-Where each file format was checked is listed in [bench/README.md](../bench/README.md#where-each-format-was-checked).
+Where each file format was checked is listed in [bench/README.md](https://github.com/IncepTools/jenkins-rust/blob/main/bench/README.md#where-each-format-was-checked).
 
 ## 6.3 Scenarios
 
@@ -64,13 +64,13 @@ Where each file format was checked is listed in [bench/README.md](../bench/READM
 - **Load:** `k6` (HTTP), and `jr-bench-driver` (`bench/driver`, **built**): fixed-rate,
   open-loop build triggers (API token and crumb), page reads, and GitHub webhooks signed with
   `X-Hub-Signature-256`; JSON report with p50/p95/p99 and errors
-  ([usage](../bench/README.md#load-driver-jr-bench-driver))
+  ([usage](https://github.com/IncepTools/jenkins-rust/blob/main/bench/README.md#load-driver-jr-bench-driver))
 - **System:** `pidstat`, `iostat`, cgroup stats when containerised
 - **Jenkins:** the Metrics plugin and Prometheus plugin for queue length, executor usage, and HTTP timings
 
 ## 6.5 Report template (`bench/reports/<date>-<component>.md`)
 
-A copy to start from is in [bench/reports/TEMPLATE.md](../bench/reports/TEMPLATE.md).
+A copy to start from is in [bench/reports/TEMPLATE.md](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/TEMPLATE.md).
 
 ```
 # <Component> vs baseline: <scenario IDs>

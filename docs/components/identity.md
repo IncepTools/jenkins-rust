@@ -22,7 +22,7 @@ stored key (for example AWS `AssumeRoleWithWebIdentity` or GCP Workload Identity
 - A build asks for a token through a new credential type provided by the adapter plugin. The
   Credentials API is in the `credentials` plugin, not core (**unverified**; check the plugin
   source). Jenkins checks the permission and the job's configured audience; `jr-identity` only
-  signs what the adapter asks for ([AGENTS.md rule 3](../../AGENTS.md#2-non-negotiable-rules)).
+  signs what the adapter asks for ([AGENTS.md rule 3](https://github.com/IncepTools/jenkins-rust/blob/main/AGENTS.md#2-non-negotiable-rules)).
 - Claims: issuer, audience, subject (`job:<full name>:branch:<name>`), build number, SCM revision,
   expiry of at most 15 minutes. Cloud trust policies match on these claims.
 - Related prior work to study first: the existing Jenkins `oidc-provider` plugin (**unverified**
@@ -52,4 +52,4 @@ stored key (for example AWS `AssumeRoleWithWebIdentity` or GCP Workload Identity
 
 - Off: no issuer, no filter; no change.
 - Issuer down: requesting a token fails the step with a clear error. Never fall back to a static
-  key silently ([AGENTS.md rule 5](../../AGENTS.md#2-non-negotiable-rules)).
+  key silently ([AGENTS.md rule 5](https://github.com/IncepTools/jenkins-rust/blob/main/AGENTS.md#2-non-negotiable-rules)).

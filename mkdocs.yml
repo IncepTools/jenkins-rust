@@ -1,0 +1,119 @@
+site_name: Jenkins Rust
+site_description: Make Jenkins faster and lighter by moving its hottest paths into Rust, without breaking a single existing plugin.
+site_url: https://inceptools.github.io/jenkins-rust/
+repo_url: https://github.com/IncepTools/jenkins-rust
+repo_name: IncepTools/jenkins-rust
+edit_uri: edit/main/docs/
+copyright: MIT &middot; An <a href="https://github.com/IncepTools">IncepTools</a> project, sponsored by <a href="https://www.datadack.com">DataDack</a>
+
+docs_dir: docs
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/favicon.png
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.instant
+    - navigation.tracking
+    - content.code.copy
+    - content.code.annotate
+    - content.action.edit
+    - search.suggest
+    - search.highlight
+    - toc.follow
+    - content.tooltips
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle: { icon: material/weather-sunny, name: Light mode }
+
+extra_css:
+  - assets/brand.css
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/IncepTools
+      name: IncepTools on GitHub
+    - icon: material/web
+      link: https://www.datadack.com
+      name: Sponsored by DataDack
+
+markdown_extensions:
+  - admonition
+  - md_in_html
+  - attr_list
+  - def_list
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight: { anchor_linenums: true }
+  - pymdownx.inlinehilite
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.tabbed: { alternate_style: true }
+
+plugins:
+  - search
+
+validation:
+  links:
+    absolute_links: info
+    unrecognized_links: warn
+
+# docs/ also contains the GitHub-facing index; everything below is the site nav.
+nav:
+  - Home: README.md
+  - Why:
+      - Vision and constraints: 01-vision-and-constraints.md
+      - Jenkins core anatomy: 02-jenkins-core-anatomy.md
+      - Feature gap analysis: 14-feature-gap-analysis.md
+  - Design:
+      - Architecture: 03-architecture.md
+      - Components:
+          - Overview: components/README.md
+          - "jr-logd — console logs": components/logd.md
+          - "jr-history — build history": components/history.md
+          - "jr-artifacts — artifacts": components/artifacts.md
+          - "jr-fingerprints — fingerprints": components/fingerprints.md
+          - "jr-cache — dependency cache": components/cache.md
+          - "jr-events — webhook gateway": components/events.md
+          - "jr-audit — audit trail": components/audit.md
+          - "jr-identity — workload identity": components/identity.md
+          - "jr-provenance — SLSA provenance": components/provenance.md
+          - "jr-jenkinsfile — parser and LSP": components/jenkinsfile.md
+          - MicroVM runner: components/microvm-runner.md
+      - MicroVM isolation: 11-microvm-isolation.md
+      - Security: 08-security.md
+  - Delivery:
+      - Roadmap: 04-roadmap.md
+      - Project status: 15-project-status.md
+      - Migration plan: 10-migration-plan.md
+      - Benchmarking: 06-benchmarking.md
+      - Compatibility and testing: 07-compatibility-and-testing.md
+  - Contributing:
+      - Contributing: 09-contributing.md
+      - Development setup: 13-development-setup.md
+      - Rust guidelines: 12-rust-guidelines.md
+  - Decisions:
+      - Overview: adr/README.md
+      - "ADR-0001 Incremental strangler": adr/0001-incremental-strangler-over-rewrite.md
+      - "ADR-0002 gRPC over JNI": adr/0002-out-of-process-grpc-over-jni.md
+      - "ADR-0003 MicroVM agents, Kata first": adr/0003-microvm-agents-kata-first.md
+      - "ADR-0004 Native feature scope": adr/0004-native-feature-scope.md
+      - "ADR-0005 jr-logd write tokens": adr/0005-logd-write-tokens.md
+      - Template: adr/0000-template.md
+  - Glossary: glossary.md

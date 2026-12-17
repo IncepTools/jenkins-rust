@@ -87,9 +87,9 @@ Before proposing anything upstream:
 ## 9.6 Code of conduct
 
 This project follows the [Jenkins Code of Conduct](https://www.jenkins.io/project/conduct/); see
-[CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md).
+[CODE_OF_CONDUCT.md](https://github.com/IncepTools/jenkins-rust/blob/main/CODE_OF_CONDUCT.md).
 
 ## 9.7 AI-assisted contributions
 
-AI tools are welcome. Their rules are in [AGENTS.md](../AGENTS.md). The person opening the pull request
+AI tools are welcome. Their rules are in [AGENTS.md](https://github.com/IncepTools/jenkins-rust/blob/main/AGENTS.md). The person opening the pull request
 is responsible for every line: reviewed, understood, tested, and licence-compatible.

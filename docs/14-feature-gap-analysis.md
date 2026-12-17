@@ -30,7 +30,7 @@ against the project's rules and decides **where it goes**:
 | Short-lived workload identity (OIDC) and secret redaction | Static cloud keys in Credentials; `credentials-binding` masking | **Phase 2**: new, security review first | [jr-identity](components/identity.md) |
 | Native Git/SCM engine | `git`, `scm-api`, `github-branch-source` … | **Not here.** Webhook load is handled by `jr-events`; the SCM plugins stay | – |
 | Pipeline-as-code without Groovy (YAML/TOML DAG) | `workflow-*` + `workflow-cps` (Groovy) | **Native track.** Inside Jenkins, Pipeline stays Groovy | [§14.4](#144-native-track-blueprint-phase-3) |
-| Built-in SSO (OIDC/SAML) and policy RBAC | `oic-auth`, `saml`, `matrix-auth`, `role-strategy` | **Native track.** Inside Jenkins, Jenkins decides permissions ([AGENTS.md rule 3](../AGENTS.md#2-non-negotiable-rules)) | [§14.4](#144-native-track-blueprint-phase-3) |
+| Built-in SSO (OIDC/SAML) and policy RBAC | `oic-auth`, `saml`, `matrix-auth`, `role-strategy` | **Native track.** Inside Jenkins, Jenkins decides permissions ([AGENTS.md rule 3](https://github.com/IncepTools/jenkins-rust/blob/main/AGENTS.md#2-non-negotiable-rules)) | [§14.4](#144-native-track-blueprint-phase-3) |
 | Git-first declarative config | `configuration-as-code` (JCasC) | **Not here.** JCasC works; every adapter supports it | – |
 | Wasm / out-of-process plugin sandbox | In-process Java plugins | **Native track** | [§14.4](#144-native-track-blueprint-phase-3) |
 | Transactional state store (PostgreSQL) | XML files in `JENKINS_HOME` | **Native track** (build-record storage JEP in Phase 2 is the bridge) | [jr-history](components/history.md) |
@@ -89,7 +89,7 @@ native track is allowed to change Jenkins behaviour in Phases 1–2.
 
 ## 14.5 How to propose another capability
 
-Open a [design proposal](../.github/ISSUE_TEMPLATE/design_proposal.yml) that answers:
+Open a [design proposal](https://github.com/IncepTools/jenkins-rust/blob/main/.github/ISSUE_TEMPLATE/design_proposal.yml) that answers:
 
 1. Which Jenkins extension point does it use? Link the class in `jenkins/` or the plugin source.
 2. What does Jenkins do when it is **off**? (It must be exactly stock.)
