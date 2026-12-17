@@ -8,6 +8,7 @@ import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.util.DaemonThreadFactory;
 import hudson.util.NamingThreadFactory;
+import io.github.jenkinsrust.common.Traceparent;
 import io.github.jenkinsrust.proto.logd.v1.BuildRef;
 import java.io.File;
 import java.io.IOException;

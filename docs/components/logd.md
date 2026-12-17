@@ -346,6 +346,12 @@ post-quantum key exchange. Follow-up: move to `aws-lc-rs` once tonic offers a ma
 
 The adapter is the Jenkins plugin [`java-adapters/jr-logd-adapter`](../../java-adapters/jr-logd-adapter/).
 It implements `LogStorageFactory` from the `workflow-api` plugin. It is **off by default**.
+It depends on the library plugin [`jr-common-adapter`](../../java-adapters/jr-common-adapter/),
+which bundles grpc-java and holds the parts every adapter shares: the channel with TLS and mutual
+TLS, the health and minimum-version probe, trace propagation, the connection settings and their
+form checks, and the rollback counting ([layout](../../java-adapters/README.md#layout)). The
+behaviour described below did not change when that code moved; the settings keep their JCasC keys
+and saved XML names.
 
 **Checked against upstream** (`workflow-api` `1429.v7a_1b_efb_a_f7c5` sources, `workflow-job`
 `1624.ve973eb_34e031` sources): `LogStorageFactory.forBuild(FlowExecutionOwner)` may return
@@ -419,9 +425,9 @@ Only the controller needs a client certificate: today every log byte goes throug
 and agents never connect to jr-logd. `append_without_client_cert` is for the later agent write
 path, so the adapter doesn't need it.
 
-**Tracing.** When a `TraceparentSource` knows the build's trace, every call for that build
+**Tracing.** When a `TraceparentSource` (an extension point of `jr-common-adapter`) knows the build's trace, every call for that build
 (`Open`, `Append`, `Close`, `Stat`, `Read` of the end-of-build comparison) carries a W3C
-`traceparent` header, so jr-logd's spans join the build's trace ([Tracing](#tracing)). The plugin
+`traceparent` header, so jr-logd's spans join the build's trace ([Tracing](#tracing)). The library
 ships one source for the Jenkins OpenTelemetry plugin (an optional dependency): the build's root
 span from `OtelTraceService.getPipelineRootSpan`. The first valid value is kept for the build, so
 calls after the build's span ended still carry it. Without the OpenTelemetry plugin, or without a
@@ -469,13 +475,13 @@ still come from the stock file, because they need the stock step index and the v
 no per-step offsets. Running builds always read the stock file.
 
 **Automatic rollback and administrative monitor.** `MigrationGuard` counts outcomes since the
-last reset. The mismatch rate is (copy mismatches + compared-read mismatches) / (verified copies +
+last reset (with `RollbackGuard` from `jr-common-adapter`). The mismatch rate is (copy mismatches + compared-read mismatches) / (verified copies +
 compared reads); the incomplete rate is abandoned copies / finished copies, judged once
 `minBuildsForRates` copies finished. Past a threshold, with `autoRollback` on, the adapter drops
 one stage (`PRIMARY` → `VERIFY` → `SHADOW`), saves the reason and time, and logs a `WARNING`.
 The configured `mode` is kept; the stage in force is shown as "Effective mode". Builds with a
 marker file then read the stock log again. In `SHADOW` there is no stage to drop, so only the
-warning is shown. `LogdMigrationMonitor`, an `AdministrativeMonitor` (core extension point),
+warning is shown. `LogdMigrationMonitor`, an `AdministrativeMonitor` (core extension point; base class `AbstractMigrationMonitor` in `jr-common-adapter`),
 shows the problem in **Manage Jenkins** while a threshold is exceeded or a rollback is in
 force; its **Reset after review** button (POST, Administer permission) clears both and starts a
 new window. The rollback survives a restart; the counters do not.

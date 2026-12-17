@@ -11,6 +11,8 @@ import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.CertificateCredentialsImpl;
 import hudson.util.FormValidation;
+import io.github.jenkinsrust.common.ChannelSettings;
+import io.github.jenkinsrust.common.GrpcChannels;
 import io.grpc.StatusRuntimeException;
 import io.grpc.TlsServerCredentials;
 import java.io.ByteArrayOutputStream;
@@ -189,19 +191,19 @@ class TlsTest {
 
     @Test
     void plaintextOnlyToLoopbackUnlessAllowed() throws Exception {
-        assertTrue(LogdChannels.isLoopback("localhost:7411"));
-        assertTrue(LogdChannels.isLoopback("127.0.0.1:7411"));
-        assertTrue(LogdChannels.isLoopback("[::1]:7411"));
-        assertTrue(LogdChannels.isLoopback("dns:///localhost:7411"));
-        assertFalse(LogdChannels.isLoopback("logd.example.internal:7411"));
-        assertFalse(LogdChannels.isLoopback("10.0.0.5:7411"));
-        assertFalse(LogdChannels.isLoopback("localhost.example.internal:7411"));
-        assertFalse(LogdChannels.isLoopback("127.0.0.1.example.internal:7411"));
+        assertTrue(GrpcChannels.isLoopback("localhost:7411"));
+        assertTrue(GrpcChannels.isLoopback("127.0.0.1:7411"));
+        assertTrue(GrpcChannels.isLoopback("[::1]:7411"));
+        assertTrue(GrpcChannels.isLoopback("dns:///localhost:7411"));
+        assertFalse(GrpcChannels.isLoopback("logd.example.internal:7411"));
+        assertFalse(GrpcChannels.isLoopback("10.0.0.5:7411"));
+        assertFalse(GrpcChannels.isLoopback("localhost.example.internal:7411"));
+        assertFalse(GrpcChannels.isLoopback("127.0.0.1.example.internal:7411"));
 
-        LogdChannels.Settings refused = new LogdChannels.Settings("logd.example.internal:7411", false, "", "", false);
-        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> LogdChannels.resolve(refused));
-        assertTrue(LogdChannels.describe(e, false).contains("loopback"), LogdChannels.describe(e, false));
-        LogdChannels.resolve(new LogdChannels.Settings("logd.example.internal:7411", false, "", "", true));
+        ChannelSettings refused = new ChannelSettings("logd.example.internal:7411", false, "", "", false);
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> GrpcChannels.resolve(refused));
+        assertTrue(GrpcChannels.describe(e, false, LogdConnection.SERVICE).contains("loopback"), GrpcChannels.describe(e, false, LogdConnection.SERVICE));
+        GrpcChannels.resolve(new ChannelSettings("logd.example.internal:7411", false, "", "", true));
 
         JrLogdConfiguration cfg = JrLogdConfiguration.get();
         assertEquals(FormValidation.Kind.ERROR, cfg.doCheckAddress("logd.example.internal:7411", false, false).kind);
@@ -222,9 +224,9 @@ class TlsTest {
 
     @Test
     void missingCredentialIsAConfigurationProblem() throws Exception {
-        LogdChannels.Settings s = new LogdChannels.Settings("localhost:7411", true, certs.caPem, "no-such-id", false);
-        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> LogdChannels.resolve(s));
-        assertTrue(LogdChannels.describe(e, true).contains("not found"), LogdChannels.describe(e, true));
+        ChannelSettings s = new ChannelSettings("localhost:7411", true, certs.caPem, "no-such-id", false);
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> GrpcChannels.resolve(s));
+        assertTrue(GrpcChannels.describe(e, true, LogdConnection.SERVICE).contains("not found"), GrpcChannels.describe(e, true, LogdConnection.SERVICE));
     }
 
     private static void await(String what, BooleanSupplier cond) throws InterruptedException {

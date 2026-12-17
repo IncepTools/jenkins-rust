@@ -1,5 +1,6 @@
 package io.github.jenkinsrust.logd;
 
+import io.github.jenkinsrust.common.Traceparent;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;

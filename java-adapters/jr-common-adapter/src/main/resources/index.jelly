@@ -1,0 +1,5 @@
+<?jelly escape-by-default='true'?>
+<div>
+  Shared library for the Jenkins Rust adapter plugins (gRPC channel, TLS, health checks, trace
+  propagation). Installed as a dependency of an adapter such as jr-logd-adapter; does nothing by itself.
+</div>

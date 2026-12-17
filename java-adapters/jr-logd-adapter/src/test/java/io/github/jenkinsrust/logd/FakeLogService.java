@@ -1,5 +1,6 @@
 package io.github.jenkinsrust.logd;
 
+import io.github.jenkinsrust.common.Traceparent;
 import com.google.protobuf.ByteString;
 import io.github.jenkinsrust.proto.common.v1.GetInfoRequest;
 import io.github.jenkinsrust.proto.common.v1.GetInfoResponse;

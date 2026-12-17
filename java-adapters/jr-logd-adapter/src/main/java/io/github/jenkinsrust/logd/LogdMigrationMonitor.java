@@ -1,19 +1,17 @@
 package io.github.jenkinsrust.logd;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
-import hudson.model.AdministrativeMonitor;
-import java.io.IOException;
-import jenkins.model.Jenkins;
-import org.kohsuke.stapler.StaplerRequest2;
-import org.kohsuke.stapler.StaplerResponse2;
-import org.kohsuke.stapler.interceptor.RequirePOST;
+import io.github.jenkinsrust.common.AbstractMigrationMonitor;
 
 /**
  * Warns administrators (in <b>Manage Jenkins</b>) when the jr-logd copy mismatch or incomplete
- * rate is over its threshold, or when the adapter rolled itself back one stage.
+ * rate is over its threshold, or when the adapter rolled itself back one stage. The
+ * <b>Reset after review</b> action is inherited from {@link AbstractMigrationMonitor}
+ * (jr-common-adapter). This class name is the monitor's saved ID: never rename it.
  */
 @Extension
-public class LogdMigrationMonitor extends AdministrativeMonitor {
+public class LogdMigrationMonitor extends AbstractMigrationMonitor {
 
     @Override
     public String getDisplayName() {
@@ -21,9 +19,19 @@ public class LogdMigrationMonitor extends AdministrativeMonitor {
     }
 
     @Override
-    public boolean isActivated() {
-        JrLogdConfiguration cfg = JrLogdConfiguration.get();
-        return cfg.isActive() && (cfg.getRolledBackTo() != null || MigrationGuard.get().getThresholdProblem() != null);
+    protected boolean isAdapterActive() {
+        return JrLogdConfiguration.get().isActive();
+    }
+
+    @Override
+    protected boolean isRolledBack() {
+        return JrLogdConfiguration.get().getRolledBackTo() != null;
+    }
+
+    @Override
+    @CheckForNull
+    protected String thresholdProblem() {
+        return MigrationGuard.get().getThresholdProblem();
     }
 
     /** @return the configuration, for the view */
@@ -36,21 +44,8 @@ public class LogdMigrationMonitor extends AdministrativeMonitor {
         return MigrationGuard.get();
     }
 
-    /**
-     * Administrator reviewed the problem: clear the rollback and start a new observation window.
-     *
-     * @param req request
-     * @param rsp response
-     * @throws IOException on redirect failure
-     */
-    @RequirePOST
-    public void doReset(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
-        Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-        reset();
-        rsp.sendRedirect(req.getContextPath() + "/manage");
-    }
-
-    void reset() {
+    @Override
+    protected void reset() {
         MigrationGuard.get().reset();
         JrLogdConfiguration.get().clearRollback();
     }

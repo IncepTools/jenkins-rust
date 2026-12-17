@@ -1,0 +1,18 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<io.github.jenkinsrust.logd.JrLogdConfiguration>
+  <enabled>true</enabled>
+  <address>localhost:7411</address>
+  <mode>PRIMARY</mode>
+  <deadlineSeconds>7</deadlineSeconds>
+  <autoRollback>false</autoRollback>
+  <mismatchThresholdPercent>0.5</mismatchThresholdPercent>
+  <incompleteThresholdPercent>2.5</incompleteThresholdPercent>
+  <minBuildsForRates>50</minBuildsForRates>
+  <tlsEnabled>true</tlsEnabled>
+  <tlsServerCaCertificate>test-ca-placeholder</tlsServerCaCertificate>
+  <tlsClientCredentialsId>jr-logd-client</tlsClientCredentialsId>
+  <allowPlaintext>true</allowPlaintext>
+  <rolledBackTo>VERIFY</rolledBackTo>
+  <rollbackReason>Rolled back from PRIMARY to VERIFY: fixture reason</rollbackReason>
+  <rollbackTime>1797472982540</rollbackTime>
+</io.github.jenkinsrust.logd.JrLogdConfiguration>

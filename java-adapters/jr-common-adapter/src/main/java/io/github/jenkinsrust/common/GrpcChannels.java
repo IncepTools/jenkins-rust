@@ -1,4 +1,4 @@
-package io.github.jenkinsrust.logd;
+package io.github.jenkinsrust.common;
 
 import com.cloudbees.plugins.credentials.CredentialsMatchers;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
@@ -7,6 +7,8 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.security.ACL;
 import io.grpc.ChannelCredentials;
+import io.grpc.Grpc;
+import io.grpc.ManagedChannel;
 import io.grpc.InsecureChannelCredentials;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -35,8 +37,8 @@ import javax.net.ssl.SSLException;
 import jenkins.model.Jenkins;
 
 /**
- * Turns the TLS settings into gRPC channel credentials, mirroring the {@code [tls]} table of
- * jr-logd ({@code crates/jr-logd/src/tls.rs}):
+ * Turns an adapter's TLS settings into gRPC channel credentials, mirroring the {@code [tls]} table
+ * that every Jenkins Rust service shares (for example {@code crates/jr-logd/src/tls.rs}):
  *
  * <ul>
  *   <li>TLS off: plaintext, allowed only to a loopback address unless "allow plaintext" is set
@@ -47,37 +49,31 @@ import jenkins.model.Jenkins;
  *       (mutual TLS, the service's {@code client_ca_file}).
  * </ul>
  *
- * <p>The client key lives in a Jenkins certificate credential, never in this plugin's settings.
+ * <p>The client key lives in a Jenkins certificate credential, never in an adapter's settings.
  * Nothing here logs key material or the key store password.
  */
-final class LogdChannels {
+public final class GrpcChannels {
 
-    private LogdChannels() {}
+    private GrpcChannels() {}
 
-    /** The settings that decide how a channel is built. Compared to know when to rebuild. */
-    record Settings(@NonNull String address, boolean tls, @NonNull String caPem,
-            @NonNull String credentialsId, boolean allowPlaintext) {
-
-        static @NonNull Settings of(@NonNull JrLogdConfiguration cfg) {
-            return new Settings(cfg.getAddress(), cfg.isTlsEnabled(), cfg.getTlsServerCaCertificate(),
-                    cfg.getTlsClientCredentialsId(), cfg.isAllowPlaintext());
-        }
-
-        /** @return a short description, without secrets, for logs and the UI */
-        @NonNull
-        String describe() {
-            if (!tls) {
-                return "plaintext";
-            }
-            return "TLS" + (credentialsId.isEmpty() ? "" : ", client certificate '" + credentialsId + "'");
-        }
+    /**
+     * Builds a channel. Does no network I/O: grpc-java connects on the first call.
+     *
+     * @param t the target and its credentials
+     * @param maxInboundMessageBytes largest response message accepted
+     * @return the channel
+     */
+    public static @NonNull ManagedChannel newChannel(@NonNull ChannelTarget t, int maxInboundMessageBytes) {
+        return Grpc.newChannelBuilder(t.address(), t.credentials())
+                .maxInboundMessageSize(maxInboundMessageBytes)
+                .build();
     }
 
     /**
      * Channel credentials and a fingerprint of the material they were built from, so a rotated
      * client certificate (same credential ID, new content) is noticed at the next probe.
      */
-    record Material(@NonNull ChannelCredentials credentials, @NonNull String fingerprint) {}
+    public record Material(@NonNull ChannelCredentials credentials, @NonNull String fingerprint) {}
 
     /**
      * Builds the channel credentials. Does no network I/O; may read the credential store.
@@ -85,7 +81,7 @@ final class LogdChannels {
      * @throws StatusRuntimeException {@code FAILED_PRECONDITION} with a readable description
      *     when the settings can't be used (callers already handle that type)
      */
-    static @NonNull Material resolve(@NonNull Settings s) {
+    public static @NonNull Material resolve(@NonNull ChannelSettings s) {
         if (!s.tls()) {
             if (!s.allowPlaintext() && !isLoopback(s.address())) {
                 throw problem("plaintext to " + s.address() + " is refused because it is not a loopback "
@@ -135,7 +131,7 @@ final class LogdChannels {
 
     /** @return the certificate credential with this ID visible to the system, or null */
     @CheckForNull
-    static StandardCertificateCredentials lookup(@NonNull String id) {
+    public static StandardCertificateCredentials lookup(@NonNull String id) {
         return CredentialsMatchers.firstOrNull(
                 CredentialsProvider.lookupCredentialsInItemGroup(StandardCertificateCredentials.class,
                         Jenkins.get(), ACL.SYSTEM2, Collections.emptyList()),
@@ -157,7 +153,7 @@ final class LogdChannels {
      * @return the certificates; never empty
      * @throws CertificateException if the text holds no valid certificate
      */
-    static @NonNull Collection<? extends Certificate> parseCertificates(@NonNull String pem) throws CertificateException {
+    public static @NonNull Collection<? extends Certificate> parseCertificates(@NonNull String pem) throws CertificateException {
         Collection<? extends Certificate> certs = CertificateFactory.getInstance("X.509")
                 .generateCertificates(new ByteArrayInputStream(pem.trim().getBytes(StandardCharsets.US_ASCII)));
         if (certs.isEmpty()) {
@@ -176,7 +172,7 @@ final class LogdChannels {
     }
 
     /** Prefix of the description of errors raised here, before any network I/O. */
-    static final String CONFIG_PROBLEM = "adapter TLS configuration: ";
+    public static final String CONFIG_PROBLEM = "adapter TLS configuration: ";
 
     private static final Pattern IPV4 = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}");
 
@@ -188,7 +184,7 @@ final class LogdChannels {
      *     {@code dns:///host:port}
      * @return true for 127.0.0.0/8, ::1 and localhost
      */
-    static boolean isLoopback(@NonNull String address) {
+    public static boolean isLoopback(@NonNull String address) {
         String a = address.trim();
         int scheme = a.indexOf("://");
         if (scheme >= 0) {
@@ -226,9 +222,10 @@ final class LogdChannels {
      *
      * @param e the failure
      * @param tls whether the channel uses TLS
+     * @param service the service's name in messages, for example {@code jr-logd}
      * @return a one-line description
      */
-    static @NonNull String describe(@NonNull StatusRuntimeException e, boolean tls) {
+    public static @NonNull String describe(@NonNull StatusRuntimeException e, boolean tls, @NonNull String service) {
         Status st = e.getStatus();
         SSLException ssl = null;
         for (Throwable t = st.getCause() != null ? st.getCause() : e.getCause(); t != null; t = t.getCause()) {
@@ -257,7 +254,7 @@ final class LogdChannels {
             String hint;
             if (lower.contains("certificate_required") || lower.contains("bad_certificate")
                     || lower.contains("certificate required")) {
-                hint = "jr-logd requires a client certificate (mutual TLS) and did not accept the one sent, "
+                hint = service + " requires a client certificate (mutual TLS) and did not accept the one sent, "
                         + "if any. Choose a certificate credential signed by the service's client CA";
             } else if (lower.contains("pkix") || lower.contains("certification path")
                     || lower.contains("unable to find valid")) {
@@ -266,23 +263,23 @@ final class LogdChannels {
                     || lower.contains("hostname")) {
                 hint = "the server certificate does not match the address";
             } else if (lower.contains("not an ssl/tls record") || lower.contains("unrecognized ssl message")) {
-                hint = "the service does not speak TLS on this port; turn TLS off only if jr-logd has no [tls] table";
+                hint = "the service does not speak TLS on this port; turn TLS off only if " + service + " has no [tls] table";
             } else {
                 hint = "check the server CA, the client certificate and the address";
             }
-            return "TLS handshake with jr-logd failed: " + m + " (" + hint + ")";
+            return "TLS handshake with " + service + " failed: " + m + " (" + hint + ")";
         }
         if (st.getCode() == Status.Code.UNAUTHENTICATED) {
-            return "jr-logd rejected the call: " + st
+            return service + " rejected the call: " + st
                     + " (with mutual TLS, a client certificate signed by the service's client CA is required)";
         }
         if (!tls && st.getCode() == Status.Code.UNAVAILABLE) {
-            return "jr-logd not reachable: " + st + " (if jr-logd has a [tls] table, turn TLS on here)";
+            return service + " not reachable: " + st + " (if " + service + " has a [tls] table, turn TLS on here)";
         }
         if (st.getCode() == Status.Code.FAILED_PRECONDITION && st.getDescription() != null
                 && st.getDescription().startsWith(CONFIG_PROBLEM)) {
             return st.getDescription();
         }
-        return "jr-logd not reachable: " + st;
+        return service + " not reachable: " + st;
     }
 }

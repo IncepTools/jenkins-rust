@@ -15,12 +15,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  jr-logd-adapter:
-    name: jr-logd-adapter (mvn verify)
+  java-adapters:
+    # One reactor build: jr-common-adapter (the shared library plugin) first, then the adapters
+    # that depend on it. See java-adapters/README.md.
+    name: java-adapters (mvn verify)
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: java-adapters/jr-logd-adapter
+        working-directory: java-adapters
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -28,7 +30,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: java-adapters/jr-logd-adapter/pom.xml
+          cache-dependency-path: java-adapters/**/pom.xml
       # The Maven wrapper pins Apache Maven 3.9.16 (checksum-verified). Distribution-packaged
       # Maven can fail on Jenkins plugins; see java-adapters/README.md.
       - run: ./mvnw -B -ntp verify

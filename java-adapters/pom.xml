@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Build aggregator for the Java adapters. It only lists the modules and fixes their build order
+  (jr-common-adapter first); it is not their parent. Each module keeps the standard Jenkins plugin
+  parent POM (org.jenkins-ci.plugins:plugin), as AGENTS.md §4 asks. Run from this directory:
+
+    ./mvnw -B -ntp verify
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.github.jenkinsrust</groupId>
+  <artifactId>java-adapters</artifactId>
+  <version>0.0.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>Jenkins Rust Java adapters (build aggregator)</name>
+
+  <modules>
+    <module>jr-common-adapter</module>
+    <module>jr-logd-adapter</module>
+    <module>jr-fingerprints-adapter</module>
+    <module>jr-artifacts-adapter</module>
+    <module>jr-events-adapter</module>
+  </modules>
+
+  <properties>
+    <!-- Nothing to deploy from the aggregator itself. -->
+    <maven.deploy.skip>true</maven.deploy.skip>
+    <maven.install.skip>true</maven.install.skip>
+  </properties>
+</project>

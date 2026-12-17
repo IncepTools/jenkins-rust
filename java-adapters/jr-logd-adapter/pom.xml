@@ -31,6 +31,7 @@
     <jenkins.version>${jenkins.baseline}.3</jenkins.version>
     <!-- LogStorage, LogStorageFactory and FileLogStorage are @Restricted(Beta.class) in workflow-api. -->
     <useBeta>true</useBeta>
+    <!-- Must match jr-common-adapter, which bundles the grpc-java and protobuf runtime. -->
     <grpc.version>1.86.0</grpc.version>
     <protobuf.version>4.37.0</protobuf.version>
     <!-- The wire contract shared with the Rust service; never copied into this module. -->
@@ -68,63 +69,17 @@
       <artifactId>workflow-api</artifactId>
     </dependency>
     <dependency>
-      <!-- The adapter's TLS client certificate and key are a Jenkins certificate credential. -->
-      <groupId>org.jenkins-ci.plugins</groupId>
-      <artifactId>credentials</artifactId>
+      <!-- Shared adapter library: gRPC channel, TLS, health, tracing, rollback. It bundles
+           grpc-java and protobuf, so they are loaded once for all adapters, not per adapter. -->
+      <groupId>io.github.jenkinsrust</groupId>
+      <artifactId>jr-common-adapter</artifactId>
+      <version>${project.version}</version>
     </dependency>
     <dependency>
-      <!-- Optional: when installed, gRPC calls carry the build's W3C traceparent. -->
+      <!-- Optional: coexistence with the OpenTelemetry plugin's own LogStorageFactory. -->
       <groupId>io.jenkins.plugins</groupId>
       <artifactId>opentelemetry</artifactId>
       <optional>true</optional>
-    </dependency>
-    <dependency>
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-netty-shaded</artifactId>
-      <exclusions>
-        <!-- Annotations only. Jenkins manages an older version; keep the one Jenkins provides. -->
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-protobuf</artifactId>
-      <exclusions>
-        <!-- Annotations only. Jenkins manages an older version; keep the one Jenkins provides. -->
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <!-- Client stubs of the standard grpc.health.v1 Health service. -->
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-services</artifactId>
-      <exclusions>
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-stub</artifactId>
-      <exclusions>
-        <!-- Annotations only. Jenkins manages an older version; keep the one Jenkins provides. -->
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>com.google.protobuf</groupId>
-      <artifactId>protobuf-java</artifactId>
     </dependency>
 
     <dependency>
@@ -202,8 +157,8 @@
         <configuration>
           <protoSourceRoot>${proto.dir}</protoSourceRoot>
           <includes>
+            <!-- jr/common/v1 is generated once, in jr-common-adapter. -->
             <include>jr/logd/v1/*.proto</include>
-            <include>jr/common/v1/*.proto</include>
           </includes>
           <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
           <pluginId>grpc-java</pluginId>

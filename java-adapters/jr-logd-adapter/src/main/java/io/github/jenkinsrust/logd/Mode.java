@@ -1,8 +1,12 @@
 package io.github.jenkinsrust.logd;
 
+import io.github.jenkinsrust.common.MigrationLadder;
+
 /**
  * How the adapter uses jr-logd once it is enabled: the stage of the migration ladder
- * (docs/10-migration-plan.md §10.3). The order matters: automatic rollback drops one stage.
+ * (docs/10-migration-plan.md §10.3). The order matters: automatic rollback drops one stage
+ * ({@link MigrationLadder}). The constant names are saved in the configuration XML and used in
+ * JCasC: never rename or reorder them.
  */
 public enum Mode {
     /**
@@ -27,6 +31,6 @@ public enum Mode {
 
     /** @return the stage below this one, or null for {@link #SHADOW} */
     Mode lower() {
-        return this == SHADOW ? null : values()[ordinal() - 1];
+        return MigrationLadder.lower(this);
     }
 }
