@@ -59,6 +59,10 @@ Status: **Draft**
 - [ ] Every write path uses a scoped, expiring token
 - [ ] No secret or credential appears in service logs or metrics labels
 - [ ] Input size limits on every endpoint
+- [ ] A caller is authenticated before it can hold a bounded resource (a concurrency permit, a
+      buffer, a queue slot), so a caller without credentials cannot lock out real ones
+- [ ] Data stored under a name that can change (a job's full name) is used for a build only
+      while the name still matches; a rename must never make one build's data another's
 - [ ] Path and key validation for anything that becomes a storage key
 - [ ] TLS configuration reviewed; insecure modes require an explicit flag
 - [ ] `cargo deny` and `cargo audit` clean; Maven dependency check clean

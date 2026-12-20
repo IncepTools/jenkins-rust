@@ -378,14 +378,59 @@ comparison thread with a queue of 100 (a comparison that cannot be queued is cou
 - Stage 2 compares on first access per build since Jenkins started, the whole archive, not a
   sample per read.
 - A job renamed after its builds were copied keeps its copies under the old name; the state file
-  remembers it, so reads and deletes still find them. A new job with the old name starts each
-  build from an empty copy.
+  remembers it, so deletes still find them. Stages 2 and 3 use a copy only while it is stored under
+  the build's current job name and number: a new job with the old name stores its builds under the
+  same reference and replaces the copy, so a renamed job's builds are served from the stock archive
+  (see [Security review](#security-review)).
 - A build whose archive holds a symbolic link, a `@tmp` directory or an empty directory is served
   from the stock archive in stage 3 (see "Archives the stage 3 view does not serve"). Such builds
   gain nothing from stage 3 until a contract version can describe links and core's link handling
   can be reproduced through public methods.
 - Files another plugin writes into the stock archive directory after verification are not in the
   copy: the stage 3 listing does not show them, although `child()` finds them.
+
+## Security review
+
+Date: 2026-12-20. Scope: the service (`crates/jr-artifacts`) and the adapter
+(`java-adapters/jr-artifacts-adapter`, with the parts of `jr-common-adapter` it uses), against the
+[security checklist](../08-security.md#85-security-review-checklist-per-component), following the
+[jr-logd review](logd.md#security-review).
+
+| Item | Status | Notes |
+|---|---|---|
+| Every read path checks Jenkins permissions in the adapter | Pass (adapter); **Gap (deployment)** (service) | The adapter adds no HTTP endpoint. `/artifact/`, `*zip*` and `Run.getArtifacts()` reach `root()` only after core's own check (`Run.doArtifact` checks `Run.ARTIFACTS`). Configuration checks are `@POST` with `Jenkins.ADMINISTER`; the monitor's reset is `@RequirePOST` with `ADMINISTER`; views escape by default. The service makes no access decisions: `List`, `Stat`, `Read`, `Commit` and `Delete` are protected only by mutual TLS |
+| Every write path uses a scoped, expiring token | **Open (decision proposed)** | `Upload` needs an HMAC write token for one build (15 min), with no `op` claim and no key rotation, as for jr-logd ([ADR-0005](../adr/0005-logd-write-tokens.md), Proposed). A token can be used for any number of uploads to its build until it expires; uploads stay invisible until a `Commit`, which needs mutual TLS. `BeginArchive`, `Commit` and `Delete` rely on mutual TLS |
+| No secret or credential in service logs or metrics labels | Pass | The write token and the key are never logged (`TokenKey` prints `<redacted>`; the adapter never logs the token). Metric labels are `method` and `code`; spans hold the RPC path only |
+| Input size limits on every endpoint | Pass, one open item | Message, file (8 GiB), files per build (100 000), uploads per commit, list page, token (4 KiB) and page token limits; idle timeouts on both streams. Open: no limit on the bytes of uncommitted uploads per token, and none on the manifest's size in bytes (below) |
+| Path and key validation for storage keys | Pass | `ArtifactPath` rejects empty, absolute, `.`/`..`, `\`, control characters, drives and overlong paths; paths live only in the manifest, never in a key. Upload ids are checked as 32 lowercase hex. Job names are hex-encoded |
+| TLS reviewed; insecure modes need an explicit flag | Pass | Plaintext only on loopback or with `allow_plaintext = true` and a warning. TLS without `client_ca_file` now starts with a warning too |
+| `cargo deny` and `cargo audit` clean; Maven check clean | Pass (CI) | No new dependencies. Both run in CI; SpotBugs runs on the adapter |
+| Fuzz target for every parser | **Open** | The token parser, `ArtifactPath`, and the manifest and upload record JSON have unit and property tests but no `cargo fuzz` target yet |
+
+Findings:
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | High | **A renamed job's build could be served another job's artifacts.** Copies are stored under the job name recorded at the first copy. After a rename, a new job with the old name copies its build #n under the same name and number, replacing the copy. Stage 3 then served the renamed job's build #n with the new job's file names and bytes (to users who may hold `Run.ARTIFACTS` on one job only, and as wrong bytes for a release download), and stage 2 read it back as a mismatch | **Fixed:** stages 2 and 3 use a copy only while `CopyState.isFor(build)` (the recorded job name and number are the build's current ones); otherwise the stock archive. Test `renamedJobIsNotServedAnotherJobsCopy` |
+| 2 | Medium | **`Upload` took its permit before checking the write token.** It is the one call open without a client certificate (`upload_without_client_cert`). A client with no token could open 64 streams, send nothing, and hold every permit for the 300 s idle timeout, so every real upload failed with `RESOURCE_EXHAUSTED`, repeatedly | **Fixed:** the header and token are checked first; waiting for a header holds no permit and no buffer. Test `upload_without_token_holds_no_upload_permit` |
+| 3 | Low | TLS without `client_ca_file` started quietly (an `info` line), although then any client that reaches the port can get write tokens, read and delete artifacts | **Fixed:** a startup warning, as in jr-fingerprints. Test `tls_without_client_certificates_warns` |
+| 4 | Medium (stage 4) | **No byte budget for uncommitted uploads.** A token holder can upload any number of files of up to 8 GiB each for the token's lifetime; they use disk until the upload collector's TTL (24 h). In stages 1 to 3 only the controller holds tokens | **Open:** a per-token or per-build budget, decided before agents get tokens (stage 4) |
+| 5 | Low | **Manifest size is bounded by file count, not bytes.** 100 000 files with 4096-byte paths make a manifest of about 420 MB, and every `Stat`, `List` and `Read` parses all of it; a job that archives that many long paths can push the service towards running out of memory under stage 3 browsing | **Open:** a `max_manifest_bytes` limit, or the listing index (see [Not yet done](#not-yet-done)); the default is an owner decision |
+| 6 | Low | After a rename, deleting the renamed build deletes the copy a new job with the old name may now own. That build then falls back to the stock archive, and in stage 2 its read-back counts as a mismatch (a needless rollback) | **Open:** needs a key that survives renames (for example a random id in the state file); a contract decision |
+| 7 | Low | Storage errors reach the caller in the gRPC status (for example `I/O error on <absolute path>`). Callers are the controller (mutual TLS) or a token holder | Accepted for stages 1 to 3; revisit with agent uploads |
+
+Checked and not an issue:
+
+- **Copy and verification walk with symbolic links.** The copy reads each archived path through
+  core's `VirtualFile.forFile`, whose `isFile` and `open` refuse a link that leaves the archive;
+  such a path is skipped. The `stockOnly` walk does not follow links, stops at the first link,
+  other non-regular file, `@tmp` or empty directory, and on any error answers "stock only"
+  (fails closed). Stage 3 never serves such an archive.
+- **Stage 3 paths.** `child()` with `..` or an absolute name is rejected by the service
+  (`INVALID_ARGUMENT`) and falls back to the stock archive, where core's checks apply.
+- **TLS off or misconfigured.** The service refuses plaintext on a non-loopback address without
+  `allow_plaintext`, and refuses half-configured TLS. The adapter refuses plaintext to a
+  non-loopback address unless `allowPlaintext` is set ([jr-logd adapter](logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback)).
 
 ## Why a Rust service and not just `artifact-manager-s3`?
 

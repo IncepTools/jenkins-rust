@@ -310,6 +310,42 @@ service has no write tokens ([security note](#security-note-no-write-tokens)).
 - Every record is a full save over the network; an `AddUsage` call is still an open question.
 - Calls carry no `traceparent`: `FingerprintStorage` methods are not given the build.
 
+## Security review
+
+Date: 2026-12-20. Scope: the service (`crates/jr-fingerprints`) and the adapter
+(`java-adapters/jr-fingerprints-adapter`, with the parts of `jr-common-adapter` it uses), against
+the [security checklist](../08-security.md#85-security-review-checklist-per-component), following
+the [jr-logd review](logd.md#security-review).
+
+| Item | Status | Notes |
+|---|---|---|
+| Every read path checks Jenkins permissions in the adapter | Pass (adapter); **Gap (deployment)** (service) | The adapter adds no page of its own: `/fingerprint/<md5>/` and the fingerprint API keep core's checks, and reach the adapter through `FingerprintStorage`. "Sync now" is `@POST` with `Jenkins.ADMINISTER`, as are the configuration checks; the monitor's reset is `@RequirePOST` with `ADMINISTER`; views escape by default. The service has no tokens: every method is protected only by mutual TLS ([security note](#security-note-no-write-tokens)) |
+| Every write path uses a scoped, expiring token | Not applicable (by design) | Only the controller calls the service; agents never do. Mutual TLS is the access control |
+| No secret or credential in service logs or metrics labels | Pass | Fingerprints hold no secrets. Labels are `method` and `code`; ids and job names are not in labels or span fields |
+| Input size limits on every endpoint | Pass | 4 MiB per record (decode limit plus 64 KiB), page size and shards per `List` capped, page tokens must be ids; the adapter's inbound limit is 8 MiB |
+| Path and key validation for storage keys | Pass | Ids must be exactly 32 lowercase hex characters, checked by the service (`FingerprintId::parse`) and by the adapter before it builds a stock file path |
+| TLS reviewed; insecure modes need an explicit flag | Pass | Plaintext only on loopback or with `allow_plaintext = true`; TLS without `client_ca_file` starts with a warning |
+| `cargo deny` and `cargo audit` clean; Maven check clean | Pass (CI) | No new dependencies |
+| Fuzz target for every parser | **Open** | `FingerprintId::parse` and the record decoder have unit and property tests but no `cargo fuzz` target yet |
+
+Findings:
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | High if misconfigured | **Without mutual TLS, anyone who reaches the port owns the fingerprint records.** They can read, overwrite and delete them, and in stage 3 a crafted `Save` puts XML of their choice (job names, ranges, facet elements) into what the controller parses with `Fingerprint.getXStream()` (`FingerprintRecords.decode`). Core's XStream class filter still applies, as it does to files under `fingerprints/`, so this is the same power as write access to that directory | **Gap (deployment):** production needs `client_ca_file`. The service refuses plaintext on non-loopback addresses and warns for TLS without client certificates. Whether that warning should refuse to start is an [open question](#open-questions) |
+| 2 | Low | Storage errors reach the caller in the gRPC status (for example the storage key and an I/O error). The only caller is the controller | Accepted |
+
+Checked and not an issue:
+
+- **Record decoding in the adapter.** The XML is built with the job and file names escaped and the
+  id checked as hex; facets must be XML elements without a declaration; the decoded fingerprint
+  must be a plain `hudson.model.Fingerprint` with the requested id. A record that breaks any of
+  this is an `IOException`, not a partial fingerprint.
+- **Stock file paths.** The sync job and the storage only build `fingerprints/<xx>/<yy>/<rest>.xml`
+  from validated ids, and the stock walk accepts only names of the stock layout.
+- **Resource use in the adapter.** The shadow copy queue holds at most 10 000 records; a full
+  queue counts the copy as incomplete instead of blocking a build. Every call has a deadline.
+
 ## Compatibility
 
 - `/fingerprint/<md5>/` pages and `Fingerprint` API calls return the same data, as long as the
