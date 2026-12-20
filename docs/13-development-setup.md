@@ -169,6 +169,20 @@ make docker SERVICE=jr-logd        # docker build -f docker/jr-service.Dockerfil
 docker run --rm -p 127.0.0.1:7410:7410 -v jr-logd-data:/var/lib/jr-logd jr-logd:dev
 ```
 
+With a Jenkins test controller wired to the four services:
+
+```bash
+make up-jenkins                    # services + Jenkins LTS with the adapter plugins
+# http://127.0.0.1:8080, user admin, password in .env.jenkins-admin-password (git-ignored)
+docker compose --profile jenkins down   # stop; add -v to delete the volumes too
+```
+
+The controller image builds the adapters with JDK 21 inside Docker, so the host needs no JDK. It
+is configured by `docker/jenkins/casc.yaml`: every adapter starts at its first stage (`SHADOW`,
+or `OBSERVE` for events), so builds use stock storage and the services receive copies. The
+OpenTelemetry plugin is left out because of an open bug (see the
+[project status](15-project-status.md#open-decisions)).
+
 The image is multi-stage: it compiles with the official Rust image and ships only the binary on
 `distroless/cc` as a non-root user. Container configs are in `config/<service>.container.toml`. The
 image build needs a committed `Cargo.lock` (see Step 4).

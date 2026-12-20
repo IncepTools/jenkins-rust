@@ -23,8 +23,8 @@ after a go/no-go decision)
 | | Value |
 |---|---|
 | Modules and deliverables needed end to end (Phases 0–2 and both parallel tracks), one per row in §15.2 | **31** |
-| ✅ Done | 9 |
-| 🟡 In progress | 7 (the four Phase 1 components count here until benchmark, PCT and ATH sign-off) |
+| ✅ Done | 10 |
+| 🟡 In progress | 6 (the four Phase 1 components count here until benchmark, PCT and ATH sign-off) |
 | 📄 Design doc only | 7 |
 | ❌ Not started | 8 |
 | **Overall end-to-end migration (estimate)** | **~30%** |
@@ -58,7 +58,7 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | `jr-storage` (Rust) | ✅ | 100% | Memory, local disk, and S3/GCS/Azure behind the `object-store` feature |
 | `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base); all four adapters depend on it; 9 tests |
 | CI pipeline | ✅ | 100% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing, Maven, and `buf lint` and `buf breaking` (`.github/workflows/proto.yml`) |
-| Docker Compose test stack | 🟡 | 60% | Runs all four services from one image definition (`docker/jr-service.Dockerfile`); no Jenkins controller wired in yet |
+| Docker Compose test stack | ✅ | 100% | All four services, plus a Jenkins test controller with the adapters in their first stage (`make up-jenkins`); a build's log, artifact and fingerprint reach the services |
 | `jr-diff` equivalence tool and golden corpus | 🟡 | 20% | 14 golden cases in `tests/golden/corpus.toml`; the `jr-diff` tool is a README only |
 
 ### Phase 1: services on existing extension points
@@ -172,6 +172,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 
 | Decision | Where |
 |---|---|
+| **Bug, found with the compose controller:** with the OpenTelemetry plugin installed, every adapter fails. `opentelemetry-api` bundles `protobuf-java` 4.31.1; Jenkins loads a dependency's classes before the plugin's own, and the generated classes (gencode 4.37.0) refuse an older runtime (`ProtobufRuntimeVersionException`). The Maven tests use one flat classpath, so they pass. Fix not chosen and not yet tested: plugin-first class loading in `jr-common-adapter`, or shading protobuf and gRPC there. A regression test needs real plugin class loaders (`RealJenkinsRule`) with the OpenTelemetry plugin installed | `docker/jenkins/plugins.txt`, `java-adapters/` |
 | Phase 0 preset sizes: M is about 10 TiB and L about 1 PiB as written | [Benchmarking §6.2](06-benchmarking.md), `bench/README.md` |
 | Network access for the plugin ranking, profiling and baseline run | `bench/README.md` |
 | OpenTelemetry plugin exception: the adapter stays active while the plugin's log export is off | [logd.md](components/logd.md) |
@@ -202,6 +203,9 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 9 | Java adapters for artifacts (`ArtifactManagerFactory`) and fingerprints (`FingerprintStorage`) | ✅ Done |
 | 10 | `jr-events` Rust service and Java adapter | ✅ Done (Native mode not built) |
 | 11 | Garbage collection of uncommitted artifact uploads; faster prefix listing in `jr-storage` | ✅ Done |
+| 12 | CI green again; `buf lint` and `buf breaking` in CI | ✅ Done |
+| 13 | Compose stack: all four services and a Jenkins test controller | ✅ Done |
+| 14 | Fix the protobuf conflict with the OpenTelemetry plugin (open decisions above) | Next; needs a decision on the approach |
 
 ## 15.6 How to refresh this page
 

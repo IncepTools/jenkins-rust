@@ -1,4 +1,5 @@
 # Local stack for development: the four Rust services. Start: docker compose up --build
+# With a Jenkins test controller wired to them: make up-jenkins (profile "jenkins").
 # Health and metrics (HTTP)          gRPC API
 #   jr-logd          127.0.0.1:7410  127.0.0.1:7411
 #   jr-artifacts     127.0.0.1:7420  127.0.0.1:7421
@@ -58,8 +59,27 @@ services:
     volumes: ["jr-events-data:/var/lib/jr-events"]
     environment: { RUST_LOG: "info,jr_events=debug" }
 
+  # Test controller with the four adapter plugins, all at their first migration stage.
+  # Start: make up-jenkins (generates the admin password), then http://127.0.0.1:8080 as admin.
+  jenkins:
+    profiles: ["jenkins"]
+    build:
+      context: .
+      dockerfile: docker/jenkins.Dockerfile
+    image: jr-jenkins:dev
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["jenkins-home:/var/jenkins_home"]
+    secrets: ["jenkins-admin-password"]
+    depends_on: [jr-logd, jr-artifacts, jr-fingerprints, jr-events]
+    restart: unless-stopped
+
+secrets:
+  jenkins-admin-password:
+    file: ./.env.jenkins-admin-password # git-ignored (.env.*); written by make up-jenkins
+
 volumes:
   jr-logd-data:
   jr-artifacts-data:
   jr-fingerprints-data:
   jr-events-data:
+  jenkins-home:

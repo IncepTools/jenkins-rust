@@ -20,6 +20,15 @@ All notable changes to this project are documented here. The format follows
   `jr-events`. One `docker/jr-service.Dockerfile` (build argument `SERVICE`) replaces
   `docker/jr-logd.Dockerfile`; `make docker SERVICE=<name>` builds one image.
 
+- Jenkins test controller in the compose stack (profile `jenkins`, `make up-jenkins`): LTS with
+  the adapter plugins built from this repository, configured by JCasC with every adapter at its
+  first migration stage.
+
+### Found (open)
+
+- The adapters fail on a controller that has the OpenTelemetry plugin: its `opentelemetry-api`
+  bundles an older `protobuf-java` that Jenkins loads first. See the project status page.
+
 ### Fixed (local stack)
 
 - Images build again: the `bench/` workspace members were excluded from the Docker build context.
