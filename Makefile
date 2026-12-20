@@ -14,13 +14,13 @@ PKG := $(if $(CRATE),-p $(CRATE),--workspace)
 FEATURES ?= --all-features
 CARGO ?= cargo
 
-.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker docker-logd up clean
+.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker docker-logd up up-jenkins clean
 
 help:
 	@sed -n '1,8p' Makefile
 	@echo
 	@echo "Setup:   make setup (dry run: scripts/setup.sh) | make doctor | make hooks"
-	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make run-events | make docker SERVICE=<name> | make up"
+	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make run-events | make docker SERVICE=<name> | make up | make up-jenkins"
 
 setup:
 	scripts/setup.sh --yes
@@ -94,6 +94,14 @@ docker-logd:
 
 up:
 	docker compose up --build
+
+# The four services plus a Jenkins test controller with the adapters (compose profile "jenkins").
+# The admin password is generated once into a git-ignored file and never printed. No trailing
+# newline: JCasC's readFile keeps it as part of the password.
+up-jenkins:
+	@test -s .env.jenkins-admin-password || (umask 077; openssl rand -base64 24 | tr -d '\n' > .env.jenkins-admin-password)
+	docker compose --profile jenkins up --build -d
+	@echo "Jenkins: http://127.0.0.1:8080  user: admin  password: in .env.jenkins-admin-password"
 
 clean:
 	$(CARGO) clean

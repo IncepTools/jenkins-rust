@@ -1,0 +1,14 @@
+# Installed into the test controller by jenkins-plugin-cli (docker/jenkins.Dockerfile).
+# Runtime dependencies of the adapter plugins:
+credentials
+plain-credentials
+workflow-api
+# Not opentelemetry (an optional dependency): it pulls in opentelemetry-api, which bundles
+# protobuf-java 4.31.1. Jenkins loads that before the adapters' own 4.37.0, and the generated
+# classes refuse an older runtime, so every adapter fails. Open bug: docs/15-project-status.md.
+# To drive the stack: Configuration as Code, and Pipeline jobs.
+configuration-as-code
+workflow-job
+workflow-cps
+workflow-basic-steps
+workflow-durable-task-step

@@ -1,0 +1,31 @@
+# Test controller for the local stack: Jenkins LTS with the four adapter plugins built from this
+# repository, configured by JCasC (docker/jenkins/casc.yaml). For local testing only.
+# Build:  docker compose --profile jenkins build jenkins
+#
+# Stage 1 builds the adapters with JDK 21 (the host may have an older JDK). Tests are skipped
+# here; they run in CI and with `make test`.
+
+# The adapters' baseline is 2.580.3 (java-adapters/*/pom.xml); keep this at or above it.
+# Declared before the first FROM so the runtime stage's FROM can use it.
+ARG JENKINS_VERSION=2.580.3
+
+FROM maven:3.9-eclipse-temurin-21 AS adapters
+WORKDIR /src
+COPY proto ./proto
+COPY java-adapters ./java-adapters
+RUN --mount=type=cache,target=/root/.m2 \
+    cd java-adapters && mvn -B -ntp -DskipTests -Dspotbugs.skip=true package \
+    && mkdir /plugins \
+    && for m in jr-common-adapter jr-logd-adapter jr-artifacts-adapter jr-fingerprints-adapter jr-events-adapter; do \
+         cp "$m/target/$m.hpi" "/plugins/$m.jpi"; \
+       done
+
+FROM jenkins/jenkins:${JENKINS_VERSION}-jdk21
+# Plugins the adapters depend on, plus Pipeline and JCasC to drive the stack. Versions are
+# resolved by jenkins-plugin-cli for this Jenkins version.
+COPY docker/jenkins/plugins.txt /usr/share/jenkins/ref/plugins.txt
+RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+COPY --from=adapters /plugins/ /usr/share/jenkins/ref/plugins/
+COPY docker/jenkins/casc.yaml /usr/share/jenkins/ref/casc.yaml
+ENV CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml \
+    JAVA_OPTS="-Djenkins.install.runSetupWizard=false"
