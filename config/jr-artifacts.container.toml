@@ -1,0 +1,60 @@
+# Configuration used inside the container image (docker/jr-service.Dockerfile, SERVICE=jr-artifacts).
+# Generated from the example config: listens on all interfaces, JSON logs, data in the volume.
+# allow_plaintext is for the local compose stack only; mount certificates and set the [tls]
+# file paths in production.
+
+
+listen = "0.0.0.0:7420"        # HTTP: /healthz, /readyz, /metrics (Prometheus)
+grpc_listen = "0.0.0.0:7421"   # gRPC API: jr.artifacts.v1.ArtifactService
+data_dir = "/var/lib/jr-artifacts"   # local filesystem backend
+log_format = "json"              # "text" or "json"
+
+# Storage. Files are stored as chunks, each with its own SHA-256.
+chunk_bytes = 4194304            # bytes per stored chunk (4 MiB); memory per upload is about this
+max_file_bytes = 8589934592      # largest file accepted (8 GiB)
+max_files_per_build = 100000     # files in one build's archive
+max_commit_uploads = 10000       # uploads named by one Commit
+
+# Write tokens (HMAC-SHA256) for Upload. The key file holds at least 32 bytes; a trailing
+# newline is ignored. Without it, a random key is generated at start-up and tokens issued
+# before a restart are rejected after it.
+# token_key_file = "/etc/jr-artifacts/token.key"
+token_ttl_secs = 900             # lifetime of write tokens from BeginArchive
+
+# Limits. Every value is bounded; 0 is raised to 1.
+max_upload_message_bytes = 1048576  # data bytes in one Upload message (1 MiB)
+read_message_bytes = 1048576        # data bytes in one Read message (1 MiB)
+max_list_entries = 1000             # cap on one List page; a request with limit 0 gets this
+max_concurrent_uploads = 64         # concurrent Upload streams
+max_concurrent_reads = 256          # concurrent Read streams
+grpc_max_concurrent_streams = 256   # HTTP/2 streams per gRPC connection
+
+# Timeouts, in seconds.
+upload_idle_timeout_secs = 300   # Upload stream that sends nothing fails with DEADLINE_EXCEEDED
+read_idle_timeout_secs = 300     # Read client that takes nothing is dropped
+storage_timeout_secs = 30        # each storage operation
+shutdown_grace_secs = 30         # after SIGTERM, time for running calls before exit
+health_check_interval_secs = 5   # storage check for /readyz and gRPC health
+
+# Uploads that are never committed (aborted builds, cancelled streams) are deleted after a
+# time to live. The clock starts when the collector first sees an upload uncommitted, so a
+# restart only delays deletion. Committed files are never deleted by the collector.
+upload_gc_ttl_secs = 86400       # 24 h; raised to token_ttl_secs if lower
+upload_gc_interval_secs = 3600   # time between sweeps; 0 turns the collector off
+
+# TLS on the gRPC port. Off by default: plaintext is allowed on a loopback address only.
+# A non-loopback grpc_listen without TLS refuses to start unless allow_plaintext = true.
+# PEM files; client_ca_file turns on mutual TLS (every client needs a certificate from that CA).
+[tls]
+# cert_file = "/etc/jr-artifacts/tls/server.crt"
+# key_file = "/etc/jr-artifacts/tls/server-key"
+# client_ca_file = "/etc/jr-artifacts/tls/client-ca.crt"
+upload_without_client_cert = false  # with mTLS: agents may Upload with only a write token
+allow_plaintext = true              # accept plaintext on a non-loopback address (insecure)
+
+# OpenTelemetry trace export. Off unless otlp_endpoint (or the standard
+# OTEL_EXPORTER_OTLP_ENDPOINT environment variable) is set.
+[telemetry]
+# otlp_endpoint = "http://localhost:4318"
+sample_ratio = 1.0               # share of new traces recorded (0.0 to 1.0)
+export_timeout_secs = 10         # timeout for one export request

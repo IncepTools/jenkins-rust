@@ -1,4 +1,4 @@
-# Configuration used inside the container image (docker/jr-logd.Dockerfile).
+# Configuration used inside the container image (docker/jr-service.Dockerfile, SERVICE=jr-logd).
 # Mount a key file and set token_key_file so write tokens survive a restart.
 listen = "0.0.0.0:7410"
 grpc_listen = "0.0.0.0:7411"
