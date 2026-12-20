@@ -13,3 +13,4 @@ Use [the template](0000-template.md) for a new one.
 | [ADR-0003](0003-microvm-agents-kata-first.md) | Start microVM agents with Kata Containers; build `jr-vmm` only if needed. |
 | [ADR-0004](0004-native-feature-scope.md) | Add missing CI/CD capabilities as opt-in components; platform replacements wait for Phase 3. |
 | [ADR-0005](0005-logd-write-tokens.md) | Write tokens for `jr-logd`: service-issued HMAC now, adapter-signed Ed25519 before agents write directly. |
+| [ADR-0006](0006-relocate-protobuf-and-grpc-in-adapters.md) | Proposed: relocate protobuf and gRPC inside the adapter plugins so other plugins' copies cannot break them. |

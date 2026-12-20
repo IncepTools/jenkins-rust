@@ -115,5 +115,6 @@ nav:
       - "ADR-0003 MicroVM agents, Kata first": adr/0003-microvm-agents-kata-first.md
       - "ADR-0004 Native feature scope": adr/0004-native-feature-scope.md
       - "ADR-0005 jr-logd write tokens": adr/0005-logd-write-tokens.md
+      - "ADR-0006 Relocate protobuf and gRPC": adr/0006-relocate-protobuf-and-grpc-in-adapters.md
       - Template: adr/0000-template.md
   - Glossary: glossary.md

@@ -172,7 +172,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 
 | Decision | Where |
 |---|---|
-| **Bug, found with the compose controller:** with the OpenTelemetry plugin installed, every adapter fails. `opentelemetry-api` bundles `protobuf-java` 4.31.1; Jenkins loads a dependency's classes before the plugin's own, and the generated classes (gencode 4.37.0) refuse an older runtime (`ProtobufRuntimeVersionException`). The Maven tests use one flat classpath, so they pass. Fix not chosen and not yet tested: plugin-first class loading in `jr-common-adapter`, or shading protobuf and gRPC there. A regression test needs real plugin class loaders (`RealJenkinsRule`) with the OpenTelemetry plugin installed | `docker/jenkins/plugins.txt`, `java-adapters/` |
+| **Bug, found with the compose controller:** with the OpenTelemetry plugin installed, every adapter fails. `opentelemetry-api` bundles `protobuf-java` 4.31.1; Jenkins loads a dependency's classes before the plugin's own, and the generated classes (gencode 4.37.0) refuse an older runtime (`ProtobufRuntimeVersionException`). The Maven tests use one flat classpath, so they pass. Proposed fix: relocate protobuf and gRPC inside the adapters; plugin-first class loading would not help the dependent adapters (core's lookup order) | [ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md) (Proposed) |
 | Phase 0 preset sizes: M is about 10 TiB and L about 1 PiB as written | [Benchmarking §6.2](06-benchmarking.md), `bench/README.md` |
 | Network access for the plugin ranking, profiling and baseline run | `bench/README.md` |
 | OpenTelemetry plugin exception: the adapter stays active while the plugin's log export is off | [logd.md](components/logd.md) |
@@ -205,7 +205,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 11 | Garbage collection of uncommitted artifact uploads; faster prefix listing in `jr-storage` | ✅ Done |
 | 12 | CI green again; `buf lint` and `buf breaking` in CI | ✅ Done |
 | 13 | Compose stack: all four services and a Jenkins test controller | ✅ Done |
-| 14 | Fix the protobuf conflict with the OpenTelemetry plugin (open decisions above) | Next; needs a decision on the approach |
+| 14 | Fix the protobuf conflict with the OpenTelemetry plugin | [ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md) proposed; implement once accepted |
 
 ## 15.6 How to refresh this page
 
