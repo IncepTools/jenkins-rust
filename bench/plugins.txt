@@ -1,90 +1,110 @@
-# Plugin set for benchmarks (docs/06 §6.1), in the jenkins-plugin-manager format:
-# one `plugin-id` or `plugin-id:version` per line.
+# Phase 0 benchmark plugin set (top 100 by Jenkins install count).
 #
-# PLACEHOLDER: this list was written offline. Neither the ranking nor the install counts were
-# checked against the update center's statistics, and it has fewer than the ~100 plugins
-# docs/06 asks for. Before the first baseline run (roadmap 0.6), replace it with the top
-# plugins by installs from the Jenkins update-center statistics (stats.jenkins.io), and pin
-# every line to `id:version`. Record the file's hash in each report.
+# Source: https://stats.jenkins.io (latestNumbers snapshot: 2026-03-01), joined with
+# https://updates.jenkins.io/current/update-center.actual.json for the pinned versions.
+# The ranking includes dependency/API plugins because they are installed plugins and
+# materially affect controller startup, memory, and class loading.
 #
-# TODO(pin): versions are deliberately unpinned. The resolved versions must be pinned
-# (for example from `jenkins-plugin-cli --list` after a test install) before any measurement.
+# Refresh this file together with the source snapshot before a new baseline. Record the
+# SHA-256 of this file in every benchmark report.
 
-# Pipeline
-workflow-aggregator
-workflow-api
-workflow-job
-workflow-cps
-workflow-support
-workflow-step-api
-workflow-scm-step
-workflow-durable-task-step
-workflow-basic-steps
-workflow-multibranch
-pipeline-model-definition
-pipeline-stage-view
-pipeline-graph-analysis
-pipeline-input-step
-pipeline-build-step
-pipeline-stage-step
-pipeline-milestone-step
-pipeline-utility-steps
-durable-task
-branch-api
-cloudbees-folder
-lockable-resources
-
-# SCM and webhooks
-scm-api
-git
-git-client
-github
-github-api
-github-branch-source
-bitbucket
-gitlab-plugin
-
-# Credentials and security
-credentials
-credentials-binding
-plain-credentials
-ssh-credentials
-ssh-agent
-script-security
-matrix-auth
-role-strategy
-ldap
-pam-auth
-
-# Build and reporting
-junit
-jacoco
-warnings-ng
-htmlpublisher
-build-timeout
-timestamper
-ws-cleanup
-ant
-gradle
-maven-plugin
-email-ext
-mailer
-antisamy-markup-formatter
-ansicolor
-parameterized-trigger
-copyartifact
-
-# Agents and clouds
-ssh-slaves
-docker-workflow
-docker-plugin
-kubernetes
-configuration-as-code
-
-# UI and operations
-dashboard-view
-build-name-setter
-metrics
-prometheus
-monitoring
-job-dsl
+script-security:1436.1438.v3dc5ef7d16f2
+structs:362.va_b_695ef4fdf9
+bouncycastle-api:2.30.1.87-312.v7904f076cdfd
+workflow-step-api:741.v5263d8b_93a_2b_
+scm-api:732.v830c71a_cfed3
+display-url-api:2.226.vff1391f4a_9c4
+credentials:1526.v40935b_b_7199d
+mailer:534.v1b_36f5864073
+ssh-credentials:372.va_250881b_08cd
+workflow-api:1429.v7a_1b_efb_a_f7c5
+workflow-scm-step:487.v41313a_96b_65d
+apache-httpcomponents-client-4-api:4.5.14-269.vfa_2321039a_83
+workflow-support:1035.v6a_23b_e298a_5d
+jackson2-api:2.22.4-449.v4ee9f4ec4123
+plain-credentials:199.v9f8e1f741799
+credentials-binding:728.v902a_273b_8947
+junit:1474.va_7f529db_3255
+git-client:6.7.3
+cloudbees-folder:6.1107.v31f8955765c8
+workflow-job:1624.ve973eb_34e031
+git:5.11.1
+durable-task:693.v48cb_3a_dd448a_
+workflow-cps:4408.vea_33348fc2a_f
+antisamy-markup-formatter:173.v680e3a_b_69ff3
+token-macro:477.vd4f0dc3cb_cf1
+matrix-project:954.v656d2cf610c4
+workflow-durable-task-step:1479.v56e587f413a_7
+branch-api:2.1303.v9f3b_95dc329d
+pipeline-stage-step:345.va_96187909426
+workflow-basic-steps:1135.va_71e373564a_3
+pipeline-input-step:569.v0f8e151653c2
+workflow-multibranch:842.v3a_b_59b_57b_e6e
+snakeyaml-api:2.7-152.vc672728cf536
+pipeline-stage-tags-metadata:2.2296.vdf475b_647b_d8
+trilead-api:2.284.v1974ea_324382
+pipeline-model-api:2.2296.vdf475b_647b_d8
+pipeline-build-step:609.v509153b_3e9ed
+pipeline-model-extensions:2.2296.vdf475b_647b_d8
+pipeline-milestone-step:152.v6e22b_8cfc66c
+pipeline-model-definition:2.2296.vdf475b_647b_d8
+plugin-util-api:7.1450.v332b_9d8a_c2df
+jquery3-api:3.8.0-763.vde263c2767db_
+caffeine-api:3.3.1-214.v18eb_56b_34920
+font-awesome-api:7.3.1-1013.v0835a_879ec6d
+echarts-api:6.1.0-1392.v4a_7d145e6d11
+checks-api:441.v54e82638ca_71
+variant:70.va_d9f17f859e0
+jaxb:2.3.9-143.v5979df3304e6
+javax-activation-api:1.2.0-8
+workflow-aggregator:608.v67378e9d3db_1
+bootstrap5-api:5.3.9-1156.va_4c7fef67c56
+matrix-auth:3.3
+okhttp-api:5.5.0-242.v1482d48d3ea_3
+resource-disposer:0.25
+ssh-slaves:3.1097.v868116049892
+jakarta-activation-api:2.1.4-1
+timestamper:1042.v7996c05c9c96
+jakarta-mail-api:2.1.5-1
+mina-sshd-api-common:2.20.1-199.v8ce76b_c93542
+github-api:1.330-492.v3941a_032db_2a_
+ws-cleanup:0.49
+mina-sshd-api-core:2.20.1-199.v8ce76b_c93542
+commons-lang3-api:3.21.0-122.v6a_ea_4fd34049
+ionicons-api:113.ve4e1b_0b_09616
+github:1.48.0
+instance-identity:203.v15e81a_1b_7a_38
+commons-text-api:1.15.0-218.va_61573470393
+ldap:825.v2fca_37dd5b_cb_
+pipeline-groovy-lib:822.vc95f70dea_db_7
+github-branch-source:1989.v8b_98b_d4859b_7
+email-ext:2096.vb_ed60b_4f19a_5
+build-timeout:1.41
+ant:536.vd42b_474b_74b_f
+jjwt-api:0.13.0-141.vd58b_a_9592b_6c
+gradle:2.22.1283.v53b_41fe4cb_d9
+gson-api:2.15.0-212.v085f60a_8093b_
+json-api:20261213-235.v45ea_a_9ef118b_
+pipeline-graph-analysis:254.v0f63a_a_447dca_
+json-path-api:3.0.0-236.v4298487c9d01
+pipeline-github-lib:65.v203688e7727e
+asm-api:9.11.1-226.vff833a_e4c58e
+joda-time-api:2.15.2-217.veb_c26565f52f
+eddsa-api:0.3.0.1-29.v67e9a_1c969b_b_
+javax-mail-api:1.6.2-11
+sshd:3.384.vc89b_5e138cf9
+command-launcher:144.vb_6cb_566c6c04
+pipeline-rest-api:2.41
+jdk-tool:105.v6cc391d48d4c
+jsch:2.28.3-111.v10294d67b_f72
+pam-auth:1.12
+pipeline-stage-view:2.41
+metrics:4.2.37-494.v06f9a_939d33a_
+authentication-tokens:1.144.v5ff4a_5ec5c33
+prism-api:1.30.0-830.v51e96b_cd8df4
+jsoup:1.24.1-112.va_e71e68b_60f9
+theme-manager:369.v7cc1d6d0b_601
+jakarta-xml-bind-api:4.0.9-19.v2b_a_5b_44d9a_1c
+dark-theme:720.vb_5f22549e48a_
+javadoc:412.vfb_3b_0b_829063
+docker-commons:477.v289085a_b_6896

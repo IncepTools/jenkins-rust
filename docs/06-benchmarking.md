@@ -13,7 +13,7 @@ Jenkins version, and plugin set.
 | Jenkins | Current LTS **and** latest weekly, same version for baseline and candidate |
 | JDK | Temurin 21 (and 25 as a second run) |
 | Heap | Fixed `-Xms`=`-Xmx` per scenario so GC behaviour is comparable |
-| Plugins | Pinned `bench/plugins.txt` (~100 most-installed), installed with `jenkins-plugin-manager`. **The current file is a placeholder**: written offline, not ranked by real install counts, versions not pinned yet |
+| Plugins | Pinned `bench/plugins.txt` (top 100 by the Jenkins Statistics install-count snapshot dated 2026-03-01), installed with `jenkins-plugin-manager`; the file hash is recorded in each report |
 | Hardware | Recorded in every report: CPU model, cores, RAM, disk type, network |
 | Agents | Docker inbound agents on the same network; count recorded |
 | Runs | Each scenario run at least 5 times; report median and p95, plus spread |

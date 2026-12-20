@@ -1,7 +1,7 @@
 # Benchmarks
 
-Status: **Phase 0 tools built** (roadmap 0.1–0.4). Profiling runs (0.5) and the baseline
-report (0.6) have not been run yet.
+Status: **Phase 0 tools built** (roadmap 0.1–0.4). The benchmark plugin set is now ranked and
+pinned (roadmap 0.3). Profiling runs (0.5) and the baseline report (0.6) have not been run yet.
 
 The rules and scenarios are in [docs/06-benchmarking.md](../docs/06-benchmarking.md). No
 performance claim is made without a report in [`reports/`](reports/).
@@ -12,7 +12,7 @@ performance claim is made without a report in [`reports/`](reports/).
 |---|---|
 | [`gen/`](gen/) | `jr-bench-gen`: writes a synthetic, deterministic `JENKINS_HOME` (workspace crate) |
 | [`driver/`](driver/) | `jr-bench-driver`: fixed-rate build triggers, page reads and signed webhooks, with a JSON latency report (workspace crate) |
-| [`plugins.txt`](plugins.txt) | Plugin set for `jenkins-plugin-manager`. **Placeholder**: not yet ranked by real install counts, versions unpinned |
+| [`plugins.txt`](plugins.txt) | Top-100 plugin set for `jenkins-plugin-manager`, ranked from Jenkins Statistics and pinned to the update center snapshot |
 | [`reports/`](reports/) | Benchmark reports; start from [`reports/TEMPLATE.md`](reports/TEMPLATE.md) |
 | `results/` | Raw run output (ignored by git) |
 
