@@ -10,6 +10,10 @@ use crate::{BlobStore, Key, StorageError};
 ///
 /// Writes go to a temporary file in the same directory and are then renamed into place, so a
 /// crash never leaves a half-written blob under a real key.
+///
+/// Keys are case-sensitive, so the directory must be on a case-sensitive filesystem (the
+/// Linux default). On a case-insensitive one, such as the macOS default, keys that differ
+/// only by case land on the same file.
 #[derive(Debug)]
 pub struct LocalFsStore {
     root: PathBuf,

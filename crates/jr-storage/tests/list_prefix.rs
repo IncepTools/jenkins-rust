@@ -150,14 +150,15 @@ async fn two_levels_through_a_blob_object_store_in_memory() {
     .await;
 }
 
-/// Sorting is by bytes: upper case before `_` before lower case.
+/// Sorting is by bytes: upper case before `_` before lower case. No two keys differ only by
+/// case, so the disk backends can hold them all on case-insensitive filesystems (macOS).
 async fn sorted_by_bytes(store: impl BlobStore) {
-    for key in ["p/b", "p/_", "p/B", "p/a/1", "p/A"] {
+    for key in ["p/b", "p/_", "p/D", "p/a/1", "p/C"] {
         store.put(&k(key), Bytes::from_static(b".")).await.unwrap();
     }
     assert_eq!(
         names(store.list(&k("p")).await.unwrap()),
-        ["p/A", "p/B", "p/_", "p/a/1", "p/b"]
+        ["p/C", "p/D", "p/_", "p/a/1", "p/b"]
     );
 }
 
