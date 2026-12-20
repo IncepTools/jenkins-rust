@@ -1,0 +1,36 @@
+# Migrated side of the equivalence profile: every adapter at its furthest stage that is safe
+# on a laptop (docs/10-migration-plan.md §10.3). PRIMARY for logs, artifacts and fingerprints;
+# DELIVER for events. Each adapter talks to its own equivalence-only service (compose.yaml), so
+# nothing is shared with the `jenkins` profile.
+unclassified:
+  location:
+    url: "http://127.0.0.1:18081/"
+  jrLogd:
+    enabled: true
+    address: "eq-jr-logd:7411"
+    mode: PRIMARY
+    allowPlaintext: true
+  artifactManager:
+    artifactManagerFactories:
+      - jrArtifacts
+  jrArtifacts:
+    enabled: true
+    address: "eq-jr-artifacts:7421"
+    mode: PRIMARY
+    allowPlaintext: true
+  jrFingerprints:
+    enabled: true
+    address: "eq-jr-fingerprints:7431"
+    mode: PRIMARY
+    allowPlaintext: true
+  # Stage 3 for fingerprints is selecting the storage (docs/components/fingerprints.md#adapter).
+  fingerprints:
+    storage: jrFingerprintStorage
+  # No webhook provider is configured on either side and no SCM can reach a laptop, so DELIVER
+  # forwards nothing here. It is still the furthest stage: its servlet filter and subscriber run,
+  # and the other surfaces must not change because of them.
+  jrEvents:
+    enabled: true
+    address: "eq-jr-events:7441"
+    mode: DELIVER
+    allowPlaintext: true

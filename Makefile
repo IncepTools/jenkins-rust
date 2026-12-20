@@ -14,13 +14,13 @@ PKG := $(if $(CRATE),-p $(CRATE),--workspace)
 FEATURES ?= --all-features
 CARGO ?= cargo
 
-.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker docker-logd up up-jenkins scan clean
+.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker docker-logd up up-jenkins up-equivalence equivalence scan clean
 
 help:
 	@sed -n '1,8p' Makefile
 	@echo
 	@echo "Setup:   make setup (dry run: scripts/setup.sh) | make doctor | make hooks"
-	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make run-events | make docker SERVICE=<name> | make up | make up-jenkins"
+	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make run-events | make docker SERVICE=<name> | make up | make up-jenkins | make equivalence"
 
 setup:
 	scripts/setup.sh --yes
@@ -102,6 +102,38 @@ up-jenkins:
 	@test -s .env.jenkins-admin-password || (umask 077; openssl rand -base64 24 | tr -d '\n' > .env.jenkins-admin-password)
 	docker compose --profile jenkins up --build -d
 	@echo "Jenkins: http://127.0.0.1:8080  user: admin  password: in .env.jenkins-admin-password"
+
+# Stock and migrated controllers side by side (compose profile "equivalence"), for jr-diff.
+# Same admin password file as up-jenkins. tests/equivalence/README.md explains the setup.
+EQ_STOCK ?= http://127.0.0.1:18080
+EQ_MIGRATED ?= http://127.0.0.1:18081
+EQ_SCENARIOS ?= $(sort $(wildcard tests/equivalence/*.toml))
+EQ_OUT ?= target/equivalence
+up-equivalence:
+	@test -s .env.jenkins-admin-password || (umask 077; openssl rand -base64 24 | tr -d '\n' > .env.jenkins-admin-password)
+	docker compose --profile equivalence up --build -d jenkins-stock jenkins-migrated
+	@echo "stock: $(EQ_STOCK)  migrated: $(EQ_MIGRATED)  user: admin  password: in .env.jenkins-admin-password"
+
+# Runs the golden jobs on both controllers (tests/golden/run_golden.py), then every scenario
+# with jr-diff. Scenarios named *-anonymous.toml run without credentials. JSON reports go to
+# $(EQ_OUT)/. Fails when any scenario differs (jr-diff status 1) or could not be compared (2);
+# the last line lists each scenario's status.
+equivalence: up-equivalence
+	$(CARGO) build -q -p jr-diff --locked
+	$(CARGO) run -q -p jr-diff --locked -- check $(EQ_SCENARIOS)
+	python3 tests/golden/run_golden.py --stock $(EQ_STOCK) --migrated $(EQ_MIGRATED) \
+	  --password-file .env.jenkins-admin-password
+	@mkdir -p $(EQ_OUT); status=0; summary=; \
+	for s in $(EQ_SCENARIOS); do \
+	  n=$$(basename $$s .toml); echo "== $$n"; \
+	  case $$n in \
+	    *-anonymous) user=; token=;; \
+	    *) user=admin; token="$$(cat .env.jenkins-admin-password)";; \
+	  esac; \
+	  JR_DIFF_USER="$$user" JR_DIFF_TOKEN="$$token" $(CARGO) run -q -p jr-diff --locked -- run \
+	    --left $(EQ_STOCK) --right $(EQ_MIGRATED) --out $(EQ_OUT)/$$n.json $$s; \
+	  rc=$$?; summary="$$summary $$n=$$rc"; if [ $$status -eq 0 ]; then status=$$rc; fi; \
+	done; echo "jr-diff status per scenario:$$summary"; exit $$status
 
 # Scan the local images (make up-jenkins builds them) the way CI does: HIGH and CRITICAL with a
 # fix available, minus the reviewed entries in .trivyignore. Runs Trivy in a container.

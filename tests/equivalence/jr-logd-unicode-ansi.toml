@@ -1,19 +1,11 @@
-# Golden case log-unicode-ansi (tests/golden/corpus.toml) through jr-logd.
-# The job `golden-log-unicode-ansi` comes from the golden corpus jobs (tests/golden/jobs/, built in
-# Phase 0); both controllers start from the same JENKINS_HOME snapshot that contains it.
-# Run: jr-diff run --left <stock URL> --right <jr-logd URL> tests/equivalence/jr-logd-unicode-ansi.toml
+# Golden case log-unicode-ansi (tests/golden/corpus.toml) through jr-logd at PRIMARY.
+# Job: tests/golden/jobs/log-unicode-ansi.groovy. `make equivalence` creates it on both
+# controllers and runs build 1 before this scenario (tests/golden/run_golden.py).
 
 version = 1
 component = "jr-logd"
 case = "log-unicode-ansi"
 what = "UTF-8, emoji, right-to-left text and ANSI colour codes reach the console byte for byte"
-
-[[step]]
-name = "trigger"
-method = "POST"
-path = "/job/golden-log-unicode-ansi/build?delay=0sec"
-headers = ["Location"]
-body = "ignore"
 
 [[step]]
 name = "wait"
@@ -30,30 +22,27 @@ body = "bytes"
 [[step]]
 name = "progressive-text"
 path = "/job/golden-log-unicode-ansi/1/logText/progressiveText?start=0"
-headers = ["X-Text-Size", "X-More-Data"]
-body = "bytes"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "text"
 
 [[step]]
-name = "build-api"
-path = "/job/golden-log-unicode-ansi/1/api/json?tree=number,result,building,url,timestamp,duration"
-body = "json"
+name = "progressive-text-offset"
+# 2252 is the second byte of the three-byte character after "three-byte: " in the raw log.
+path = "/job/golden-log-unicode-ansi/1/logText/progressiveText?start=2252"
+headers = ["X-Text-Size", "X-More-Data"]
+body = "text"
+
+[[step]]
+name = "progressive-html"
+path = "/job/golden-log-unicode-ansi/1/logText/progressiveHtml?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "bytes"
 
 [[normalise]]
-pointer = "/url"
-steps = ["build-api"]
-reason = "Absolute URL: each controller has its own host and port."
-
-[[normalise]]
-pointer = "/timestamp"
-steps = ["build-api"]
-reason = "Build start time: the two builds do not start at the same instant."
-
-[[normalise]]
-pointer = "/duration"
-steps = ["build-api"]
-reason = "Wall-clock build time."
-
-[[normalise]]
-regex = "^(https?://[^/]+)/"
-steps = ["trigger"]
-reason = "Location names the queue item under each controller's own host and port; the path is still compared."
+regex = '\x1b\[8mha:([A-Za-z0-9+/=]+)\x1b\[0m'
+steps = ["progressive-text", "progressive-text-offset"]
+reason = """progressiveText sends console notes in their encoded form, which carries an HMAC made \
+with each controller's own key (core ConsoleNote.MAC, in $JENKINS_HOME/secrets), so the same \
+note encodes differently on two controllers, stock or not. Only the encoded note is hidden: \
+the text around it, the length (X-Text-Size) and the decoded notes in progressiveHtml are \
+still compared."""

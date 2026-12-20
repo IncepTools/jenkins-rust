@@ -1,0 +1,58 @@
+# Golden case log-parallel-steps (tests/golden/corpus.toml) through jr-logd at PRIMARY.
+# Job: tests/golden/jobs/log-parallel-steps.groovy. The per-step logs are the flow nodes' log
+# actions (/execution/node/<id>/log/). Node ids are assigned in execution order, so the same
+# script gives the same ids on both controllers: 9 and 14 are alpha's echo steps, 15 its sh
+# step, 12 and 17 beta's echo steps.
+
+version = 1
+component = "jr-logd"
+case = "log-parallel-steps"
+what = "Interleaved parallel output and each step's own log are the same"
+
+[[step]]
+name = "wait"
+path = "/job/golden-log-parallel-steps/1/api/json?tree=building,result,number"
+body = "json"
+until = { pointer = "/building", equals = false, timeout_secs = 300 }
+
+[[step]]
+name = "console-text"
+path = "/job/golden-log-parallel-steps/1/consoleText"
+headers = ["Content-Type"]
+body = "bytes"
+
+[[step]]
+name = "progressive-html"
+path = "/job/golden-log-parallel-steps/1/logText/progressiveHtml?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "bytes"
+
+[[step]]
+name = "node-9-alpha-echo"
+path = "/job/golden-log-parallel-steps/1/execution/node/9/log/logText/progressiveText?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "bytes"
+
+[[step]]
+name = "node-12-beta-echo"
+path = "/job/golden-log-parallel-steps/1/execution/node/12/log/logText/progressiveText?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "bytes"
+
+[[step]]
+name = "node-14-alpha-echo"
+path = "/job/golden-log-parallel-steps/1/execution/node/14/log/logText/progressiveText?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "bytes"
+
+[[step]]
+name = "node-15-alpha-sh"
+path = "/job/golden-log-parallel-steps/1/execution/node/15/log/logText/progressiveText?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "bytes"
+
+[[step]]
+name = "node-17-beta-echo"
+path = "/job/golden-log-parallel-steps/1/execution/node/17/log/logText/progressiveText?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "bytes"

@@ -1,16 +1,111 @@
 # Equivalence scenarios (`jr-diff`)
 
 `jr-diff` (source: [`tools/diff/`](../../tools/diff/)) runs one scripted workload against two
-controllers started from the same `JENKINS_HOME` snapshot: **left** is stock, **right** has
-the component enabled. It diffs HTTP status codes and headers, API JSON, console bytes, artifact
-hashes and CLI output.
+controllers: **left** is stock, **right** has the component enabled. It diffs HTTP status codes
+and headers, API JSON, console bytes, artifact hashes and CLI output.
 
 Each scenario is a file here: `<component>-<name>.toml` with the workload steps, the surfaces to
 compare, and the reviewed list of normalised volatile fields.
 
 Design: [Migration plan §10.5](../../docs/10-migration-plan.md#105-equivalence-verification).
 
-## Running it
+## Run every scenario locally: `make equivalence`
+
+```bash
+make equivalence                            # build, start, run the golden jobs, diff every scenario
+docker compose --profile equivalence down   # stop, keeping the volumes
+```
+
+| Step | What happens |
+|---|---|
+| 1. `make up-equivalence` | Starts the compose profile `equivalence` ([`compose.yaml`](../../compose.yaml)): `jenkins-stock` on `127.0.0.1:18080`, `jenkins-migrated` on `127.0.0.1:18081`, and four services `eq-jr-*` used only by the migrated controller |
+| 2. `jr-diff check` | Validates every scenario against the [golden corpus](../golden/corpus.toml) |
+| 3. [`run_golden.py`](../golden/run_golden.py) | Waits for both controllers and for the migrated adapters to report their services UP, (re)creates the [golden jobs](../golden/jobs/) through the REST API, runs build 1 of each on both, and fails unless the migrated adapters verified every build's copies |
+| 4. `jr-diff run` | Runs every scenario; `*-anonymous.toml` without credentials, the others as `admin`. Reports go to stdout and `target/equivalence/<scenario>.json` |
+
+The admin password comes from `.env.jenkins-admin-password`, the git-ignored file `make
+up-jenkins` generates; it is never printed or passed as a flag.
+
+### Setup choices
+
+| Choice | Decision | Why |
+|---|---|---|
+| Stock side | Adapters **not installed**: image target `stock` of [`docker/jenkins.Dockerfile`](../../docker/jenkins.Dockerfile), the same image minus the adapter plugins | "Installed but disabled" is itself something to prove equal to stock (corpus case `microvm-toggle-off` asks the same of the microVM plugin). A reference that already contains the adapters could hide a difference they cause just by being loaded |
+| Migrated side | `PRIMARY` for jr-logd, jr-artifacts and jr-fingerprints (with `jrFingerprintStorage` selected), `DELIVER` for jr-events ([`migrated.yaml`](../../docker/jenkins/equivalence/migrated.yaml)) | The furthest stage each adapter implements. Stage 4 does not exist yet. `DELIVER` forwards nothing here: no provider is configured and no SCM can reach a laptop, but its filter and subscriber run |
+| Configuration | One JCasC file for both ([`common.yaml`](../../docker/jenkins/equivalence/common.yaml)) plus one small file per side; mounted, not baked into the image | The only intended difference between the sides is the adapters. Location URLs differ because the ports differ |
+| Services | Own `eq-jr-*` services and volumes, nothing shared with `make up` / `make up-jenkins` | A copy stored by the `jenkins` profile controller under the same job name would collide with the migrated controller's copies |
+| Golden jobs | Pipeline scripts in [`tests/golden/jobs/`](../golden/jobs/), listed in [`jobs.toml`](../golden/jobs/jobs.toml), created with `POST /createItem` and a generated `config.xml` | No extra plugin (Job DSL is not installed) and no Groovy run at startup: the jobs are created through the same public REST API a user would use, and re-created on every run so each run compares build 1 |
+| Repeat runs | Builds are deleted one by one before their job | Deleting a job does not call `RunListener.onDeleted` for its builds (core `AbstractItem.performDelete`), so jr-logd would keep the old build 1; see bug 3 below |
+| Waiting for verification | `run_golden.py` reads the marker files in the migrated build directories | jr-logd and jr-artifacts serve a build from Rust only after verifying its copy; comparing earlier would test the stock read path |
+| Memory | Both controllers get `-Xmx768m` | Without a cap, two default JVMs next to another container exhausted Docker Desktop's VM and the kernel killed a controller mid-run |
+
+Both controllers start from empty homes configured by the same JCasC, not from one copied
+`JENKINS_HOME` snapshot as §10.5 describes. Snapshots, each side in its own microVM, are the job of
+the microVM runner ([§11.5](../../docs/11-microvm-isolation.md#115-use-case-b-isolated-testing-for-this-project)).
+
+### Coverage of the golden corpus
+
+| Corpus case | Scenario | Status |
+|---|---|---|
+| `log-unicode-ansi` | [`jr-logd-unicode-ansi`](jr-logd-unicode-ansi.toml) | Covered; equal |
+| `log-long-lines` | [`jr-logd-long-lines`](jr-logd-long-lines.toml) | Covered; equal |
+| `log-large` | none | **Not covered**: 2 GiB over 30 minutes is too long and too large for a default local run |
+| `log-masked-secret` | [`jr-logd-masked-secret`](jr-logd-masked-secret.toml) | Covered; equal. "Never present in jr-logd storage" is shown indirectly: the copy jr-logd holds was verified equal (length and SHA-256) to the stock log, and `run_golden.py` checks the secret is absent from that log |
+| `log-parallel-steps` | [`jr-logd-parallel-steps`](jr-logd-parallel-steps.toml) | Covered; equal. Overall log and five per-step logs |
+| `artifact-edge-names` | [`jr-artifacts-edge-names`](jr-artifacts-edge-names.toml) | Covered; **differs** (bug 1) |
+| `artifact-empty-and-huge` | [`jr-artifacts-empty-and-huge`](jr-artifacts-empty-and-huge.toml) | Partly: 64 MiB instead of 5 GiB (about 25 GiB of disk across both sides and the service). Range requests equal; zip **differs** (bug 1) |
+| `artifact-symlinks` | [`jr-artifacts-symlinks`](jr-artifacts-symlinks.toml) | Covered; **differs** (bugs 1 and 2) |
+| `artifact-stash-unstash` | [`jr-artifacts-stash-unstash`](jr-artifacts-stash-unstash.toml) | Partly: one node, no agents. Restored tree equal; zip **differs** (bug 1) |
+| `fingerprint-upstream-downstream` | [`jr-fingerprints-upstream-downstream`](jr-fingerprints-upstream-downstream.toml) | Covered; equal. `run_golden.py` also checks the migrated controller kept no stock fingerprint file |
+| `history-deep-folders` | none | **Not covered**: `jr-history` does not exist yet |
+| `permissions-matrix` | [`jr-logd-permissions-anonymous`](jr-logd-permissions-anonymous.toml), [`jr-artifacts-permissions-anonymous`](jr-artifacts-permissions-anonymous.toml), [`jr-fingerprints-permissions-anonymous`](jr-fingerprints-permissions-anonymous.toml) | Partly: anonymous (denied) and `admin` (allowed, every other scenario) only. Users with Item/READ but not Run/ARTIFACTS need the Matrix Authorization plugin and more users. Equal |
+| `microvm-toggle-off` | none | **Not covered**: `jr-microvm-cloud` does not exist yet |
+| `microvm-toggle-on-labels` | none | **Not covered**: as above; also needs agents |
+
+jr-events has no corpus case: a webhook case needs SCM plugins and a provider that can sign
+deliveries, which this setup does not have.
+
+### Results of the first run (2026-12-20)
+
+Four full runs of `make equivalence`, Jenkins 2.580.3, adapters as on `main`; the last two gave
+the same result. With the normalisation rules below, 8 of 12 scenarios are equal. Every remaining difference is in the
+jr-artifacts stage 3 view, and each is a real bug, not a volatile value:
+
+1. **Zip downloads differ** (`*zip*/…`, every artifact scenario). `RustVirtualFile` does not
+   override `VirtualFile.zip`, so core's generic version runs: entries come in the order of
+   `list()` instead of stock's directory-scanner order, carry no Unix mode (entries made by
+   "FAT", external attributes 0 instead of `0644`), and symbolic links inside the archive are
+   included where stock's `FilePath.ignoringSymlinks` leaves them out (`artifact-symlinks`:
+   678 bytes vs 517). The file contents and times are equal.
+2. **Symbolic links** (`artifact-symlinks`). The build's artifact list (`/api/json?tree=artifacts`)
+   has 4 entries instead of stock's 7: stock lists `link-dangling`, `link-outside-absolute` and
+   `link-outside-relative` because they are in the stock archive, while the copy skips them. And
+   `follow/link-inside.txt` answers 200 with the target's content where stock answers 404, because
+   stock opens archive files with `NOFOLLOW_LINKS`. The second part was predicted in
+   [artifacts.md, Known limits](../../docs/components/artifacts.md#known-limits-of-this-version);
+   the first was not.
+3. **jr-logd keeps the logs of a deleted job.** Found while making runs repeatable, not by a
+   scenario. Deleting a job removes its directory without calling `RunListener.onDeleted` for its
+   builds (core `AbstractItem.performDelete`), so jr-logd keeps `<job>#1`. When a job with the same
+   name runs build 1 again, `Open` answers `FAILED_PRECONDITION` ("log is closed"), the copy is
+   abandoned and the build is never served from jr-logd. Users see the stock log, so nothing
+   visible changes, but the copy is lost and the old log is never deleted. jr-artifacts handles
+   the same case by deleting old copies before the first upload of a build.
+
+Also seen, and expected: builds that start in the first seconds after the controller starts use
+stock storage only, because each adapter's health is `UNKNOWN` until its first probe
+([logd.md, Failure behaviour](../../docs/components/logd.md#failure-behaviour)).
+`run_golden.py` waits for every adapter to report UP before it runs a build.
+
+The reviewed normalisation rules, all scoped to the steps that need them:
+
+| Rule | Scenarios | Why the value differs between any two controllers |
+|---|---|---|
+| Encoded console notes in `progressiveText` | the three logd scenarios that read it | Each note is signed with the controller's own key (core `ConsoleNote.MAC`). Only the encoded note is hidden; `consoleText`, `X-Text-Size` and the decoded notes in `progressiveHtml` are compared unnormalised |
+| `/static/<hash>` and crumb in HTML error pages | `jr-artifacts-symlinks`, `jr-artifacts-edge-names` (404 steps) | The resource path hash is new at each start; the crumb is per session |
+| Fingerprint `timestamp` | `jr-fingerprints-upstream-downstream` | When build A recorded it on each controller |
+
+## Running `jr-diff` by hand
 
 ```bash
 # Validate every scenario offline (also checks each names a golden-corpus case for its component)
@@ -63,6 +158,13 @@ body = "json"
 until = { pointer = "/building", equals = false, timeout_secs = 300, interval_ms = 1000 }
 
 [[step]]
+name = "first-bytes"
+path = "/job/x/1/artifact/big.bin"
+headers = ["Content-Range", "Content-Length"]
+body = "bytes"
+range = "bytes=0-99"              # optional Range request header (GET, no until); bytes= digits - , only
+
+[[step]]
 name = "who"
 cli = ["who-am-i"]                # CLI step: arguments after the --cli launcher
 body = "text"                     # applies to stdout; the exit code and stderr are always compared
@@ -102,11 +204,10 @@ is killed at the step timeout.
 
 ## Not done yet
 
-- **Starting the controllers.** `jr-diff` takes two URLs. Restoring both from one snapshot,
-  each in its own microVM, is the job of the microVM runner
-  ([§11.5](../../docs/11-microvm-isolation.md#115-use-case-b-isolated-testing-for-this-project)),
-  which does not exist yet.
-- **The golden jobs.** [`jr-logd-unicode-ansi.toml`](jr-logd-unicode-ansi.toml) is the
-  first scenario. Its job comes from the golden corpus jobs, which are still to be built in
-  Phase 0. Its normalise list must be reviewed again after the first real run.
-- **Request bodies.** Steps send no request body: only `GET` and `POST` with a query string.
+- **One snapshot, two microVMs.** The local setup above starts both controllers from empty
+  homes. The microVM runner
+  ([§11.5](../../docs/11-microvm-isolation.md#115-use-case-b-isolated-testing-for-this-project))
+  is still to be built.
+- **The uncovered corpus cases** listed above.
+- **Request bodies and headers.** Steps send no request body and only one request header,
+  `range`: only `GET` and `POST` with a query string.

@@ -1,0 +1,71 @@
+# Golden jobs: one Pipeline job per golden-corpus case that runs on a plain Docker controller
+# with no external service (tests/golden/corpus.toml, tests/equivalence/README.md).
+# tests/golden/run_golden.py creates each job through the REST API (POST /createItem with a
+# config.xml wrapping `script`), runs build 1 in the order listed, and waits for it.
+# Cases not listed here are not covered; the reasons are in tests/equivalence/README.md.
+#
+#   name     job name on both controllers
+#   case     golden-corpus case id
+#   script   Pipeline script in this directory
+#   archives true when the build archives artifacts (the run waits for jr-artifacts to verify)
+#   absent   strings that must not appear in the console text on either controller
+#   fingerprint  MD5 the build records; the migrated controller must keep no stock file for it
+
+[[job]]
+name = "golden-log-unicode-ansi"
+case = "log-unicode-ansi"
+script = "log-unicode-ansi.groovy"
+
+[[job]]
+name = "golden-log-long-lines"
+case = "log-long-lines"
+script = "log-long-lines.groovy"
+
+[[job]]
+name = "golden-log-masked-secret"
+case = "log-masked-secret"
+script = "log-masked-secret.groovy"
+# The fixture value from docker/jenkins/equivalence/common.yaml. Not a secret.
+absent = ["golden-fixture-Not-A-Secret-7f3e"]
+
+[[job]]
+name = "golden-log-parallel-steps"
+case = "log-parallel-steps"
+script = "log-parallel-steps.groovy"
+
+[[job]]
+name = "golden-artifact-edge-names"
+case = "artifact-edge-names"
+script = "artifact-edge-names.groovy"
+archives = true
+
+[[job]]
+name = "golden-artifact-empty-and-huge"
+case = "artifact-empty-and-huge"
+script = "artifact-empty-and-huge.groovy"
+archives = true
+
+[[job]]
+name = "golden-artifact-symlinks"
+case = "artifact-symlinks"
+script = "artifact-symlinks.groovy"
+archives = true
+
+[[job]]
+name = "golden-artifact-stash-unstash"
+case = "artifact-stash-unstash"
+script = "artifact-stash-unstash.groovy"
+archives = true
+
+[[job]]
+name = "golden-fingerprint-producer"
+case = "fingerprint-upstream-downstream"
+script = "fingerprint-producer.groovy"
+fingerprint = "12f09c67a3d022750ee4cfcda724812e"
+archives = true
+
+[[job]]
+name = "golden-fingerprint-consumer"
+case = "fingerprint-upstream-downstream"
+script = "fingerprint-consumer.groovy"
+fingerprint = "12f09c67a3d022750ee4cfcda724812e"

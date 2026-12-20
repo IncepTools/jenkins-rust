@@ -1,5 +1,7 @@
 # Local stack for development: the four Rust services. Start: docker compose up --build
 # With a Jenkins test controller wired to them: make up-jenkins (profile "jenkins").
+# Stock and migrated controllers side by side for jr-diff: make equivalence (profile
+# "equivalence", tests/equivalence/README.md); stock on 127.0.0.1:18080, migrated on :18081.
 # Health and metrics (HTTP)          gRPC API
 #   jr-logd          127.0.0.1:7410  127.0.0.1:7411
 #   jr-artifacts     127.0.0.1:7420  127.0.0.1:7421
@@ -73,6 +75,90 @@ services:
     depends_on: [jr-logd, jr-artifacts, jr-fingerprints, jr-events]
     restart: unless-stopped
 
+  # Equivalence profile: two controllers built from the same Dockerfile and the same JCasC
+  # (docker/jenkins/equivalence/common.yaml). jenkins-stock has no adapter plugins installed;
+  # jenkins-migrated has them at their furthest local stage, wired to its own eq-jr-* services
+  # so nothing is shared with the services above. Separate volumes, separate ports.
+  # Start and run: make equivalence. Stop, keeping the volumes:
+  #   docker compose --profile equivalence down
+  eq-jr-logd:
+    <<: *service
+    profiles: ["equivalence"]
+    image: jr-logd:dev
+    build:
+      context: .
+      dockerfile: docker/jr-service.Dockerfile
+      args: { SERVICE: jr-logd }
+    volumes: ["eq-jr-logd-data:/var/lib/jr-logd"]
+
+  eq-jr-artifacts:
+    <<: *service
+    profiles: ["equivalence"]
+    image: jr-artifacts:dev
+    build:
+      context: .
+      dockerfile: docker/jr-service.Dockerfile
+      args: { SERVICE: jr-artifacts }
+    volumes: ["eq-jr-artifacts-data:/var/lib/jr-artifacts"]
+
+  eq-jr-fingerprints:
+    <<: *service
+    profiles: ["equivalence"]
+    image: jr-fingerprints:dev
+    build:
+      context: .
+      dockerfile: docker/jr-service.Dockerfile
+      args: { SERVICE: jr-fingerprints }
+    volumes: ["eq-jr-fingerprints-data:/var/lib/jr-fingerprints"]
+
+  eq-jr-events:
+    <<: *service
+    profiles: ["equivalence"]
+    image: jr-events:dev
+    build:
+      context: .
+      dockerfile: docker/jr-service.Dockerfile
+      args: { SERVICE: jr-events }
+    volumes: ["eq-jr-events-data:/var/lib/jr-events"]
+
+  jenkins-stock:
+    profiles: ["equivalence"]
+    build:
+      context: .
+      dockerfile: docker/jenkins.Dockerfile
+      target: stock
+    image: jr-jenkins-stock:dev
+    ports: ["127.0.0.1:18080:8080"]
+    volumes:
+      - "jenkins-stock-home:/var/jenkins_home"
+      - "./docker/jenkins/equivalence:/var/jenkins_casc:ro"
+    environment:
+      CASC_JENKINS_CONFIG: "/var/jenkins_casc/common.yaml,/var/jenkins_casc/stock.yaml"
+      # A fixed heap, the same on both sides: two controllers on one laptop must not be killed
+      # by the Docker VM running out of memory, which would show up as a difference.
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=false -Xmx768m"
+    secrets: ["jenkins-admin-password"]
+    restart: unless-stopped
+
+  jenkins-migrated:
+    profiles: ["equivalence"]
+    build:
+      context: .
+      dockerfile: docker/jenkins.Dockerfile
+    image: jr-jenkins:dev
+    ports: ["127.0.0.1:18081:8080"]
+    volumes:
+      - "jenkins-migrated-home:/var/jenkins_home"
+      - "./docker/jenkins/equivalence:/var/jenkins_casc:ro"
+    environment:
+      CASC_JENKINS_CONFIG: "/var/jenkins_casc/common.yaml,/var/jenkins_casc/migrated.yaml"
+      # A fixed heap, the same on both sides: two controllers on one laptop must not be killed
+      # by the Docker VM running out of memory, which would show up as a difference.
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=false -Xmx768m"
+    secrets: ["jenkins-admin-password"]
+    depends_on: [eq-jr-logd, eq-jr-artifacts, eq-jr-fingerprints, eq-jr-events]
+    restart: unless-stopped
+
 secrets:
   jenkins-admin-password:
     file: ./.env.jenkins-admin-password # git-ignored (.env.*); written by make up-jenkins
@@ -83,3 +169,9 @@ volumes:
   jr-fingerprints-data:
   jr-events-data:
   jenkins-home:
+  eq-jr-logd-data:
+  eq-jr-artifacts-data:
+  eq-jr-fingerprints-data:
+  eq-jr-events-data:
+  jenkins-stock-home:
+  jenkins-migrated-home:

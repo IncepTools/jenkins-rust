@@ -1,0 +1,32 @@
+# Golden case permissions-matrix (tests/golden/corpus.toml), partly: the user without Item/READ
+# and Run/ARTIFACTS is anonymous. Runs without credentials (see jr-logd-permissions-anonymous).
+
+version = 1
+component = "jr-artifacts"
+case = "permissions-matrix"
+what = "Anonymous users are refused every artifact URL the same way"
+
+[[step]]
+name = "file"
+path = "/job/golden-artifact-edge-names/1/artifact/out/README"
+headers = ["Content-Type", "Content-Length"]
+body = "ignore"
+
+[[step]]
+name = "range"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Range"]
+body = "ignore"
+range = "bytes=0-99"
+
+[[step]]
+name = "zip"
+path = "/job/golden-artifact-edge-names/1/artifact/*zip*/archive.zip"
+headers = ["Content-Type"]
+body = "ignore"
+
+[[step]]
+name = "listing"
+path = "/job/golden-artifact-edge-names/1/api/json?tree=artifacts[relativePath]"
+headers = ["Content-Type"]
+body = "ignore"

@@ -10,3 +10,5 @@ workflow-job
 workflow-cps
 workflow-basic-steps
 workflow-durable-task-step
+# withCredentials, for the golden case log-masked-secret (tests/golden/jobs/).
+credentials-binding

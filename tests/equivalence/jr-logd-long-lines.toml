@@ -1,0 +1,59 @@
+# Golden case log-long-lines (tests/golden/corpus.toml) through jr-logd at PRIMARY.
+# Job: tests/golden/jobs/log-long-lines.groovy: one 10 MiB line with no newline, then output
+# that ends without a newline. jr-logd serves it in 1 MiB pages, so offsets cross page edges.
+
+version = 1
+component = "jr-logd"
+case = "log-long-lines"
+what = "A 10 MiB line and output without a final newline come back byte for byte, with the same progressive headers"
+
+[[step]]
+name = "wait"
+path = "/job/golden-log-long-lines/1/api/json?tree=building,result,number"
+body = "json"
+until = { pointer = "/building", equals = false, timeout_secs = 300 }
+
+[[step]]
+name = "console-text"
+path = "/job/golden-log-long-lines/1/consoleText"
+headers = ["Content-Type"]
+body = "bytes"
+
+[[step]]
+name = "progressive-text"
+path = "/job/golden-log-long-lines/1/logText/progressiveText?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "text"
+
+[[step]]
+name = "progressive-text-mid-line"
+path = "/job/golden-log-long-lines/1/logText/progressiveText?start=5242880"
+headers = ["X-Text-Size", "X-More-Data"]
+body = "text"
+
+[[step]]
+name = "progressive-text-page-edge"
+path = "/job/golden-log-long-lines/1/logText/progressiveText?start=1048575"
+headers = ["X-Text-Size", "X-More-Data"]
+body = "text"
+
+[[step]]
+name = "progressive-text-past-end"
+path = "/job/golden-log-long-lines/1/logText/progressiveText?start=99999999"
+headers = ["X-Text-Size", "X-More-Data"]
+body = "text"
+
+[[step]]
+name = "progressive-html"
+path = "/job/golden-log-long-lines/1/logText/progressiveHtml?start=0"
+headers = ["Content-Type", "X-Text-Size", "X-More-Data"]
+body = "sha256"
+
+[[normalise]]
+regex = '\x1b\[8mha:([A-Za-z0-9+/=]+)\x1b\[0m'
+steps = ["progressive-text", "progressive-text-mid-line", "progressive-text-page-edge", "progressive-text-past-end"]
+reason = """progressiveText sends console notes in their encoded form, which carries an HMAC made \
+with each controller's own key (core ConsoleNote.MAC, in $JENKINS_HOME/secrets), so the same \
+note encodes differently on two controllers, stock or not. Only the encoded note is hidden: \
+the text around it, the length (X-Text-Size) and the decoded notes in progressiveHtml are \
+still compared."""

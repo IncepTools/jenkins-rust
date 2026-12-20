@@ -2,6 +2,10 @@
 # repository, configured by JCasC (docker/jenkins/casc.yaml). For local testing only.
 # Build:  docker compose --profile jenkins build jenkins
 #
+# Two images come from this file. The `stock` stage is the same controller without the adapter
+# plugins: the reference side of the equivalence profile (tests/equivalence/README.md). The last
+# stage adds the adapters and is the default build target; new stages go above it.
+#
 # Stage 1 builds the adapters with JDK 21 (the host may have an older JDK). Tests are skipped
 # here; they run in CI and with `make test`.
 
@@ -20,7 +24,7 @@ RUN --mount=type=cache,target=/root/.m2 \
          cp "$m/target/$m.hpi" "/plugins/$m.jpi"; \
        done
 
-FROM jenkins/jenkins:${JENKINS_VERSION}-jdk21
+FROM jenkins/jenkins:${JENKINS_VERSION}-jdk21 AS stock
 # The upstream image lags Debian security updates between rebuilds; apply the ones that exist.
 # git-lfs is removed: this controller never checks out code, and the bundled binary carries Go
 # library CVEs that only a new git-lfs release fixes.
@@ -34,7 +38,10 @@ USER jenkins
 # resolved by jenkins-plugin-cli for this Jenkins version.
 COPY docker/jenkins/plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false"
+
+# The test controller: the stock stage plus the four adapter plugins and their JCasC.
+FROM stock
 COPY --from=adapters /plugins/ /usr/share/jenkins/ref/plugins/
 COPY docker/jenkins/casc.yaml /usr/share/jenkins/ref/casc.yaml
-ENV CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml \
-    JAVA_OPTS="-Djenkins.install.runSetupWizard=false"
+ENV CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml

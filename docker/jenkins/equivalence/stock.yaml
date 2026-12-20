@@ -1,0 +1,5 @@
+# Stock side of the equivalence profile: no adapter plugins are installed (image target
+# `stock` in docker/jenkins.Dockerfile), so there is nothing jr- to configure.
+unclassified:
+  location:
+    url: "http://127.0.0.1:18080/"

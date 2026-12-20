@@ -1,0 +1,101 @@
+# Golden case artifact-empty-and-huge (tests/golden/corpus.toml) through jr-artifacts at PRIMARY,
+# at local size: a zero-byte file and a 64 MiB file, not 5 GiB (tests/equivalence/README.md).
+# Job: tests/golden/jobs/artifact-empty-and-huge.groovy. The stage 3 view reads in 1 MiB
+# windows, so the ranges cross window edges (1048576) and reach the last byte (67108863).
+
+version = 1
+component = "jr-artifacts"
+case = "artifact-empty-and-huge"
+what = "Zero-byte and large artifacts have the same size, hash, and answers to range requests"
+
+[[step]]
+name = "wait"
+path = "/job/golden-artifact-empty-and-huge/1/api/json?tree=building,result,number"
+body = "json"
+until = { pointer = "/building", equals = false, timeout_secs = 300 }
+
+[[step]]
+name = "listing"
+path = "/job/golden-artifact-empty-and-huge/1/api/json?tree=artifacts[displayPath,fileName,relativePath]"
+body = "json"
+
+[[step]]
+name = "empty"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/empty.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+
+[[step]]
+name = "large"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "sha256"
+
+[[step]]
+name = "range-first-100"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+range = "bytes=0-99"
+
+[[step]]
+name = "range-across-window-edge"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+range = "bytes=1048570-1048585"
+
+[[step]]
+name = "range-across-many-windows"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "sha256"
+range = "bytes=1000000-5000000"
+
+[[step]]
+name = "range-open-end"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+range = "bytes=67108800-"
+
+[[step]]
+name = "range-suffix"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+range = "bytes=-100"
+
+[[step]]
+name = "range-last-byte"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+range = "bytes=67108863-67108863"
+
+[[step]]
+name = "range-past-end"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+range = "bytes=67108864-"
+
+[[step]]
+name = "range-multi"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/large.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+range = "bytes=0-9,20-29"
+
+[[step]]
+name = "range-empty-file"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/out/empty.bin"
+headers = ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"]
+body = "bytes"
+range = "bytes=0-0"
+
+[[step]]
+name = "zip-all"
+path = "/job/golden-artifact-empty-and-huge/1/artifact/*zip*/archive.zip"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "sha256"

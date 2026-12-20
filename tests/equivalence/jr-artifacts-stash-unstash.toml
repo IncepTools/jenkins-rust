@@ -1,0 +1,32 @@
+# Golden case artifact-stash-unstash (tests/golden/corpus.toml), on one node, with jr-artifacts
+# at PRIMARY. Job: tests/golden/jobs/artifact-stash-unstash.groovy. jr-artifacts does not
+# implement stash (docs/components/artifacts.md), so this proves that having it as the artifact
+# manager leaves stash and unstash unchanged. Across agents is not covered: no agents here.
+
+version = 1
+component = "jr-artifacts"
+case = "artifact-stash-unstash"
+what = "stash with includes and excludes, then unstash, restores the same tree"
+
+[[step]]
+name = "wait"
+path = "/job/golden-artifact-stash-unstash/1/api/json?tree=building,result,number"
+body = "json"
+until = { pointer = "/building", equals = false, timeout_secs = 300 }
+
+[[step]]
+name = "listing"
+path = "/job/golden-artifact-stash-unstash/1/api/json?tree=artifacts[displayPath,fileName,relativePath]"
+body = "json"
+
+[[step]]
+name = "console-tree-and-hashes"
+path = "/job/golden-artifact-stash-unstash/1/consoleText"
+headers = ["Content-Type"]
+body = "bytes"
+
+[[step]]
+name = "zip-restored"
+path = "/job/golden-artifact-stash-unstash/1/artifact/*zip*/archive.zip"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"

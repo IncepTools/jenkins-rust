@@ -201,6 +201,26 @@ make scan                          # Trivy in a container; HIGH and CRITICAL wit
 Accepted findings live in `.trivyignore`, each with the reason it does not apply and when to
 drop it. Dependabot moves the pinned base-image digests weekly.
 
+### Stock and migrated controllers side by side (equivalence)
+
+`make equivalence` checks the golden corpus with `jr-diff`
+([migration plan §10.5](10-migration-plan.md#105-equivalence-verification)). It starts the compose
+profile `equivalence`: a **stock** controller on `127.0.0.1:18080` with no adapter plugins, and a
+**migrated** one on `127.0.0.1:18081` with every adapter at its furthest local stage, wired to its
+own copies of the four services. It then creates the golden jobs on both, runs them, and runs
+every scenario in `tests/equivalence/`.
+
+```bash
+make equivalence                   # fails if any scenario differs or could not be compared
+# one report per scenario on stdout; JSON in target/equivalence/<scenario>.json
+docker compose --profile equivalence down   # stop, keeping the volumes
+```
+
+The admin password is the same generated file as for `make up-jenkins`. Both controllers get a
+768 MiB heap so they fit next to each other in Docker Desktop's default memory. The setup, the
+coverage of the corpus and the last results are in
+[tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md).
+
 ---
 
 ## 13.5 Daily workflow

@@ -1,0 +1,19 @@
+# Golden case permissions-matrix (tests/golden/corpus.toml), partly: anonymous users. Runs
+# without credentials (see jr-logd-permissions-anonymous).
+
+version = 1
+component = "jr-fingerprints"
+case = "permissions-matrix"
+what = "Anonymous users are refused fingerprint pages and APIs the same way"
+
+[[step]]
+name = "fingerprint-api"
+path = "/fingerprint/12f09c67a3d022750ee4cfcda724812e/api/json"
+headers = ["Content-Type"]
+body = "ignore"
+
+[[step]]
+name = "fingerprint-page"
+path = "/fingerprint/12f09c67a3d022750ee4cfcda724812e/"
+headers = ["Content-Type"]
+body = "ignore"

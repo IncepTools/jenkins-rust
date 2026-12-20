@@ -1,0 +1,33 @@
+# Golden case permissions-matrix (tests/golden/corpus.toml), partly: the user without Item/READ
+# is anonymous. `make equivalence` runs every *-anonymous.toml scenario without credentials.
+# Both controllers deny anonymous read (docker/jenkins/equivalence/common.yaml). The bodies are
+# Jenkins' login redirect pages; status and Content-Type are what a client acts on.
+
+version = 1
+component = "jr-logd"
+case = "permissions-matrix"
+what = "Anonymous users are refused every console URL the same way"
+
+[[step]]
+name = "console-text"
+path = "/job/golden-log-unicode-ansi/1/consoleText"
+headers = ["Content-Type"]
+body = "ignore"
+
+[[step]]
+name = "progressive-text"
+path = "/job/golden-log-unicode-ansi/1/logText/progressiveText?start=0"
+headers = ["Content-Type", "X-Text-Size"]
+body = "ignore"
+
+[[step]]
+name = "progressive-html"
+path = "/job/golden-log-unicode-ansi/1/logText/progressiveHtml?start=0"
+headers = ["Content-Type", "X-Text-Size"]
+body = "ignore"
+
+[[step]]
+name = "step-log"
+path = "/job/golden-log-parallel-steps/1/execution/node/15/log/logText/progressiveText?start=0"
+headers = ["Content-Type", "X-Text-Size"]
+body = "ignore"

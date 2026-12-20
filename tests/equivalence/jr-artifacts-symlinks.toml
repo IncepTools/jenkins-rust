@@ -1,0 +1,108 @@
+# Golden case artifact-symlinks (tests/golden/corpus.toml) through jr-artifacts at PRIMARY.
+# Job: tests/golden/jobs/artifact-symlinks.groovy archives the same tree twice, following links
+# (follow/) and not (nofollow/). Links point inside the archive, outside it (absolute and
+# relative), and nowhere.
+
+version = 1
+component = "jr-artifacts"
+case = "artifact-symlinks"
+what = "Symbolic links inside and outside the archive are listed, served and refused the same way"
+
+[[step]]
+name = "wait"
+path = "/job/golden-artifact-symlinks/1/api/json?tree=building,result,number"
+body = "json"
+until = { pointer = "/building", equals = false, timeout_secs = 300 }
+
+[[step]]
+name = "listing"
+path = "/job/golden-artifact-symlinks/1/api/json?tree=artifacts[displayPath,fileName,relativePath]"
+body = "json"
+
+[[step]]
+name = "follow-real-target"
+path = "/job/golden-artifact-symlinks/1/artifact/follow/real/target.txt"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "follow-link-inside"
+path = "/job/golden-artifact-symlinks/1/artifact/follow/link-inside.txt"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "follow-link-dir-target"
+path = "/job/golden-artifact-symlinks/1/artifact/follow/link-dir/target.txt"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "follow-link-outside-absolute"
+path = "/job/golden-artifact-symlinks/1/artifact/follow/link-outside-absolute"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "follow-link-outside-relative"
+path = "/job/golden-artifact-symlinks/1/artifact/follow/link-outside-relative"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "follow-link-dangling"
+path = "/job/golden-artifact-symlinks/1/artifact/follow/link-dangling"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "nofollow-real-target"
+path = "/job/golden-artifact-symlinks/1/artifact/nofollow/real/target.txt"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "nofollow-link-inside"
+path = "/job/golden-artifact-symlinks/1/artifact/nofollow/link-inside.txt"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "nofollow-link-dir-target"
+path = "/job/golden-artifact-symlinks/1/artifact/nofollow/link-dir/target.txt"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "nofollow-link-outside-absolute"
+path = "/job/golden-artifact-symlinks/1/artifact/nofollow/link-outside-absolute"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "nofollow-link-outside-relative"
+path = "/job/golden-artifact-symlinks/1/artifact/nofollow/link-outside-relative"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "nofollow-link-dangling"
+path = "/job/golden-artifact-symlinks/1/artifact/nofollow/link-dangling"
+headers = ["Content-Type", "Content-Length"]
+body = "text"
+
+[[step]]
+name = "zip-all"
+path = "/job/golden-artifact-symlinks/1/artifact/*zip*/archive.zip"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[normalise]]
+regex = '/(?:static|adjuncts)/([0-9a-f]{8})[/"]'
+steps = ["follow-real-target", "follow-link-inside", "follow-link-dir-target", "follow-link-outside-absolute", "follow-link-outside-relative", "follow-link-dangling", "nofollow-real-target", "nofollow-link-inside", "nofollow-link-dir-target", "nofollow-link-outside-absolute", "nofollow-link-outside-relative", "nofollow-link-dangling"]
+reason = "Resource URL prefix in Jenkins' HTML error page: a hash that is new each time a controller starts (Jenkins.RESOURCE_PATH), stock or not."
+
+[[normalise]]
+regex = 'data-crumb-value="([0-9a-f]+)"'
+steps = ["follow-real-target", "follow-link-inside", "follow-link-dir-target", "follow-link-outside-absolute", "follow-link-outside-relative", "follow-link-dangling", "nofollow-real-target", "nofollow-link-inside", "nofollow-link-dir-target", "nofollow-link-outside-absolute", "nofollow-link-outside-relative", "nofollow-link-dangling"]
+reason = "CSRF crumb in Jenkins' HTML error page, new for each session."

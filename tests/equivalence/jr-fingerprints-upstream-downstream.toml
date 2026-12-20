@@ -1,0 +1,59 @@
+# Golden case fingerprint-upstream-downstream (tests/golden/corpus.toml) through jr-fingerprints
+# at PRIMARY with jrFingerprintStorage selected, so every read here comes from jr-fingerprints.
+# Jobs: tests/golden/jobs/fingerprint-producer.groovy (A, archives the file with a fingerprint)
+# and fingerprint-consumer.groovy (B, fingerprints the same bytes). The MD5 of the fixture file
+# "golden fingerprint fixture\n" is 12f09c67a3d022750ee4cfcda724812e.
+
+version = 1
+component = "jr-fingerprints"
+case = "fingerprint-upstream-downstream"
+what = "The fingerprint names A's build as its origin and lists both jobs' usages, in API and on the builds"
+
+[[step]]
+name = "wait-producer"
+path = "/job/golden-fingerprint-producer/1/api/json?tree=building,result,number"
+body = "json"
+until = { pointer = "/building", equals = false, timeout_secs = 300 }
+
+[[step]]
+name = "wait-consumer"
+path = "/job/golden-fingerprint-consumer/1/api/json?tree=building,result,number"
+body = "json"
+until = { pointer = "/building", equals = false, timeout_secs = 300 }
+
+[[step]]
+name = "fingerprint-api"
+path = "/fingerprint/12f09c67a3d022750ee4cfcda724812e/api/json?depth=2"
+body = "json"
+
+[[step]]
+name = "fingerprint-api-xml"
+path = "/fingerprint/12f09c67a3d022750ee4cfcda724812e/api/xml"
+headers = ["Content-Type"]
+body = "text"
+
+[[step]]
+name = "producer-build-fingerprints"
+path = "/job/golden-fingerprint-producer/1/api/json?tree=fingerprint[fileName,hash,original[name,number],usage[name,ranges[ranges[start,end]]]]"
+body = "json"
+
+[[step]]
+name = "consumer-build-fingerprints"
+path = "/job/golden-fingerprint-consumer/1/api/json?tree=fingerprint[fileName,hash,original[name,number],usage[name,ranges[ranges[start,end]]]]"
+body = "json"
+
+[[step]]
+name = "unknown-fingerprint"
+path = "/fingerprint/00000000000000000000000000000000/api/json"
+headers = ["Content-Type"]
+body = "ignore"
+
+[[normalise]]
+pointer = "/timestamp"
+steps = ["fingerprint-api"]
+reason = "When the fingerprint was first recorded: build A ran at a different instant on each controller."
+
+[[normalise]]
+regex = "<timestamp>([0-9]+)</timestamp>"
+steps = ["fingerprint-api-xml"]
+reason = "The same first-recorded time as /timestamp, in the XML API."

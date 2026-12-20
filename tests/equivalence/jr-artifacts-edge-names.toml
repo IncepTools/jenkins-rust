@@ -1,0 +1,108 @@
+# Golden case artifact-edge-names (tests/golden/corpus.toml) through jr-artifacts at PRIMARY.
+# Job: tests/golden/jobs/artifact-edge-names.groovy. Every mtime in the archive is fixed by the
+# job, so Last-Modified and the zip entries' times are not volatile. Paths are percent-encoded
+# UTF-8 because a step path is visible ASCII only.
+
+version = 1
+component = "jr-artifacts"
+case = "artifact-edge-names"
+what = "Names with spaces, unicode, URL metacharacters, dot-files and very long paths list, download and zip the same"
+
+[[step]]
+name = "wait"
+path = "/job/golden-artifact-edge-names/1/api/json?tree=building,result,number"
+body = "json"
+until = { pointer = "/building", equals = false, timeout_secs = 300 }
+
+[[step]]
+name = "listing"
+path = "/job/golden-artifact-edge-names/1/api/json?tree=artifacts[displayPath,fileName,relativePath]"
+body = "json"
+
+[[step]]
+name = "file-dotdir-inner"
+path = "/job/golden-artifact-edge-names/1/artifact/out/.dotdir/inner.txt"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "file-dot-file"
+path = "/job/golden-artifact-edge-names/1/artifact/out/.hidden"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "file-hash-in-name"
+path = "/job/golden-artifact-edge-names/1/artifact/out/hash%23name.txt"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "file-percent-in-name"
+path = "/job/golden-artifact-edge-names/1/artifact/out/percent%2520name.txt"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "file-no-extension"
+path = "/job/golden-artifact-edge-names/1/artifact/out/README"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "file-symbols"
+path = "/job/golden-artifact-edge-names/1/artifact/out/semi%3Bcolon%20%26%20plus%2Bequals%3D%281%29%5B2%5D%7B3%7D%27quote%27.txt"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "file-spaces"
+path = "/job/golden-artifact-edge-names/1/artifact/out/with%20space/file%20name.txt"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "file-unicode"
+path = "/job/golden-artifact-edge-names/1/artifact/out/%C3%BCn%C3%AFc%C3%B6d%C3%A9/%E6%97%A5%E6%9C%AC%E8%AA%9E%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB.txt"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "file-long-path"
+path = "/job/golden-artifact-edge-names/1/artifact/out/long/directory-level-1-with-a-long-name-aaaaaaaaaa/directory-level-2-with-a-long-name-aaaaaaaaaa/directory-level-3-with-a-long-name-aaaaaaaaaa/directory-level-4-with-a-long-name-aaaaaaaaaa/directory-level-5-with-a-long-name-aaaaaaaaaa/directory-level-6-with-a-long-name-aaaaaaaaaa/directory-level-7-with-a-long-name-aaaaaaaaaa/directory-level-8-with-a-long-name-aaaaaaaaaa/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.txt"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "zip-all"
+path = "/job/golden-artifact-edge-names/1/artifact/*zip*/archive.zip"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "zip-unicode-dir"
+path = "/job/golden-artifact-edge-names/1/artifact/out/%C3%BCn%C3%AFc%C3%B6d%C3%A9/*zip*/dir.zip"
+headers = ["Content-Type", "Content-Length", "Last-Modified", "Accept-Ranges", "Content-Disposition", "Content-Security-Policy"]
+body = "bytes"
+
+[[step]]
+name = "empty-dir-not-archived"
+path = "/job/golden-artifact-edge-names/1/artifact/out/empty/nested/"
+headers = ["Content-Type"]
+body = "text"
+
+[[step]]
+name = "missing-file"
+path = "/job/golden-artifact-edge-names/1/artifact/out/no-such-file.txt"
+headers = ["Content-Type"]
+body = "text"
+
+[[normalise]]
+regex = '/(?:static|adjuncts)/([0-9a-f]{8})[/"]'
+steps = ["empty-dir-not-archived", "missing-file"]
+reason = "Resource URL prefix in Jenkins' HTML error page: a hash that is new each time a controller starts (Jenkins.RESOURCE_PATH), stock or not."
+
+[[normalise]]
+regex = 'data-crumb-value="([0-9a-f]+)"'
+steps = ["empty-dir-not-archived", "missing-file"]
+reason = "CSRF crumb in Jenkins' HTML error page, new for each session."
