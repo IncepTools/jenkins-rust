@@ -14,6 +14,18 @@ All notable changes to this project are documented here. The format follows
   which CI runners resolve to `::1` first.
 - Dependabot no longer bumps `dtolnay/rust-toolchain`; its `@1.85` ref is the MSRV pin.
 
+### Added (local stack)
+
+- `compose.yaml` runs all four services: `jr-logd`, `jr-artifacts`, `jr-fingerprints` and
+  `jr-events`. One `docker/jr-service.Dockerfile` (build argument `SERVICE`) replaces
+  `docker/jr-logd.Dockerfile`; `make docker SERVICE=<name>` builds one image.
+
+### Fixed (local stack)
+
+- Images build again: the `bench/` workspace members were excluded from the Docker build context.
+- Service images create their data directory owned by the non-root user, so a new named volume
+  is writable.
+
 ### Added (CI)
 
 - `buf lint` and `buf breaking` (against the pull request's base branch) for `proto/`, with a

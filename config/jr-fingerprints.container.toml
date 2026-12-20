@@ -1,0 +1,41 @@
+# Configuration used inside the container image (docker/jr-service.Dockerfile, SERVICE=jr-fingerprints).
+# Generated from the example config: listens on all interfaces, JSON logs, data in the volume.
+# allow_plaintext is for the local compose stack only; mount certificates and set the [tls]
+# file paths in production.
+
+
+listen = "0.0.0.0:7430"        # HTTP: /healthz, /readyz, /metrics (Prometheus)
+grpc_listen = "0.0.0.0:7431"   # gRPC API: jr.fingerprints.v1.FingerprintService
+data_dir = "/var/lib/jr-fingerprints"  # local filesystem backend
+log_format = "json"              # "text" or "json"
+
+# Limits. Every value is bounded; 0 is raised to the minimum.
+max_record_bytes = 4194304       # largest encoded fingerprint accepted by Save (4 MiB)
+default_page_size = 1000         # ids per List page when the request asks for 0
+max_page_size = 10000            # cap on the List page size
+max_shards_per_list = 32         # first-level shards (of 256) one List call reads
+grpc_max_concurrent_streams = 256  # HTTP/2 streams per gRPC connection
+
+# Timeouts, in seconds.
+storage_timeout_secs = 30        # each storage operation
+shutdown_grace_secs = 30         # after SIGTERM, time for running calls before exit
+health_check_interval_secs = 5   # storage check for /readyz, gRPC health
+
+# TLS on the gRPC port. Off by default: plaintext is allowed on a loopback address only.
+# A non-loopback grpc_listen without TLS refuses to start unless allow_plaintext = true.
+# There are no write tokens: only the controller's adapter should be able to call this
+# service, so in production set all three files (mutual TLS). TLS without client_ca_file
+# starts, with a warning.
+[tls]
+# cert_file = "/etc/jr-fingerprints/tls/server.crt"
+# key_file = "/etc/jr-fingerprints/tls/server-key"
+# client_ca_file = "/etc/jr-fingerprints/tls/client-ca.crt"
+allow_plaintext = true           # accept plaintext on a non-loopback address (insecure)
+
+# OpenTelemetry trace export. Off unless otlp_endpoint (or the standard
+# OTEL_EXPORTER_OTLP_ENDPOINT environment variable) is set. Spans are sent over OTLP/HTTP to
+# <otlp_endpoint>/v1/traces, with service.name = "jr-fingerprints".
+[telemetry]
+# otlp_endpoint = "http://localhost:4318"
+sample_ratio = 1.0               # share of new traces recorded (0.0 to 1.0)
+export_timeout_secs = 10         # timeout for one export request

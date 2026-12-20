@@ -1,19 +1,65 @@
-# Local stack for development. Start: docker compose up --build
-# jr-logd health: curl http://localhost:7410/healthz   metrics: curl http://localhost:7410/metrics
-# jr-logd gRPC API: localhost:7411
+# Local stack for development: the four Rust services. Start: docker compose up --build
+# Health and metrics (HTTP)          gRPC API
+#   jr-logd          127.0.0.1:7410  127.0.0.1:7411
+#   jr-artifacts     127.0.0.1:7420  127.0.0.1:7421
+#   jr-fingerprints  127.0.0.1:7430  127.0.0.1:7431
+#   jr-events        127.0.0.1:7440  127.0.0.1:7441   webhooks: 127.0.0.1:7442
+# Example: curl http://127.0.0.1:7410/healthz
+# jr-events has no webhook providers configured here, so /webhook/<provider> answers 404 until
+# you add one under [providers] in config/jr-events.container.toml.
+# Ports bind to 127.0.0.1 only: the services run plaintext here (allow_plaintext in config/).
+x-service: &service
+  restart: unless-stopped
+  healthcheck:
+    disable: true # distroless has no shell or curl; use /healthz from the host
+
 services:
   jr-logd:
+    <<: *service
     build:
       context: .
-      dockerfile: docker/jr-logd.Dockerfile
-    ports:
-      - "127.0.0.1:7410:7410"
-      - "127.0.0.1:7411:7411"
-    volumes:
-      - jr-logd-data:/var/lib/jr-logd
-    environment:
-      RUST_LOG: "info,jr_logd=debug"
-    restart: unless-stopped
+      dockerfile: docker/jr-service.Dockerfile
+      args: { SERVICE: jr-logd }
+    image: jr-logd:dev
+    ports: ["127.0.0.1:7410:7410", "127.0.0.1:7411:7411"]
+    volumes: ["jr-logd-data:/var/lib/jr-logd"]
+    environment: { RUST_LOG: "info,jr_logd=debug" }
+
+  jr-artifacts:
+    <<: *service
+    build:
+      context: .
+      dockerfile: docker/jr-service.Dockerfile
+      args: { SERVICE: jr-artifacts }
+    image: jr-artifacts:dev
+    ports: ["127.0.0.1:7420:7420", "127.0.0.1:7421:7421"]
+    volumes: ["jr-artifacts-data:/var/lib/jr-artifacts"]
+    environment: { RUST_LOG: "info,jr_artifacts=debug" }
+
+  jr-fingerprints:
+    <<: *service
+    build:
+      context: .
+      dockerfile: docker/jr-service.Dockerfile
+      args: { SERVICE: jr-fingerprints }
+    image: jr-fingerprints:dev
+    ports: ["127.0.0.1:7430:7430", "127.0.0.1:7431:7431"]
+    volumes: ["jr-fingerprints-data:/var/lib/jr-fingerprints"]
+    environment: { RUST_LOG: "info,jr_fingerprints=debug" }
+
+  jr-events:
+    <<: *service
+    build:
+      context: .
+      dockerfile: docker/jr-service.Dockerfile
+      args: { SERVICE: jr-events }
+    image: jr-events:dev
+    ports: ["127.0.0.1:7440:7440", "127.0.0.1:7441:7441", "127.0.0.1:7442:7442"]
+    volumes: ["jr-events-data:/var/lib/jr-events"]
+    environment: { RUST_LOG: "info,jr_events=debug" }
 
 volumes:
   jr-logd-data:
+  jr-artifacts-data:
+  jr-fingerprints-data:
+  jr-events-data:

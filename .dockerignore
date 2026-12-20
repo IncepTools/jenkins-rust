@@ -4,7 +4,10 @@ jenkins/
 .git/
 docs/
 tests/
-bench/
+bench/*
+# Workspace members: cargo needs them to resolve the workspace, even though no image ships them.
+!bench/gen/
+!bench/driver/
 data/
 *.md
 !crates/**/*.md

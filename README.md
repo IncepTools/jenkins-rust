@@ -178,7 +178,7 @@ jenkins-rust/
 ├── crates/                    # Rust workspace: jr-common, jr-storage, jr-logd (see crates/README.md)
 ├── config/                    # example and container service configs
 ├── scripts/                   # setup.sh, doctor.sh, git hooks
-├── docker/, compose.yaml      # jr-logd container image and local stack
+├── docker/, compose.yaml      # service container image and local stack (all four services)
 ├── .devcontainer/, .vscode/   # ready-made dev environment and editor settings
 ├── Cargo.toml, Makefile       # workspace + tiered checks (make check / quick / test / ci / nightly)
 │

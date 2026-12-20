@@ -158,19 +158,19 @@ The container has Rust, JDK 21 + Maven, Python 3.12, Node.js, and Docker-in-Dock
 ## 13.4 Option C: Docker only
 
 ```bash
-docker compose up --build          # or: make up
-curl -i http://127.0.0.1:7410/healthz
+docker compose up --build          # or: make up; starts all four services
+curl -i http://127.0.0.1:7410/healthz   # jr-logd; 7420, 7430, 7440 for the others
 ```
 
 Or build and run the image directly:
 
 ```bash
-make docker-logd                   # docker build -f docker/jr-logd.Dockerfile -t jr-logd:dev .
+make docker SERVICE=jr-logd        # docker build -f docker/jr-service.Dockerfile --build-arg SERVICE=jr-logd -t jr-logd:dev .
 docker run --rm -p 127.0.0.1:7410:7410 -v jr-logd-data:/var/lib/jr-logd jr-logd:dev
 ```
 
 The image is multi-stage: it compiles with the official Rust image and ships only the binary on
-`distroless/cc` as a non-root user. Container config is in `config/jr-logd.container.toml`. The
+`distroless/cc` as a non-root user. Container configs are in `config/<service>.container.toml`. The
 image build needs a committed `Cargo.lock` (see Step 4).
 
 ---
@@ -237,7 +237,7 @@ rust-analyzer with `check.command = "clippy"`, and EditorConfig support.
 | `scripts/git-hooks/` | pre-commit, commit-msg, pre-push |
 | `.devcontainer/devcontainer.json` | Dev container / Codespaces environment |
 | `.vscode/` | Shared editor settings and extension recommendations |
-| `docker/jr-logd.Dockerfile`, `compose.yaml`, `.dockerignore` | Container image and local stack |
+| `docker/jr-service.Dockerfile`, `compose.yaml`, `.dockerignore` | Container image (one per service, `SERVICE` build argument) and local stack |
 | `config/*.toml` | Example and container service configs |
 | `.github/workflows/` | CI: docs checks, Rust checks |
 | `.editorconfig`, `.gitattributes` | Whitespace and line-ending rules for every editor |

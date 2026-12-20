@@ -58,7 +58,7 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | `jr-storage` (Rust) | ✅ | 100% | Memory, local disk, and S3/GCS/Azure behind the `object-store` feature |
 | `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base); all four adapters depend on it; 9 tests |
 | CI pipeline | ✅ | 100% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing, Maven, and `buf lint` and `buf breaking` (`.github/workflows/proto.yml`) |
-| Docker Compose test stack | 🟡 | 40% | Runs `jr-logd`; no Jenkins controller wired in yet |
+| Docker Compose test stack | 🟡 | 60% | Runs all four services from one image definition (`docker/jr-service.Dockerfile`); no Jenkins controller wired in yet |
 | `jr-diff` equivalence tool and golden corpus | 🟡 | 20% | 14 golden cases in `tests/golden/corpus.toml`; the `jr-diff` tool is a README only |
 
 ### Phase 1: services on existing extension points
