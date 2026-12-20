@@ -101,7 +101,7 @@ Don't run everything on every small change. Use the smallest tier that fits.
 | 1 | `make quick CRATE=jr-logd` | Before each commit: fmt, clippy and tests of **the crate you changed**, 32 property cases | Under a minute |
 | 2 | `make test` | Before opening or updating a pull request: whole workspace, docs, upstream manifest | Minutes |
 | 3 | `make ci` | Automatically in CI on every pull request (adds `cargo deny`) | Minutes |
-| 4 | `make nightly` | Scheduled in CI and before releases: 20,000 property cases, upstream Jenkins tests | Long |
+| 4 | `make nightly` | Scheduled in CI (nightly, or by hand with "Run workflow" on the Rust workflow) and before releases: 20,000 property cases, upstream Jenkins tests | Long |
 
 Rules:
 
