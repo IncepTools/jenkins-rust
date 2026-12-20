@@ -59,7 +59,7 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base) that bundles the relocated gRPC and protobuf from `jr-grpc` ([ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md)); all four adapters depend on it; 10 tests |
 | CI pipeline | ✅ | 100% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing, Maven, `buf lint` and `buf breaking` (`.github/workflows/proto.yml`), and a Trivy scan of the container images (`.github/workflows/images.yml`) |
 | Docker Compose test stack | ✅ | 100% | All four services, plus a Jenkins test controller with the adapters in their first stage (`make up-jenkins`); a build's log, artifact and fingerprint reach the services |
-| `jr-diff` equivalence tool and golden corpus | 🟡 | 75% | `tools/diff`: compares two controllers over HTTP and CLI, with reviewed normalisation. Golden jobs for 9 of 14 corpus cases, run on a stock and a migrated controller by `make equivalence`; 8 of 12 scenarios equal, 4 artifact scenarios show real bugs ([tests/equivalence/README.md](../tests/equivalence/README.md)). Not built: the microVM snapshot runner, `log-large`, and cases for components that don't exist yet |
+| `jr-diff` equivalence tool and golden corpus | 🟡 | 75% | `tools/diff`: compares two controllers over HTTP and CLI, with reviewed normalisation. Golden jobs for 9 of 14 corpus cases, run on a stock and a migrated controller by `make equivalence`; all 12 scenarios equal with no rule hiding a real difference ([tests/equivalence/README.md](../tests/equivalence/README.md)). Builds whose archive holds symlinks, `@tmp` or empty directories are served from stock at stage 3. Not built: the microVM snapshot runner, `log-large`, and cases for components that don't exist yet |
 
 ### Phase 1: services on existing extension points
 
@@ -206,9 +206,10 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 13 | Compose stack: all four services and a Jenkins test controller | ✅ Done |
 | 14 | Fix the protobuf conflict with the OpenTelemetry plugin | ✅ Done ([ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md): relocated gRPC and protobuf in `jr-grpc`) |
 | 15 | `jr-diff` equivalence checker | ✅ Done (`tools/diff`; the microVM runner still to build) |
-| 16 | Golden jobs and the stock-vs-migrated equivalence stack | ✅ Done (`make equivalence`; 8 of 12 scenarios equal) |
-| 17 | Fix the equivalence findings: artifact zip downloads, symlinks in the artifact list and `follow/`, jr-logd keeping a deleted job's logs | In progress |
-| 18 | Automatic rollback on error rate, latency and version mismatch ([§10.3](10-migration-plan.md)) | Next |
+| 16 | Golden jobs and the stock-vs-migrated equivalence stack | ✅ Done (`make equivalence`; 12 of 12 scenarios equal) |
+| 17 | Fix the equivalence findings: artifact zip downloads, symlinks in the artifact list and `follow/`, jr-logd keeping a deleted job's logs | ✅ Done |
+| 18a | Health names registered as NOT_SERVING before the port opens (all four services) | ✅ Done |
+| 18 | Automatic rollback on error rate, latency and version mismatch ([§10.3](10-migration-plan.md)) | In progress |
 
 ## 15.6 How to refresh this page
 
