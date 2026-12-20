@@ -30,7 +30,7 @@ after a go/no-go decision)
 | **Overall end-to-end migration (estimate)** | **~30%** |
 | Phase 1 (estimate) | ~75%: all four services and adapters built; no benchmark, PCT or ATH sign-off yet |
 | Tests passing | **502** (387 Rust, 115 Java), 0 failing, 6 Java tests skipped by design |
-| Rust line coverage | **90.0%** (8,118 of 9,015 lines, all Rust crates including `bench/`) |
+| Rust line coverage | **89.9%** (9,518 of 10,592 lines, every workspace member including `bench/` and `tools/diff`); CI fails below 89% |
 | Java line coverage | **72.1%** (2,389 of 3,314 lines, five adapter modules, JaCoCo; generated and relocated code in `jr-grpc` not counted) |
 
 Phase 3 (a standalone Rust controller) is not counted. It is optional and starts only after the
@@ -59,7 +59,7 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base) that bundles the relocated gRPC and protobuf from `jr-grpc` ([ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md)); all four adapters depend on it; 10 tests |
 | CI pipeline | ✅ | 100% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing, Maven, `buf lint` and `buf breaking` (`.github/workflows/proto.yml`), and a Trivy scan of the container images (`.github/workflows/images.yml`) |
 | Docker Compose test stack | ✅ | 100% | All four services, plus a Jenkins test controller with the adapters in their first stage (`make up-jenkins`); a build's log, artifact and fingerprint reach the services |
-| `jr-diff` equivalence tool and golden corpus | 🟡 | 60% | `tools/diff`: compares two controllers over HTTP and CLI, with reviewed normalisation (53 tests). 14 golden cases in `tests/golden/corpus.toml`, but the golden jobs and the microVM snapshot runner are not built yet; one scenario so far |
+| `jr-diff` equivalence tool and golden corpus | 🟡 | 75% | `tools/diff`: compares two controllers over HTTP and CLI, with reviewed normalisation. Golden jobs for 9 of 14 corpus cases, run on a stock and a migrated controller by `make equivalence`; 8 of 12 scenarios equal, 4 artifact scenarios show real bugs ([tests/equivalence/README.md](../tests/equivalence/README.md)). Not built: the microVM snapshot runner, `log-large`, and cases for components that don't exist yet |
 
 ### Phase 1: services on existing extension points
 
@@ -160,7 +160,8 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | `cargo fmt --check` | ✅ |
 | `cargo clippy -D warnings` (with and without `--all-features`) | ✅ |
 | `cargo deny check` | ✅ |
-| `cargo audit` | ⚠️ Passes with 2 warnings: `chrono` and `humantime` are unmaintained (via `object_store`, only with the `object-store` feature) |
+| `cargo audit` | ✅ (`chrono` and `humantime` are no longer in the dependency tree) |
+| Rust line coverage minimum | ✅ 89.9% measured; CI `coverage` job fails below 89% |
 | `./mvnw verify` with SpotBugs (five modules) | ✅ 113 passing, 0 failing, 0 bugs |
 | Upstream test manifest | ✅ 26 of 26 found |
 | `buf lint` and `buf breaking` against `main` | ✅ (one recorded exception in `buf.yaml`: `Subscribe` returns `Event`) |
@@ -192,7 +193,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 |---|---|---|
 | 1 | `jr-logd` adapter: TLS/mTLS and `traceparent` | ✅ Done |
 | 2 | Phase 0 tools: data generator, load driver | ✅ Done; plugin ranking, profiling and baseline need approval for network access |
-| 3 | Close coverage gaps | ✅ Done for the services; CI minimum not yet enforced |
+| 3 | Close coverage gaps | ✅ Done; CI minimum 89% of lines |
 | 4 | `jr-artifacts` Rust service | ✅ Done |
 | 5 | `jr-fingerprints` Rust service | ✅ Done |
 | 6 | Full test run | ✅ Done (265 passing, 0 failing) |
@@ -204,7 +205,10 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 12 | CI green again; `buf lint` and `buf breaking` in CI | ✅ Done |
 | 13 | Compose stack: all four services and a Jenkins test controller | ✅ Done |
 | 14 | Fix the protobuf conflict with the OpenTelemetry plugin | ✅ Done ([ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md): relocated gRPC and protobuf in `jr-grpc`) |
-| 15 | `jr-diff` equivalence checker | ✅ Done (`tools/diff`; golden jobs and the microVM runner still to build) |
+| 15 | `jr-diff` equivalence checker | ✅ Done (`tools/diff`; the microVM runner still to build) |
+| 16 | Golden jobs and the stock-vs-migrated equivalence stack | ✅ Done (`make equivalence`; 8 of 12 scenarios equal) |
+| 17 | Fix the equivalence findings: artifact zip downloads, symlinks in the artifact list and `follow/`, jr-logd keeping a deleted job's logs | In progress |
+| 18 | Automatic rollback on error rate, latency and version mismatch ([§10.3](10-migration-plan.md)) | Next |
 
 ## 15.6 How to refresh this page
 

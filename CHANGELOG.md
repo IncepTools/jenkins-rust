@@ -13,6 +13,22 @@ All notable changes to this project are documented here. The format follows
   SHA-256, JSON, or normalised text. Volatile values are hidden only by a reviewed per-scenario
   list. `jr-diff check` validates scenarios against the golden corpus. It takes two URLs; starting
   controllers from a snapshot waits for the microVM runner.
+- Golden jobs for 9 of the 14 corpus cases (`tests/golden/jobs/`) and a stock-versus-migrated
+  controller pair (`make up-equivalence`, `make equivalence`). The migrated controller runs
+  logd, artifacts and fingerprints at PRIMARY and events at DELIVER. 8 of 12 scenarios are equal.
+- jr-diff steps can send a `Range` request header.
+
+### Found (open)
+
+- jr-artifacts stage 3: zip downloads differ from stock (entry order, no Unix mode, symlinks
+  included); links that dangle or leave the archive are missing from the artifact list; a link
+  under `follow/` is served where stock returns 404.
+- jr-logd keeps the logs of a deleted job, because core does not call `RunListener.onDeleted`
+  for the builds of a deleted job; re-running build 1 under the same name loses the copy.
+
+### Added (CI)
+
+- Rust line-coverage minimum: the `coverage` job fails below 89% (measured 89.9%).
 
 ### Fixed (CI)
 
