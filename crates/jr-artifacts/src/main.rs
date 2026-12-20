@@ -12,8 +12,8 @@ use std::time::Duration;
 use anyhow::Context as _;
 use clap::Parser;
 use jr_artifacts::{
-    ArtifactServiceConfig, ArtifactStore, ArtifactStoreOptions, ArtifactsService, ServeOptions,
-    ServingState, TlsConfig, TokenKey,
+    ArtifactServiceConfig, ArtifactStore, ArtifactStoreOptions, ArtifactsService, ClientAuth,
+    ServeOptions, ServingState, TlsConfig, TokenKey,
 };
 use jr_common::{LogFormat, Readiness, TelemetryConfig};
 use jr_storage::LocalFsStore;
@@ -160,6 +160,22 @@ impl Config {
     }
 }
 
+/// The startup warning for a TLS mode that lets any client in, or `None`.
+///
+/// Without `client_ca_file`, TLS only encrypts: every caller that reaches the port can mint
+/// write tokens, read, overwrite and delete artifacts. That is a documented mode, but it must
+/// not start quietly, as plaintext on a non-loopback address does not.
+fn tls_warning(client_auth: ClientAuth) -> Option<&'static str> {
+    match client_auth {
+        ClientAuth::None => Some(
+            "gRPC uses TLS without client certificates: any client that reaches this port can \
+             get write tokens, read, overwrite and delete artifacts. Set [tls] client_ca_file \
+             for mutual TLS.",
+        ),
+        ClientAuth::Required | ClientAuth::ControlPlane => None,
+    }
+}
+
 fn load_token_key(path: Option<&Path>) -> anyhow::Result<TokenKey> {
     let Some(path) = path else {
         tracing::warn!(
@@ -211,7 +227,13 @@ async fn main() -> anyhow::Result<()> {
              Anyone who can reach this port can read and delete artifacts. Configure [tls]."
         ),
         None => tracing::info!("gRPC is plaintext on a loopback address"),
-        Some(t) => tracing::info!(client_auth = ?t.client_auth(), "gRPC uses TLS"),
+        Some(t) => {
+            if let Some(warning) = tls_warning(t.client_auth()) {
+                tracing::warn!(client_auth = ?t.client_auth(), "{warning}");
+            } else {
+                tracing::info!(client_auth = ?t.client_auth(), "gRPC uses TLS");
+            }
+        }
     }
     let key = load_token_key(cfg.token_key_file.as_deref())?;
     let backend = LocalFsStore::open(&cfg.data_dir)
@@ -339,6 +361,13 @@ mod tests {
         assert_eq!(example.store(), defaults.store());
         assert_eq!(example.api(), defaults.api());
         assert_eq!(example.upload_gc(), defaults.upload_gc());
+    }
+
+    #[test]
+    fn tls_without_client_certificates_warns() {
+        assert!(tls_warning(ClientAuth::None).is_some_and(|w| w.contains("client_ca_file")));
+        assert_eq!(tls_warning(ClientAuth::Required), None);
+        assert_eq!(tls_warning(ClientAuth::ControlPlane), None);
     }
 
     #[test]
