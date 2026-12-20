@@ -29,9 +29,9 @@ after a go/no-go decision)
 | ❌ Not started | 8 |
 | **Overall end-to-end migration (estimate)** | **~30%** |
 | Phase 1 (estimate) | ~75%: all four services and adapters built; no benchmark, PCT or ATH sign-off yet |
-| Tests passing | **447** (334 Rust, 113 Java), 0 failing, 6 Java tests skipped by design |
+| Tests passing | **502** (387 Rust, 115 Java), 0 failing, 6 Java tests skipped by design |
 | Rust line coverage | **90.0%** (8,118 of 9,015 lines, all Rust crates including `bench/`) |
-| Java line coverage | Not measured yet |
+| Java line coverage | **72.1%** (2,389 of 3,314 lines, five adapter modules, JaCoCo; generated and relocated code in `jr-grpc` not counted) |
 
 Phase 3 (a standalone Rust controller) is not counted. It is optional and starts only after the
 M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-controller-optional)).
@@ -116,12 +116,12 @@ PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harne
 | `jr-bench-gen` | Rust | 1,621 | 278 + in-file | 19 | 91.9% |
 | `jr-bench-driver` | Rust | 920 | 257 + in-file | 12 | 73.5% |
 | `fuzz/` | Rust | 4 targets | – | about 1.6 million runs, 0 crashes | – |
-| `jr-common-adapter` | Java | 1,444 | 143 | 8 (1 skipped by design) | not measured yet |
-| `jr-logd-adapter` | Java | 2,016 | 1,496 | 31 (2 skipped by design) | not measured yet |
-| `jr-artifacts-adapter` | Java | 2,319 | 1,086 | 21 (1 skipped by design) | not measured yet |
-| `jr-fingerprints-adapter` | Java | 1,664 | 750 | 27 (1 skipped by design) | not measured yet |
-| `jr-events-adapter` | Java | 2,033 | 859 | 26 (1 skipped by design) | not measured yet |
-| **Total** | | **~25,200** | **~11,100** | **447** | **90.0% (Rust)** |
+| `jr-common-adapter` | Java | 1,444 | 143 | 9 (1 skipped by design) | 24.0% (most of it runs only in the adapters' tests, which JaCoCo counts per module) |
+| `jr-logd-adapter` | Java | 2,016 | 1,496 | 32 (2 skipped by design) | 81.1% |
+| `jr-artifacts-adapter` | Java | 2,319 | 1,086 | 21 (1 skipped by design) | 78.8% |
+| `jr-fingerprints-adapter` | Java | 1,664 | 750 | 27 (1 skipped by design) | 75.3% |
+| `jr-events-adapter` | Java | 2,033 | 859 | 26 (1 skipped by design) | 82.1% |
+| **Total** | | **~25,200** | **~11,100** | **502** | **90.0% (Rust)**, **72.1% (Java)** |
 
 "In-file" means unit tests inside the source files, counted in the source lines.
 
@@ -133,7 +133,7 @@ PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harne
 | Rust integration tests (gRPC, store, TLS, health, tokens, ranges, parsers, webhooks, queue, upload GC) | 149 | ✅ |
 | Rust binary tests (real process: start, serve, SIGTERM, bad config) | 17 | ✅ |
 | Storage contract and prefix-listing tests (run against every backend) | 54 | ✅ |
-| Java tests (mostly on a real Jenkins with `JenkinsRule`), five modules | 113 | ✅ (6 skipped by design) |
+| Java tests (mostly on a real Jenkins with `JenkinsRule`), five modules | 115 | ✅ (6 skipped by design) |
 | Fuzz targets | 4 | ✅ (1 bug found and fixed) |
 | Upstream Jenkins tests tracked in the manifest | 26 | ✅ (26 of 26 found) |
 
@@ -213,6 +213,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | Rust tests | `cargo test --workspace --all-features --locked` |
 | Rust coverage | `make coverage` (needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools-preview`) |
 | Java tests | `cd java-adapters && ./mvnw -B -ntp verify` |
+| Java coverage | `cd java-adapters && ./mvnw -B -ntp clean org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent verify org.jacoco:jacoco-maven-plugin:0.8.12:report`; reports in `*/target/site/jacoco/` |
 | Upstream manifest | `python3 tests/upstream/run_upstream_tests.py --check` |
 
 Update the date at the top whenever the numbers change.
