@@ -299,8 +299,11 @@ this repository, because the SCM plugins are not part of the `jenkins/` submodul
 `StockWebhookFilter` is registered through core's public `hudson.util.PluginServletFilter`
 (`addFilter`, `removeFilter`, `hasFilter`, checked in `jenkins/core`) only while the adapter is
 active. For POST requests to a configured path it reads the delivery id header (the same headers
-as in [Providers and signatures](#providers-and-signatures)); it never reads the body and always
-passes the request on. `ObservationLedger` pairs stock deliveries with `observe_only` events by
+as in [Providers and signatures](#providers-and-signatures)) and, after the endpoint answered, its
+status; it never reads the body and always passes the request on. A request the endpoint refused
+(status 400 or more, for example a forged one without a valid signature: the stock endpoints are
+public) can still pair with an event, but alone it is no discrepancy and no double delivery; it
+is only counted, and has its own bound so it cannot push out real entries. `ObservationLedger` pairs stock deliveries with `observe_only` events by
 provider and delivery id within 5 minutes. A pair is a match; an entry left alone is a
 discrepancy, which in `OBSERVE` counts for the mismatch threshold and shows the monitor (there is
 no lower stage to roll back to). Webhooks without a delivery id are only counted.
@@ -363,8 +366,9 @@ case, not by the adapter at run time. Delivery stays **at least once**: if an Ac
 is fired twice.
 
 **Security.** In `NATIVE` the SCM plugin never sees the webhook's signature: jr-events checked it
-at intake, and the adapter trusts events because they arrive over its gRPC channel. Use mutual
-TLS to jr-events (the form check for `NATIVE` says so). Events are dispatched as `SYSTEM` by
+at intake, and is the only check ([security](../08-security.md#82-threat-model-summary)). The
+adapter trusts events because they arrive over its gRPC channel. Use mutual TLS to jr-events (the
+form check for `NATIVE` says so). Events are dispatched as `SYSTEM` by
 scm-api, as webhook endpoints usually are; that SCM plugins' endpoints run as `SYSTEM` is **not
 verified** here. Permissions are still decided by Jenkins: the listeners and the jobs they
 schedule are Jenkins code.
@@ -396,13 +400,86 @@ acknowledged only after they were fired or forwarded.
 `EventsAdapterTest` (JenkinsRule, in-process fake `EventService`, a test webhook endpoint on the
 Jenkins under test): off by default, observe comparisons, held events, byte-exact ordered
 forwarding, rejection and rollback, service error-rate rollback, retries and redelivery, GitLab token, missing paths, double
-delivery warning, reconnect after stream end, outage and lost connection, disabling. Native mode,
+delivery warning, stock requests the endpoint refused (no discrepancy, no double delivery), reconnect after stream end, outage and lost connection, disabling. Native mode,
 with a test factory and a test `SCMEventListener`: events fired through scm-api with the
 normalised fields and acknowledged without a forward, events no factory takes forwarded byte for
 byte (golden case `events-native-push`), a failing factory rolls `NATIVE` back to `DELIVER` and the
 event is redelivered and forwarded, and the form check names the installed factories.
 `ObservationLedgerTest` (pairing, expiry, bounds), `ConfigurationAsCodeTest` (import, export,
 stable XML names).
+
+## Security review
+
+Date: 2026-12-20. Scope: the service (`crates/jr-events`) and the adapter
+(`java-adapters/jr-events-adapter`, with the parts of `jr-common-adapter` it uses), Native mode
+included, against the [security checklist](../08-security.md#85-security-review-checklist-per-component),
+following the [jr-artifacts review](artifacts.md#security-review). The webhook port is the one
+port of this project that faces the internet.
+
+| Item | Status | Notes |
+|---|---|---|
+| Every read path checks Jenkins permissions in the adapter | Pass (adapter); **Gap (deployment)** (service) | The adapter's only Stapler methods are the configuration's `doCheck*` and `doFillGitlabTokenCredentialsIdItems` (`@POST` with `Jenkins.ADMINISTER`; the fill method shows only the current value to others), `doFillModeItems` (a constant list) and the monitor's reset (`@RequirePOST` with `ADMINISTER`, in `jr-common-adapter`). Views escape by default. The service makes no access decisions: `Subscribe`, `Ack` and `GetStatus` are protected only by mutual TLS. Whoever reaches the gRPC port without it can take over the stream (one subscriber) and acknowledge, that is delete, queued webhooks |
+| Every write path uses a scoped, expiring token | Not applicable | The only write path is a webhook, checked by its provider's signature or token. There is no publish RPC: nothing enters the queue except through the webhook port |
+| No secret or credential in service logs or metrics labels | Pass | Secrets print `<redacted>`; signatures, bodies and tokens are never logged; `X-Gitlab-Token` is never stored, and the adapter adds it from a credential and never logs it. Metric labels are provider, outcome, method and code. Logs and the status page show event type and delivery id, which the provider does not sign; header values are visible ASCII only, so they cannot break a log line |
+| Input size limits on every endpoint | Pass, one open item | Connections (1,024) and the time a connection can be read from (60 s); body 25 MiB with a read timeout; kept headers 16 KiB; concurrent intake 256; JSON read only after the signature check, with serde_json's nesting limit (128); normalised strings 1,024 bytes, at most 8 URLs; queue events and bytes (headers now included); rate-limit and de-duplication tables; `Ack` 10,000 sequences; gRPC message limits. Open: memory for bodies being read before their signature is checked (below) |
+| A caller is authenticated before it holds a bounded resource | **Partly** | An HMAC covers the body, so a body must be read before it can be checked: an unauthenticated sender holds an intake slot and up to 25 MiB of memory for up to the read timeout. GitLab's token is a header and could be checked first. See finding 6 |
+| Data stored under a name that can change | Not applicable | Events are keyed by sequence number only |
+| Path and key validation for storage keys | Pass | Keys are `events/q/<20-digit sequence>`; nothing from a request reaches a key |
+| TLS reviewed; insecure modes need an explicit flag | Pass, one open item | gRPC: plaintext only on loopback or with `allow_plaintext = true` and a warning; TLS without `client_ca_file` warns. The webhook port is plain HTTP by design: TLS ends at the ingress. Open: `NATIVE` over a plaintext adapter connection (finding 5) |
+| `cargo deny` and `cargo audit` clean; Maven check clean | Pass (CI) | No new dependencies. Both run in CI; SpotBugs runs on the adapter |
+| Fuzz target for every parser | Pass | New `webhook_verify` target (signature check and payload normalisation) in the nightly matrix. The config file is not fuzzed: only the operator writes it |
+
+Findings:
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | High | **A sender that hung up during the queue write stopped all delivery.** Hyper drops the request when its connection closes, and with it the write of the reserved queue slot, which then stayed "writing" for ever: delivery stops at an event that is still being written, so every later webhook waited until a restart. GitHub gives up after 10 s; `storage_timeout` is 30 s, so a slow disk was enough, and a replayed delivery could aim for it | **Fixed:** the write and its bookkeeping run on their own task. Tests `a_push_cancelled_mid_write_never_blocks_the_queue`, `a_sender_that_hangs_up_mid_write_never_blocks_delivery` |
+| 2 | Medium | **No header timeout and no connection limit on the webhook port.** `axum::serve` sets neither, so a sender that opens connections and never completes a request keeps them, and their file descriptors, for ever. Enough of them make `accept`, storage writes and the gRPC port fail | **Fixed:** `WebhookListener` caps open connections (`max_webhook_connections`, 1,024) and how long a connection can be read from (`webhook_connection_timeout_secs`, 60 s). Tests `a_connection_that_never_finishes_its_request_is_closed`, `connections_beyond_the_limit_wait_for_a_free_one`. Per-address limits stay with the ingress |
+| 3 | Medium | **A forward that came back to jr-events was lost silently.** The Compatibility section suggests routing the plugin's paths to jr-events in the ingress; the forward base URL defaults to the Jenkins URL, so the adapter's forward went to jr-events again, was answered 200 "duplicate", and was acknowledged although no plugin received it | **Fixed:** jr-events refuses requests that carry `X-Jr-Events-Forwarded` with 421; the adapter counts that as a mismatch and rolls back. Test `a_forwarded_webhook_coming_back_is_refused_as_a_loop` |
+| 4 | Low | **Kept headers were unbounded and not counted against `max_queued_bytes`.** Headers are not signed: a replayed delivery could carry up to hyper's limit (about 400 KiB) of kept headers. With a large payload the record exceeded the gRPC message limit (payload limit + 256 KiB), so `Subscribe` failed on it each time and delivery stopped there (found by reading, not reproduced); and the disk could grow past the byte limit | **Fixed:** kept headers at most 16 KiB (431), counted in `max_queued_bytes`. Tests `oversized_kept_headers_are_refused`, `kept_headers_count_against_the_byte_limit` |
+| 5 | Medium (`NATIVE` only) | **`NATIVE` over a plaintext channel trusts unsigned data.** With `allowPlaintext` to a non-loopback address, whoever can change traffic on that path can inject events, and in `NATIVE` they are fired as `SYSTEM` with no signature check anywhere. In `DELIVER` the plugin's own check would reject them | **Open:** refuse `NATIVE` (fall back to `DELIVER`) unless the channel uses TLS or a loopback address; an owner decision. The form check warns today |
+| 6 | Medium | **Memory for unauthenticated bodies.** 256 intake slots × 25 MiB means up to 6.4 GiB of bodies read before any signature is checked; a sender with enough bandwidth can push a small host out of memory | **Open:** a byte budget for bodies in flight, smaller defaults, or a GitLab token check before the body; the defaults are an owner decision |
+| 7 | Low | **Replay.** De-duplication is by delivery id, which the provider does not sign, and lasts 5 minutes in memory. A captured delivery (repository admins can see recent deliveries at the provider) can be replayed with a new id at any time; in `NATIVE` its event is fired again. The stock endpoints behave the same, and GitHub signs no timestamp | **Open (accepted for stage 1):** no fix exists at this layer for GitHub; record it for providers that sign a timestamp |
+| 8 | Low | **`StockWebhookFilter` counted forged requests.** It recorded every POST to a configured stock path before the plugin checked it, so anyone could post made-up delivery ids: false discrepancies in `OBSERVE`, false double-delivery warnings in `DELIVER`, and a flood (10,000) pushed real entries out of the comparison | **Fixed:** the filter judges after the endpoint answered; refused requests can pair but alone are only counted, with their own bound. Tests `stockRequestsTheEndpointRefusedAreNoDiscrepancy`, `refusedStockRequestsWhileDeliveringAreNoDoubleDelivery`, `refusedStockRequestsPairButAloneAreNoDiscrepancy` |
+| 9 | Low | A webhook secret file readable by group or others started quietly; whoever reads it can sign webhooks, which in `NATIVE` nothing checks again | **Fixed:** a startup warning, as in jr-logd and jr-artifacts. Test `shared_secret_files_are_noticed` |
+| 10 | Low | Storage errors reach the gRPC caller in the status message (for example a path). Callers are the controller (mutual TLS) | Accepted, as in jr-artifacts |
+
+Checked and not an issue:
+
+- **Signature checks.** GitHub (`X-Hub-Signature-256`), Gitea (`X-Gitea-Signature`) and Bitbucket
+  (`X-Hub-Signature`) need `sha256=` where the provider sends it, exactly 32 bytes of hex, and are
+  compared with `verify_slice` (constant time); GitHub's published test vector is pinned. The SHA-1
+  `X-Hub-Signature` of GitHub is never trusted. GitLab's token is compared in constant time except
+  for its length, which reveals only the length of a random token. A provider without a secret is
+  404, and an empty secret file refuses to start. Only the first value of a repeated signature
+  header is checked; the plugin checks its own copy in Forward mode.
+- **Unsigned headers.** The event type and delivery id are headers the providers do not sign. A
+  replay can relabel a signed body, but the plugin endpoints dispatch on the same header, so
+  Native mode adds nothing here.
+- **Native-mode data.** `NativeWebhook` has a package-private constructor and is built only from
+  events that arrived on the gRPC stream, are not `observe_only`, and only in `NATIVE`. Its
+  fields were checked by jr-events: `ref_change` is an enum; repository, ref, head and each of at
+  most 8 repository URLs are at most 1,024 bytes without control characters. URLs are not checked
+  for their scheme; factories must only compare them with configured sources, never fetch them.
+- **`fireNow` as `SYSTEM`.** scm-api runs the listeners as `ACL.SYSTEM2`. That lets an event make
+  any matching multibranch project or organisation folder index, or treat a branch as removed,
+  just as the plugin's endpoint can for a signed webhook; it does not let a factory's caller pick
+  the job beyond what `isMatch` accepts.
+- **Forward mode.** The URL is the configured base and path only; nothing from a webhook reaches
+  it, redirects are not followed, and only `http` and `https` are used, so there is no SSRF from
+  webhook data. Header names are an allow-list per provider, values are visible ASCII (no CR or
+  LF), and hop-by-hop, `Host`, `X-Gitlab-Token` and `X-Jr-Events-Forwarded` from the event are
+  dropped. The GitLab token comes only from the configured credential and goes only to the
+  configured endpoint; plain HTTP to a non-loopback host gets a form warning.
+- **`StockWebhookFilter` never blocks.** It always passes the request on, catches its own errors,
+  and does not read the body. A request carrying `X-Jr-Events-Forwarded` is counted as a forward;
+  a sender gains nothing by adding it. Path variants (`;` parameters, percent-encoding) are not
+  recognised and are simply not counted.
+- **`Subscribe` and `Ack`.** One subscriber; a new one takes over and the old stream ends.
+  Unknown sequences are ignored, so a stale or forged `Ack` cannot remove an event that is not
+  queued. Both rely on mutual TLS for who may call them (table above).
+- **Disk.** The queue is bounded by events and bytes; with headers counted and the normalised
+  fields bounded, a full queue stays within the byte limit plus under 30 KiB per event.
 
 ## Compatibility
 

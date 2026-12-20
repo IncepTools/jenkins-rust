@@ -29,6 +29,22 @@ Status: **Draft**
 | Fingerprint XML | Unsafe deserialisation | Rust treats it as opaque bytes; only Jenkins' XStream (with its allow-lists) deserialises it |
 | Supply chain | Malicious crate | `cargo deny` (advisories, licences, sources), `cargo vet` for new dependencies, pinned `Cargo.lock`, reproducible builds |
 
+**Webhooks in `jr-events` Native mode.** In the adapter's `NATIVE` stage, `jr-events` is the
+**only** signature check. The SCM plugin's endpoint never sees a natively delivered webhook, so
+it cannot check the signature again; the adapter fires the event as `SYSTEM` because it arrived
+over its gRPC channel. Three things follow:
+
+- The provider secrets in `jr-events` are the whole defence against forged events: keep the
+  secret files readable by the service only (it warns otherwise).
+- The gRPC channel is part of the trust boundary. Anyone who can inject events into it, for
+  example on a plaintext connection to a non-loopback address (`allowPlaintext`), can fire SCM
+  events with no signature at all. In `DELIVER` the plugin would still reject them. Use mutual
+  TLS for `NATIVE`. Refusing `NATIVE` over plaintext is an open decision
+  ([jr-events security review](components/events.md#security-review)).
+- What a native event factory reads is bounded and signed, except the headers: the event type
+  and delivery id come from headers the provider does not sign, exactly as for the plugin's own
+  endpoint. Factories should use repository URLs only to compare them with configured sources.
+
 ## 8.3 Token format
 
 > **Open:** this is the target format. `jr-logd` implements a different, service-issued HMAC
