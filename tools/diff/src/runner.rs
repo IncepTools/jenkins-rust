@@ -283,8 +283,8 @@ impl Ctx<'_> {
             return Ok(());
         }
         let (l_resp, r_resp) = tokio::join!(
-            self.send(left, step.method, path),
-            self.send(right, step.method, path)
+            self.send_range(left, step.method, path, step.range.as_deref()),
+            self.send_range(right, step.method, path, step.range.as_deref())
         );
         let (l_resp, r_resp) = (l_resp?, r_resp?);
         sr.left_status = Some(i32::from(l_resp.status().as_u16()));
@@ -420,10 +420,22 @@ impl Ctx<'_> {
         method: Method,
         path: &str,
     ) -> Result<reqwest::Response, String> {
-        self.request(side, method, path)
-            .send()
-            .await
-            .map_err(|e| transport(side.label, &e))
+        self.send_range(side, method, path, None).await
+    }
+
+    /// As [`Self::send`], with an optional `Range` request header (validated by the scenario).
+    async fn send_range(
+        &self,
+        side: &Side,
+        method: Method,
+        path: &str,
+        range: Option<&str>,
+    ) -> Result<reqwest::Response, String> {
+        let mut req = self.request(side, method, path);
+        if let Some(r) = range {
+            req = req.header(reqwest::header::RANGE, r);
+        }
+        req.send().await.map_err(|e| transport(side.label, &e))
     }
 
     /// Gets a crumb from `/crumbIssuer/api/json`, with the session cookie it is bound to. A

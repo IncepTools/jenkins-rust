@@ -30,6 +30,8 @@ pub const MAX_CLI_ARGS: usize = 64;
 pub const MAX_UNTIL_SECS: u64 = 3600;
 /// Shortest poll interval an `until` may ask for.
 pub const MIN_INTERVAL_MS: u64 = 100;
+/// Longest `range` value, in bytes.
+const MAX_RANGE_BYTES: usize = 256;
 
 /// Why a scenario was refused.
 #[derive(Debug, thiserror::Error)]
@@ -147,6 +149,10 @@ pub struct Step {
     /// Poll until a JSON field has a value (HTTP `GET` steps with `body = "json"` only).
     #[serde(default)]
     pub until: Option<Until>,
+    /// `Range` request header for a `GET` step, for example `bytes=0-99` or `bytes=-100`.
+    /// The only request header a scenario can set, so a step can't carry credentials.
+    #[serde(default)]
+    pub range: Option<String>,
 }
 
 impl Step {
@@ -367,6 +373,9 @@ fn check_step(step: &Step) -> Result<(), String> {
             if step.until.is_some() {
                 return Err("until applies to HTTP steps only".into());
             }
+            if step.range.is_some() {
+                return Err("range applies to HTTP steps only".into());
+            }
         }
         _ => return Err("needs exactly one of path and cli".into()),
     }
@@ -376,6 +385,12 @@ fn check_step(step: &Step) -> Result<(), String> {
     for h in &step.headers {
         if reqwest::header::HeaderName::from_bytes(h.as_bytes()).is_err() {
             return Err(format!("bad header name {h:?}"));
+        }
+    }
+    if let Some(r) = &step.range {
+        check_range(r)?;
+        if step.method != Method::Get || step.until.is_some() {
+            return Err("range needs method GET and no until".into());
         }
     }
     if let Some(u) = &step.until {
@@ -397,6 +412,25 @@ fn check_step(step: &Step) -> Result<(), String> {
         if matches!(u.equals, toml::Value::Datetime(_)) {
             return Err("until equals must be a string, number, boolean, array or table".into());
         }
+    }
+    Ok(())
+}
+
+/// A `range` is `bytes=` and then digits, `-` and `,` only (RFC 9110 §14.1.2 byte ranges),
+/// so it is a well-formed header value and nothing else.
+fn check_range(r: &str) -> Result<(), String> {
+    let spec = r
+        .strip_prefix("bytes=")
+        .ok_or_else(|| format!("range {r:?} must start with \"bytes=\""))?;
+    if spec.is_empty()
+        || r.len() > MAX_RANGE_BYTES
+        || !spec
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b'-' || b == b',')
+    {
+        return Err(format!(
+            "range {r:?} must be bytes= then digits, '-' and ',' (at most {MAX_RANGE_BYTES} bytes)"
+        ));
     }
     Ok(())
 }
@@ -545,6 +579,25 @@ reason = "each controller listens on its own port"
             with("timeout_secs = 60", "timeout_secs = 99999"),
             with("timeout_secs = 60", "timeout_secs = 60, interval_ms = 1"),
             with("pointer = \"/building\"", "pointer = \"/*\""),
+            // range: GET only, without until, bytes= and digits only, never on a CLI step.
+            with(
+                "body = \"bytes\"",
+                "body = \"bytes\"\nrange = \"items=0-1\"",
+            ),
+            with("body = \"bytes\"", "body = \"bytes\"\nrange = \"bytes=\""),
+            with(
+                "body = \"bytes\"",
+                "body = \"bytes\"\nrange = \"bytes=0-1\\r\\nAuthorization: x\"",
+            ),
+            with(
+                "body = \"bytes\"",
+                "body = \"bytes\"\nrange = \"bytes=0-1\"\nmethod = \"POST\"",
+            ),
+            with("body = \"json\"", "body = \"json\"\nrange = \"bytes=0-1\""),
+            with(
+                "cli = [\"who-am-i\"]",
+                "cli = [\"who-am-i\"]\nrange = \"bytes=0-1\"",
+            ),
             // A rule is pointer or regex, names real steps, and compiles.
             with(
                 "regex = \"port [0-9]+\"",
@@ -556,6 +609,18 @@ reason = "each controller listens on its own port"
         ];
         for text in cases {
             assert!(Scenario::parse(&text).is_err(), "accepted:\n{text}");
+        }
+    }
+
+    #[test]
+    fn range_is_accepted_on_a_get_step() {
+        for r in ["bytes=0-99", "bytes=-100", "bytes=100-", "bytes=0-0,5-9"] {
+            let text = with(
+                "body = \"bytes\"",
+                &format!("body = \"bytes\"\nrange = \"{r}\""),
+            );
+            let s = Scenario::parse(&text).unwrap();
+            assert_eq!(s.steps[0].range.as_deref(), Some(r));
         }
     }
 

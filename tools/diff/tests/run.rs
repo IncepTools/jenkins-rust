@@ -141,6 +141,14 @@ async fn auth(headers: HeaderMap) -> String {
         .to_owned()
 }
 
+async fn range(headers: HeaderMap) -> String {
+    headers
+        .get("range")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("none")
+        .to_owned()
+}
+
 async fn serve(right: bool) -> String {
     let state = Side {
         right,
@@ -162,6 +170,7 @@ async fn serve(right: bool) -> String {
         .route("/poll", get(poll))
         .route("/never", get(never))
         .route("/auth", get(auth))
+        .route("/range", get(range))
         .with_state(state);
     // Port 0: the OS picks a free ephemeral port.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -437,6 +446,21 @@ async fn credentials_are_sent_and_never_reported() {
     assert!(r.is_equal(), "{}", r.render_text());
     let json = serde_json::to_string(&r).unwrap();
     assert!(!json.contains("dG9r") && !json.contains("tok"), "{json}");
+}
+
+#[tokio::test]
+async fn range_is_sent_to_both_sides() {
+    let r = run(&format!(
+        "{}range = \"bytes=-100\"\n",
+        step("r", "/range", "text")
+    ))
+    .await;
+    assert!(r.is_equal(), "{}", r.render_text());
+    let json = serde_json::to_string(&r).unwrap();
+    assert!(
+        !json.contains("none"),
+        "the Range header was not sent: {json}"
+    );
 }
 
 #[cfg(unix)]
