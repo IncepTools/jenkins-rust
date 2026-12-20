@@ -1,0 +1,2 @@
+# Keep the bytes exactly: this case tests CRLF line endings.
+valid/crlf-and-bom.Jenkinsfile -text
