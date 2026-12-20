@@ -18,8 +18,14 @@ fuzz_target!(|data: &[u8]| {
     let lines = data.iter().filter(|&&b| b == b'\n').count() + 1;
     let mut last = None;
     for d in &report.diagnostics {
-        assert!(d.start.line >= 1 && d.start.line <= lines, "line out of range");
-        assert!(d.end.line >= 1 && d.end.line <= lines, "end line out of range");
+        assert!(
+            d.start.line >= 1 && d.start.line <= lines,
+            "line out of range"
+        );
+        assert!(
+            d.end.line >= 1 && d.end.line <= lines,
+            "end line out of range"
+        );
         assert!(d.start.column >= 1 && d.start <= d.end, "bad range");
         assert!(last.is_none_or(|l| l <= d.start), "not sorted");
         last = Some(d.start);
