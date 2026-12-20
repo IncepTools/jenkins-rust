@@ -9,15 +9,32 @@ import io.github.jenkinsrust.proto.artifacts.v1.ListResponse;
 import io.github.jenkinsrust.proto.artifacts.v1.StatRequest;
 import io.github.jenkinsrust.proto.artifacts.v1.StatResponse;
 import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
+import hudson.Util;
+import hudson.util.DirScanner;
+import hudson.util.FileVisitor;
+import hudson.util.IOUtils;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Serializable;
 import java.net.URI;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.util.VirtualFile;
+import org.apache.tools.zip.Zip64Mode;
+import org.apache.tools.zip.ZipEntry;
+import org.apache.tools.zip.ZipOutputStream;
 
 /**
  * Stage 3 view of a verified build's archive: names, kinds, sizes, listings and bytes come from
@@ -27,16 +44,21 @@ import jenkins.util.VirtualFile;
  * <ul>
  *   <li>Identity ({@link #getName()}, {@link #toURI()}, so {@code equals}) is the stock file's, so
  *       URLs and comparisons are unchanged.</li>
- *   <li>Timestamps, file modes and symbolic links come from the stock archive: the v1 contract does
- *       not carry them.</li>
+ *   <li>Timestamps and file modes come from the stock archive: the v1 contract does not carry
+ *       them.</li>
  *   <li>A path jr-artifacts does not know (for example a file another plugin wrote into the stock
  *       archive directory directly) is looked up in the stock archive.</li>
  *   <li>Any error falls back to the stock archive for that operation, counted in
  *       {@link ArtifactsStats#getReadFallbacks()}.</li>
+ *   <li>{@link #zip} writes the same bytes as the stock archive's {@code zip}: the entries, their
+ *       order, modes and times come from scanning the stock archive exactly as core does, and
+ *       each file's bytes from jr-artifacts.</li>
  * </ul>
  *
  * <p>Only public, unrestricted {@link VirtualFile} methods are overridden; the others keep core's
- * defaults, which are built on these. {@link #toExternalURL()} stays {@code null}: presigned URLs
+ * defaults, which are built on these. Core's symbolic-link and {@code @tmp} handling is in
+ * restricted methods this class cannot override, so this view is used only for archives without
+ * links, {@code @tmp} directories or empty directories ({@link Listing#stockOnlyReason}). {@link #toExternalURL()} stays {@code null}: presigned URLs
  * are an open decision. Never serialized in practice (core runs callables locally for this class).
  */
 final class RustVirtualFile extends VirtualFile {
@@ -216,4 +238,147 @@ final class RustVirtualFile extends VirtualFile {
         ArtifactsStats.get().primaryReads.incrementAndGet();
         return new RangedReadInputStream(conn(), key, path, known.size(), stock::open);
     }
+
+    /**
+     * Writes the same zip as the stock archive's {@code zip} (core {@code VirtualFile.forFile}),
+     * byte for byte: the same {@link DirScanner.Glob} over the stock directory decides the entries
+     * and their order, and each entry is written as core's {@code ZipArchiver} writes it (Unix
+     * mode, time and size of the stock file, directory bit, encoding, Zip64 as needed). Only the
+     * file bytes come from jr-artifacts. The open options are not needed: this view is used only
+     * for archives without symbolic links or {@code @tmp} directories, where they change nothing.
+     *
+     * <p>If jr-artifacts cannot list the directory, the stock archive writes the whole zip; if a
+     * read fails mid-file, that file continues from the stock archive at the same offset.
+     */
+    @Override
+    public int zip(OutputStream outputStream, String includes, String excludes, boolean useDefaultExcludes,
+            String prefix, OpenOption... openOptions) throws IOException {
+        Path dir = Listing.localPath(stock);
+        Map<String, Long> sizes = dir == null || kind() != EntryKind.ENTRY_KIND_DIRECTORY ? null : sizesBelow();
+        if (sizes == null) {
+            return stock.zip(outputStream, includes, excludes, useDefaultExcludes, prefix, openOptions);
+        }
+        String entryPrefix = prefix == null || prefix.isBlank() ? "" : Util.ensureEndsWith(prefix, "/");
+        ZipWriter writer = new ZipWriter(outputStream, entryPrefix, dir, sizes);
+        try (writer) {
+            new DirScanner.Glob(includes, excludes, useDefaultExcludes).scan(dir.toFile(), writer);
+        }
+        return writer.entries;
+    }
+
+    /**
+     * Sizes of every file below this directory, from one recursive List.
+     *
+     * @return paths relative to the archive root, or null if jr-artifacts could not answer
+     */
+    @CheckForNull
+    private Map<String, Long> sizesBelow() {
+        Map<String, Long> out = new HashMap<>();
+        String token = "";
+        try {
+            do {
+                ListResponse page = conn().blocking(null).list(ListRequest.newBuilder()
+                        .setBuild(key.toProto()).setDir(path).setRecursive(true).setPageToken(token).build());
+                if (!page.getArchived()) {
+                    fellBack("List", null);
+                    return null;
+                }
+                for (Entry e : page.getEntriesList()) {
+                    if (e.getKind() == EntryKind.ENTRY_KIND_FILE) {
+                        out.put(e.getName(), e.getSize());
+                    }
+                }
+                if (out.size() > Listing.MAX_FILES) {
+                    fellBack("List", null);
+                    return null;
+                }
+                token = page.getNextPageToken();
+            } while (!token.isEmpty());
+        } catch (StatusRuntimeException e) {
+            fellBack("List", e);
+            return null;
+        }
+        return out;
+    }
+
+    /** Core's {@code ZipArchiver.visit}, with each file's bytes read from jr-artifacts. */
+    private final class ZipWriter extends FileVisitor implements AutoCloseable {
+        private final byte[] buf = new byte[8192];
+        private final ZipOutputStream zip;
+        private final String prefix;
+        private final Path dir;
+        private final Map<String, Long> sizes;
+        int entries;
+
+        ZipWriter(OutputStream out, String prefix, Path dir, Map<String, Long> sizes) {
+            this.prefix = prefix;
+            this.dir = dir;
+            this.sizes = sizes;
+            zip = new ZipOutputStream(out);
+            zip.setEncoding(Charset.defaultCharset().name());
+            zip.setUseZip64(Zip64Mode.AsNeeded);
+        }
+
+        @Override
+        public void visit(File f, String relative) throws IOException {
+            int mode = IOUtils.mode(f);
+            String relativePath = relative.replace('\\', '/');
+            BasicFileAttributes attrs;
+            try {
+                attrs = Files.readAttributes(f.toPath(), BasicFileAttributes.class);
+            } catch (InvalidPathException e) {
+                throw new IOException(e); // as core's Util.fileToPath
+            }
+            if (attrs.isDirectory()) {
+                ZipEntry e = new ZipEntry(prefix + relativePath + '/');
+                e.setExternalAttributes(BITMASK_IS_DIRECTORY);
+                if (mode != -1) {
+                    e.setUnixMode(mode);
+                }
+                e.setTime(attrs.lastModifiedTime().toMillis());
+                zip.putNextEntry(e);
+                zip.closeEntry();
+            } else {
+                ZipEntry e = new ZipEntry(prefix + relativePath);
+                if (mode != -1) {
+                    e.setUnixMode(mode);
+                }
+                e.setTime(attrs.lastModifiedTime().toMillis());
+                e.setSize(attrs.size());
+                try (InputStream in = open(f)) {
+                    zip.putNextEntry(e);
+                    try {
+                        int len;
+                        while ((len = in.read(buf)) >= 0) {
+                            zip.write(buf, 0, len);
+                        }
+                    } finally {
+                        zip.closeEntry();
+                    }
+                }
+            }
+            entries++;
+        }
+
+        /** The file's bytes from jr-artifacts, or from the stock file if jr-artifacts does not hold it. */
+        private InputStream open(File f) throws IOException {
+            String rel = dir.relativize(f.toPath()).toString().replace(File.separatorChar, '/');
+            String archivePath = path.isEmpty() ? rel : path + "/" + rel;
+            Long size = sizes.get(archivePath);
+            if (size == null) {
+                fellBack("List", null);
+                return Files.newInputStream(f.toPath());
+            }
+            ArtifactsStats.get().primaryReads.incrementAndGet();
+            return new RangedReadInputStream(conn(), key, archivePath, size, () -> Files.newInputStream(f.toPath()));
+        }
+
+        @Override
+        public void close() throws IOException {
+            zip.close();
+        }
+    }
+
+    /** Core's {@code ZipArchiver.BITMASK_IS_DIRECTORY}: the MS-DOS directory attribute. */
+    private static final long BITMASK_IS_DIRECTORY = 1 << 4;
 }

@@ -413,6 +413,103 @@ class ArtifactsAdapterTest {
                 unzip(download(b, "*zip*/archive.zip", null)));
     }
 
+    private static byte[] zip(VirtualFile dir, String includes, String prefix) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        dir.zip(out, includes, null, true, prefix);
+        return out.toByteArray();
+    }
+
+    /** The equivalence run found entry order, Unix modes and the directory bit differing. */
+    @Test
+    void primaryZipIsByteForByteTheStockZip() throws Exception {
+        enable(Mode.PRIMARY);
+        FreeStyleBuild b = buildAndSettle(job());
+        VirtualFile root = b.getArtifactManager().root();
+        assertInstanceOf(RustVirtualFile.class, root);
+        VirtualFile stockRoot = new StandardArtifactManager(b).root();
+
+        int reads = fake.reads.get();
+        // As DirectoryBrowserSupport asks: the whole archive with its name as prefix, a glob
+        // without prefix, and a subdirectory. "" scans everything, directories included.
+        assertArrayEquals(zip(stockRoot, "**", "archive"), zip(root, "**", "archive"));
+        assertArrayEquals(zip(stockRoot, "dir/**,*.txt", ""), zip(root, "dir/**,*.txt", ""));
+        assertArrayEquals(zip(stockRoot.child("dir"), "**", "dir"), zip(root.child("dir"), "**", "dir"));
+        assertArrayEquals(zip(stockRoot, "", null), zip(root, "", null));
+        assertTrue(fake.reads.get() > reads, "bytes came from jr-artifacts");
+
+        // Over HTTP, the same build with the adapter on and off.
+        byte[] served = download(b, "*zip*/archive.zip", null);
+        byte[] servedDir = download(b, "dir/*zip*/dir.zip", null);
+        JrArtifactsConfiguration.get().setEnabled(false);
+        assertFalse(b.getArtifactManager().root() instanceof RustVirtualFile);
+        assertArrayEquals(download(b, "*zip*/archive.zip", null), served);
+        assertArrayEquals(download(b, "dir/*zip*/dir.zip", null), servedDir);
+    }
+
+    /** A job that archives symbolic links, as golden case artifact-symlinks does. */
+    private FreeStyleProject symlinkJob() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject("links");
+        p.setAssignedLabel(Label.get("remote"));
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws InterruptedException, IOException {
+                FilePath d = build.getWorkspace().child("follow");
+                d.child("real/target.txt").write("target\n", "UTF-8");
+                d.child("link-inside.txt").symlinkTo("real/target.txt", listener);
+                d.child("link-dir").symlinkTo("real", listener);
+                d.child("link-outside-relative").symlinkTo("../../../../../../../../../../../../etc/hosts", listener);
+                d.child("link-dangling").symlinkTo("missing.txt", listener);
+                return true;
+            }
+        });
+        p.getPublishersList().add(new ArtifactArchiver("follow/**"));
+        return p;
+    }
+
+    private int status(Run<?, ?> b, String rel) throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            return wc.goTo(b.getUrl() + "artifact/" + rel, null).getWebResponse().getStatusCode();
+        }
+    }
+
+    /**
+     * The equivalence run found links missing from the artifact list and a link inside the
+     * archive served where stock answers 404. Core's link handling is in restricted VirtualFile
+     * methods, so such an archive is served from the stock archive.
+     */
+    @Test
+    void primaryArchiveWithSymlinksBehavesLikeStock() throws Exception {
+        enable(Mode.PRIMARY);
+        FreeStyleBuild b = buildAndSettle(symlinkJob());
+        assertEquals(CopyState.State.VERIFIED, state(b));
+
+        List<String> listed = artifactPaths(b);
+        int inside = status(b, "follow/link-inside.txt");
+        int target = status(b, "follow/real/target.txt");
+        byte[] zipped = download(b, "*zip*/archive.zip", null);
+        JrArtifactsConfiguration.get().setEnabled(false);
+        assertEquals(artifactPaths(b), listed);
+        assertEquals(status(b, "follow/link-inside.txt"), inside);
+        assertEquals(status(b, "follow/real/target.txt"), target);
+        assertArrayEquals(download(b, "*zip*/archive.zip", null), zipped);
+        JrArtifactsConfiguration.get().setEnabled(true);
+
+        assertTrue(listed.stream().anyMatch(a -> a.startsWith("follow/link-dangling ")), listed.toString());
+        assertEquals(404, inside);
+        assertEquals(200, target);
+        assertEquals(Boolean.TRUE, CopyState.read(b.getRootDir()).stockOnly);
+        assertFalse(b.getArtifactManager().root() instanceof RustVirtualFile);
+
+        // A state file written before stockOnly was recorded: worked out when first served.
+        CopyState s = CopyState.read(b.getRootDir());
+        s.with(s.state, s.files, s.bytes).write(b.getRootDir());
+        assertNull(CopyState.read(b.getRootDir()).stockOnly);
+        b.getArtifactManager().onLoad(b);
+        assertFalse(b.getArtifactManager().root() instanceof RustVirtualFile);
+    }
+
     @Test
     void primaryFallsBackToStockOnErrors() throws Exception {
         enable(Mode.PRIMARY);

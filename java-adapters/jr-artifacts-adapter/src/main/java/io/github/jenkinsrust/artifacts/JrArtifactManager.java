@@ -22,19 +22,24 @@ import jenkins.util.VirtualFile;
  *       waits for jr-artifacts and never fails because of it.</li>
  *   <li>{@link #root()}: the stock archive in stages 1 and 2 (the very object the stock manager
  *       returns); in stage 3, for a build whose copy was verified, a view served from jr-artifacts
- *       with stock fallback ({@link RustVirtualFile}). With the adapter off, always the stock archive.</li>
+ *       with stock fallback ({@link RustVirtualFile}), unless the archive holds symbolic links,
+ *       {@code @tmp} directories or empty directories ({@link Listing#stockOnlyReason}). With the
+ *       adapter off, always the stock archive.</li>
  *   <li>{@link #delete()}: the stock delete, then the copy is deleted in the background.</li>
  * </ul>
  *
  * <p>Core saves this object in the build's {@code build.xml} as
  * {@code <artifactManager class="io.github.jenkinsrust.artifacts.JrArtifactManager"/>}. It has no
- * saved fields, and its class name must never change. If the plugin is removed, core cannot load the
- * element, uses the stock manager, and the stock archive (always kept) is served.
+ * saved fields (all are transient), and its class name must never change. If the plugin is
+ * removed, core cannot load the element, uses the stock manager, and the stock archive (always
+ * kept) is served.
  */
 public final class JrArtifactManager extends ArtifactManager {
 
     private transient Run<?, ?> build;
     private transient StandardArtifactManager stock;
+    /** {@link #stockOnly} for a state file that does not record it. */
+    private transient volatile Boolean checkedStockOnly;
 
     /** @param build the build */
     public JrArtifactManager(@NonNull Run<?, ?> build) {
@@ -45,6 +50,7 @@ public final class JrArtifactManager extends ArtifactManager {
     public void onLoad(@NonNull Run<?, ?> build) {
         this.build = build;
         this.stock = new StandardArtifactManager(build);
+        this.checkedStockOnly = null;
     }
 
     @Override
@@ -76,7 +82,8 @@ public final class JrArtifactManager extends ArtifactManager {
                 return stockRoot;
             case PRIMARY:
                 CopyState s = ShadowCopier.state(build);
-                if (s != null && s.state == CopyState.State.VERIFIED && ArtifactsConnection.get().isUp()) {
+                if (s != null && s.state == CopyState.State.VERIFIED && ArtifactsConnection.get().isUp()
+                        && !stockOnly(s, stockRoot)) {
                     return new RustVirtualFile(BuildKey.of(s), "", stockRoot);
                 }
                 return stockRoot;
@@ -84,6 +91,24 @@ public final class JrArtifactManager extends ArtifactManager {
             default:
                 return stockRoot;
         }
+    }
+
+    /**
+     * Whether a verified build must still be served from the stock archive (see
+     * {@link Listing#stockOnlyReason}). A state file written before this was recorded is checked
+     * once per load of the build, with local file I/O only. The answer is kept in memory, not
+     * written: a write here could recreate a state file that a concurrent delete just removed.
+     */
+    private boolean stockOnly(CopyState s, VirtualFile stockRoot) {
+        if (s.stockOnly != null) {
+            return s.stockOnly;
+        }
+        Boolean known = checkedStockOnly;
+        if (known == null) {
+            known = Listing.stockOnlyReason(stockRoot) != null;
+            checkedStockOnly = known;
+        }
+        return known;
     }
 
     /** @return the build, for tests */

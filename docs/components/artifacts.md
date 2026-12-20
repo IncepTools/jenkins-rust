@@ -278,7 +278,8 @@ service's limit). The copies of one build run in order, so a later `archive()` o
 replaces the earlier one, as in stock. Before the first copy of a build, the adapter deletes
 anything jr-artifacts holds under the same job name and number (left by a deleted or renamed job).
 A path that is not a regular file inside the stock archive (for example a symbolic link that
-leaves it) is not copied: stock browsing does not show it either.
+dangles or leaves it) is not copied; an archive with such a path is served from the stock archive
+in stage 3 (see below).
 
 **Verification.** When the build is finalized (`RunListener.onFinalized`), the stock archive is
 walked and every file hashed by streaming, and compared with a recursive `List` of the copy (which
@@ -288,13 +289,36 @@ carries the SHA-256 the service computed when it stored the file). The result is
 off, or the controller restarted during the build). Stages 2 and 3 use only `VERIFIED` copies.
 
 **Stage 3 view.** Names, kinds, sizes, listings and bytes come from jr-artifacts. The view's
-identity (`getName`, `toURI`, so `equals`) is the stock file's, so URLs do not change. Timestamps,
-file modes and symbolic links come from the stock archive, because the v1 contract does not carry
-them. A path jr-artifacts does not know is looked up in the stock archive. Files are read in 1 MiB
-windows, one `Read` per window with the per-call deadline, so a slow browser never holds a call
-open; `skip()` moves the offset without reading, which serves ranged downloads. On any error the
-stream switches to the stock file at the same offset. `toExternalURL()` stays `null` (bytes are
-proxied through the controller, see open questions).
+identity (`getName`, `toURI`, so `equals`) is the stock file's, so URLs do not change. Timestamps
+and file modes come from the stock archive, because the v1 contract does not carry them. A path
+jr-artifacts does not know is looked up in the stock archive. Files are read in 1 MiB windows, one
+`Read` per window with the per-call deadline, so a slow browser never holds a call open; `skip()`
+moves the offset without reading, which serves ranged downloads. On any error the stream switches
+to the stock file at the same offset. `toExternalURL()` stays `null` (bytes are proxied through the
+controller, see open questions).
+
+**Zip downloads in stage 3** (`*zip*`) are byte for byte the stock zip. Core's
+`VirtualFile.forFile(...).zip` scans the archive directory with `DirScanner.Glob` (Ant's
+`DirectoryScanner`, in the file system's order) and writes each entry with `ZipArchiver`: Unix mode,
+time and size of the file, the directory bit, the platform file name encoding, Zip64 as needed.
+`RustVirtualFile.zip` runs the same scan over the stock archive directory and writes the entries the
+same way with the same `org.apache.tools.zip` classes; only each file's bytes come from jr-artifacts
+(sizes from one recursive `List`, bytes by `Read`). If that `List` fails, the stock archive writes
+the whole zip.
+
+**Archives the stage 3 view does not serve.** Core handles symbolic links and `@tmp` directories
+in `VirtualFile` methods that are `@Restricted(NoExternalUse.class)` (`hasSymlink`,
+`list(OpenOption...)`, `open(OpenOption...)`, `containsSymLinkChild`, the glob `list` with open
+options), which an adapter may not override. With `DirectoryBrowserSupport`'s default
+`NOFOLLOW_LINKS` they hide links from directory pages, globs and zips and answer 404 for a link,
+while `Run.getArtifacts()` lists every link, dangling or leaving the archive, as an artifact
+(`FileVF.isIllegalSymlink`). And the copy cannot hold a link (it holds the target's bytes, or
+nothing) or an empty directory (directories are implied by file paths). So at verification the
+adapter walks the stock archive without following links, and records `stockOnly=true` in
+`jr-artifacts.properties` if it holds a symbolic link, any other non-regular file, a `@tmp`
+directory or an empty directory. Stage 3 then serves that build from the stock archive, where core's
+own code runs. A state file written by an earlier version has no `stockOnly`; stage 3 then walks
+the archive once per load of the build (local I/O only) and keeps the answer in memory.
 
 **Delete.** `delete()` runs the stock delete, removes the state file at once (so stages 2 and 3
 stop using the copy), and deletes the copy with `Delete` in the background. With the adapter off,
@@ -349,15 +373,12 @@ comparison thread with a queue of 100 (a comparison that cannot be queued is cou
 - A job renamed after its builds were copied keeps its copies under the old name; the state file
   remembers it, so reads and deletes still find them. A new job with the old name starts each
   build from an empty copy.
-- When the stock archive hides symbolic links inside the archive (`NOFOLLOW_LINKS`
-  options in `DirectoryBrowserSupport`), the stage 3 view shows the linked content instead.
-  Confirmed by `jr-diff` (golden case `artifact-symlinks`): stock answers 404, stage 3 answers
-  200. The stage 3 artifact list also leaves out links that dangle or leave the archive, which
-  stock lists.
-- Zip downloads (`*zip*`) in stage 3 differ from stock: `RustVirtualFile` does not override
-  `VirtualFile.zip`, so entries come in a different order, carry no Unix mode, and include links
-  stock leaves out. Contents and times are equal. Found by `jr-diff`; details in
-  [tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md#results-of-the-first-run-2026-12-20).
+- A build whose archive holds a symbolic link, a `@tmp` directory or an empty directory is served
+  from the stock archive in stage 3 (see "Archives the stage 3 view does not serve"). Such builds
+  gain nothing from stage 3 until a contract version can describe links and core's link handling
+  can be reproduced through public methods.
+- Files another plugin writes into the stock archive directory after verification are not in the
+  copy: the stage 3 listing does not show them, although `child()` finds them.
 
 ## Why a Rust service and not just `artifact-manager-s3`?
 

@@ -234,7 +234,8 @@ final class ShadowCopier {
                 VirtualFile vf = stockRoot.child(path);
                 if (!vf.isFile()) {
                     // Not a regular file inside the archive (for example a symbolic link that
-                    // leaves it): stock browsing does not show it either.
+                    // leaves it): the copy cannot hold it, and stage 3 serves such an archive
+                    // from the stock archive (Listing.stockOnlyReason).
                     LOGGER.log(Level.FINE, "not copying {0} of {1}: not a regular file in the stock archive", new Object[] {path, bc.id});
                     continue;
                 }
@@ -323,8 +324,9 @@ final class ShadowCopier {
             }
             SortedMap<String, FileDigest> stock;
             SortedMap<String, FileDigest> copy;
+            VirtualFile stockRoot = new StandardArtifactManager(bc.run).root();
             try {
-                stock = Listing.stock(new StandardArtifactManager(bc.run).root());
+                stock = Listing.stock(stockRoot);
                 copy = Listing.rust(ArtifactsConnection.get(), BuildKey.of(s), bc.traceparent.get());
             } catch (IOException | RuntimeException e) {
                 String why = e instanceof StatusRuntimeException sre
@@ -340,7 +342,11 @@ final class ShadowCopier {
             long files = stock.size();
             long bytes = stock.values().stream().mapToLong(FileDigest::size).sum();
             if (diff == null) {
-                outcome(bc, s.with(CopyState.State.VERIFIED, files, bytes));
+                String stockOnly = Listing.stockOnlyReason(stockRoot);
+                if (stockOnly != null) {
+                    LOGGER.log(Level.FINE, "{0} is served from the stock archive in stage 3: it holds {1}", new Object[] {build, stockOnly});
+                }
+                outcome(bc, s.with(CopyState.State.VERIFIED, files, bytes).withStockOnly(stockOnly != null));
                 ArtifactsStats.get().matched.incrementAndGet();
                 ArtifactsMigrationGuard.get().recordMatch();
             } else {

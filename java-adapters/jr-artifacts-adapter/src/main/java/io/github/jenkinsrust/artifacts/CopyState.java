@@ -21,6 +21,11 @@ import java.util.Properties;
  * still finds its copy under the old name. Stage 2 and 3 use the copy only in state
  * {@link State#VERIFIED}. Deleting the file makes the build use the stock archive only; the stock
  * archive itself is never changed by the adapter.
+ *
+ * <p>{@code stockOnly} is recorded with {@link State#VERIFIED}: true when stage 3 must serve the
+ * stock archive although the copy is verified, because the archive holds entries a view served
+ * from jr-artifacts cannot reproduce ({@link Listing#stockOnlyReason}). Files written before this
+ * property existed lack it ({@code null}); stage 3 then works it out once per load of the build.
  */
 final class CopyState {
 
@@ -43,18 +48,32 @@ final class CopyState {
     final State state;
     final long files;
     final long bytes;
+    /** See the class comment; null when not recorded. */
+    @CheckForNull
+    final Boolean stockOnly;
 
     CopyState(@NonNull String job, long number, @NonNull State state, long files, long bytes) {
+        this(job, number, state, files, bytes, null);
+    }
+
+    private CopyState(String job, long number, State state, long files, long bytes, Boolean stockOnly) {
         this.job = job;
         this.number = number;
         this.state = state;
         this.files = files;
         this.bytes = bytes;
+        this.stockOnly = stockOnly;
+    }
+
+    /** @return this state with another outcome; {@code stockOnly} is not carried over */
+    @NonNull
+    CopyState with(@NonNull State s, long files, long bytes) {
+        return new CopyState(job, number, s, files, bytes, null);
     }
 
     @NonNull
-    CopyState with(@NonNull State s, long files, long bytes) {
-        return new CopyState(job, number, s, files, bytes);
+    CopyState withStockOnly(boolean stockOnly) {
+        return new CopyState(job, number, state, files, bytes, stockOnly);
     }
 
     void write(@NonNull File buildDir) throws IOException {
@@ -64,6 +83,9 @@ final class CopyState {
         p.setProperty("state", state.name());
         p.setProperty("files", Long.toString(files));
         p.setProperty("bytes", Long.toString(bytes));
+        if (stockOnly != null) {
+            p.setProperty("stockOnly", stockOnly.toString());
+        }
         Path target = new File(buildDir, FILE_NAME).toPath();
         Path tmp = Files.createTempFile(buildDir.toPath(), FILE_NAME, ".tmp");
         try {
@@ -91,7 +113,9 @@ final class CopyState {
             State s = State.valueOf(p.getProperty("state", "").toUpperCase(Locale.ROOT));
             long files = Long.parseLong(p.getProperty("files", "0"));
             long bytes = Long.parseLong(p.getProperty("bytes", "0"));
-            return job.isEmpty() || number < 0 ? null : new CopyState(job, number, s, files, bytes);
+            String so = p.getProperty("stockOnly");
+            Boolean stockOnly = so == null ? null : Boolean.valueOf(so.trim());
+            return job.isEmpty() || number < 0 ? null : new CopyState(job, number, s, files, bytes, stockOnly);
         } catch (IOException | RuntimeException e) {
             return null;
         }

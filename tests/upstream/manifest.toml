@@ -42,6 +42,9 @@ tests = [
   { module = "test", class = "hudson.tasks.ArtifactArchiverTest" },
   { module = "test", class = "hudson.model.DirectoryBrowserSupportTest" },
   { module = "test", class = "hudson.model.RunTest" },
+  # The stage 3 view overrides VirtualFile.zip and must write what ZipArchiver writes.
+  { module = "core", class = "jenkins.util.VirtualFileTest" },
+  { module = "core", class = "hudson.util.io.ZipArchiverTest" },
 ]
 external = ["jenkinsci/artifact-manager-s3-plugin: reference implementation and its tests (JEP-202)"]
 

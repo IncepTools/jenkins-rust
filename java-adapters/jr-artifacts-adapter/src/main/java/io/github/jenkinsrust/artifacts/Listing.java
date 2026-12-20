@@ -6,8 +6,19 @@ import io.github.jenkinsrust.proto.artifacts.v1.Entry;
 import io.github.jenkinsrust.proto.artifacts.v1.EntryKind;
 import io.github.jenkinsrust.proto.artifacts.v1.ListRequest;
 import io.github.jenkinsrust.proto.artifacts.v1.ListResponse;
+import hudson.slaves.WorkspaceList;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileVisitResult;
+import java.nio.file.FileVisitOption;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.Map;
@@ -76,6 +87,98 @@ final class Listing {
             token = page.getNextPageToken();
         } while (!token.isEmpty());
         return archived ? out : null;
+    }
+
+    /**
+     * Why the stock archive must be served as it is in stage 3, or null if a view served from
+     * jr-artifacts can behave exactly like it.
+     *
+     * <p>Core treats some entries of an archive specially, through {@code VirtualFile} methods
+     * that are {@code @Restricted(NoExternalUse.class)} and so cannot be overridden by the adapter:
+     * {@code hasSymlink}, {@code list(OpenOption...)}, {@code open(OpenOption...)},
+     * {@code containsSymLinkChild} and the glob {@code list} with open options. With the default
+     * {@code NOFOLLOW_LINKS} of {@code DirectoryBrowserSupport} they hide or refuse symbolic links
+     * and {@code @tmp} directories. And the copy cannot hold a symbolic link (it copies the target's
+     * bytes, or nothing) or an empty directory (directories are implied by file paths). So an
+     * archive with any of these is served from the stock archive, where core's own code runs.
+     *
+     * <p>Walks the stock archive without following links, stopping at the first such entry.
+     *
+     * @param stockRoot the stock archive root, a local directory
+     * @return a short reason, or null if the archive holds only regular files and non-empty
+     *     directories with ordinary names
+     */
+    @CheckForNull
+    static String stockOnlyReason(@NonNull VirtualFile stockRoot) {
+        Path root = localPath(stockRoot);
+        if (root == null) {
+            return "the stock archive is not a local directory";
+        }
+        if (!Files.isDirectory(root)) {
+            return null; // no archive: nothing to serve either way
+        }
+        String[] reason = {null};
+        long[] seen = {0};
+        try {
+            Files.walkFileTree(root, EnumSet.noneOf(FileVisitOption.class), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+                    if (++seen[0] > MAX_FILES) {
+                        reason[0] = "more than " + MAX_FILES + " entries";
+                        return FileVisitResult.TERMINATE;
+                    }
+                    if (dir.equals(root)) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    Path fileName = dir.getFileName();
+                    String name = fileName == null ? "" : fileName.toString();
+                    if (name.length() > WorkspaceList.TMP_DIR_SUFFIX.length() && name.endsWith(WorkspaceList.TMP_DIR_SUFFIX)) {
+                        reason[0] = "a " + WorkspaceList.TMP_DIR_SUFFIX + " directory: " + root.relativize(dir);
+                        return FileVisitResult.TERMINATE;
+                    }
+                    try (DirectoryStream<Path> kids = Files.newDirectoryStream(dir)) {
+                        if (!kids.iterator().hasNext()) {
+                            reason[0] = "an empty directory: " + root.relativize(dir);
+                            return FileVisitResult.TERMINATE;
+                        }
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (++seen[0] > MAX_FILES) {
+                        reason[0] = "more than " + MAX_FILES + " entries";
+                        return FileVisitResult.TERMINATE;
+                    }
+                    if (!attrs.isRegularFile()) {
+                        reason[0] = (attrs.isSymbolicLink() ? "a symbolic link: " : "not a regular file: ") + root.relativize(file);
+                        return FileVisitResult.TERMINATE;
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException e) {
+                    reason[0] = "could not read " + root.relativize(file) + ": " + e;
+                    return FileVisitResult.TERMINATE;
+                }
+            });
+        } catch (IOException | RuntimeException e) {
+            return "could not walk the stock archive: " + e;
+        }
+        return reason[0];
+    }
+
+    /** @return the local path of a {@code VirtualFile.forFile} file, or null */
+    @CheckForNull
+    static Path localPath(@NonNull VirtualFile vf) {
+        try {
+            URI uri = vf.toURI();
+            return "file".equals(uri.getScheme()) ? new File(uri).toPath() : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**
