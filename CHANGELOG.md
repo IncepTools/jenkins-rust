@@ -34,10 +34,6 @@ All notable changes to this project are documented here. The format follows
 - jr-logd keeps the logs of a deleted job, because core does not call `RunListener.onDeleted`
   for the builds of a deleted job; re-running build 1 under the same name loses the copy.
 
-### Added (CI)
-
-- Rust line-coverage minimum: the `coverage` job fails below 89% (measured 89.9%).
-
 ### Fixed (CI)
 
 - Nightly fuzz jobs build for `x86_64-unknown-linux-gnu`. The prebuilt `cargo-fuzz` is a musl
@@ -87,6 +83,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added (CI)
 
+- Rust line-coverage minimum: the `coverage` job fails below 89% (measured 89.9%).
 - `buf lint` and `buf breaking` (against the pull request's base branch) for `proto/`, with a
   root `buf.yaml`.
 
