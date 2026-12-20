@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (jr-jenkinsfile)
+
+- `jr-jenkinsfile` milestone 1 (Phase 2): `jr-jenkinsfile check` validates Jenkinsfiles offline,
+  without a controller, and reports problems as `path:line:column: error[code]: message` or JSON
+  (exit 1 on errors). A hand-written Groovy lexer and error-tolerant parser find unterminated
+  strings and comments and unbalanced brackets in any Pipeline. For Declarative Pipelines, the
+  structure rules of the `pipeline-model-definition` plugin that need no installed plugins:
+  required and allowed sections, `stage` shape, `steps` content, `post` conditions,
+  `environment`, `input`, `matrix`, and `parallel`/`matrix` nesting. Codes and texts are the
+  plugin's message keys, checked against its 2.2293 jars; the remaining unverified details are
+  listed in [the design](docs/components/jenkinsfile.md#as-built-milestone-1). Input is
+  bounded (1 MiB, nesting 128, 500 diagnostics) and fuzzed (`jenkinsfile_check`). No new
+  dependencies.
+
 ### Added (equivalence)
 
 - `jr-diff` (`tools/diff`) runs a scenario against a stock and a migrated controller and reports
