@@ -35,6 +35,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added (jr-jenkinsfile)
 
+- Milestone 2: Jenkinsfiles are checked against a step catalogue (steps and parameters, agent
+  types, `when` conditions, options, triggers, parameter and tool types). The catalogue is
+  exported from a controller by `catalog/export-catalog.groovy` and passed with `--catalog`
+  (repeatable, merged); a built-in copy is used otherwise. Problems are errors with a complete
+  catalogue and warnings otherwise; unknown steps are always warnings, as the controller accepts
+  them. `--format sarif` writes SARIF 2.1.0 for GitHub code scanning. New structural rules came
+  from comparing with the stock Declarative validator, which runs as compose profile
+  `jenkinsfile` (`make jenkinsfile-validate`). jr-jenkinsfile agrees with it on all 35
+  Declarative corpus files and on 401 of the plugin's 416 Declarative test Jenkinsfiles, and is
+  never stricter; recorded verdicts are replayed offline by `tests/controller.rs`.
 - `jr-jenkinsfile` milestone 1 (Phase 2): `jr-jenkinsfile check` validates Jenkinsfiles offline,
   without a controller, and reports problems as `path:line:column: error[code]: message` or JSON
   (exit 1 on errors). A hand-written Groovy lexer and error-tolerant parser find unterminated
