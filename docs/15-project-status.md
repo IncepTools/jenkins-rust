@@ -179,7 +179,6 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | `jr-artifacts`: bytes go through the service and the adapter proxies downloads; presigned direct-to-storage URLs not built (decide before stage 4). Archives over 10,000 files commit in several atomic steps | [artifacts.md](components/artifacts.md) |
 | `jr-artifacts`: path rules reject `\` and control characters, stricter than stock Jenkins on Unix | [artifacts.md](components/artifacts.md) |
 | `jr-fingerprints`: refuse to start with TLS but no client CA (today: warning)? Reject reversed ranges on save? | [fingerprints.md](components/fingerprints.md) |
-| Replace or accept the unmaintained `chrono` and `humantime` | `cargo audit` output |
 | `jr-artifacts`: upload collector and commit lock are per process; with several replicas run the collector on one only, or keep the TTL well above the longest upload | [artifacts.md](components/artifacts.md#cleanup-of-uncommitted-uploads) |
 | `jr-events`: queue is a `BlobStore` on local disk (one replica per data directory), not the SQLite/PostgreSQL in the design; de-duplication ids are in memory only | [events.md](components/events.md) |
 | `jr-events`: provider header and payload field names come from public docs; no recorded deliveries as fixtures yet. GitLab token is not stored, so Forward mode must re-add it | [events.md](components/events.md) |
