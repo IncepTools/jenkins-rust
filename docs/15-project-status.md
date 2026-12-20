@@ -209,7 +209,8 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 16 | Golden jobs and the stock-vs-migrated equivalence stack | ✅ Done (`make equivalence`; 12 of 12 scenarios equal) |
 | 17 | Fix the equivalence findings: artifact zip downloads, symlinks in the artifact list and `follow/`, jr-logd keeping a deleted job's logs | ✅ Done |
 | 18a | Health names registered as NOT_SERVING before the port opens (all four services) | ✅ Done |
-| 18 | Automatic rollback on error rate, latency and version mismatch ([§10.3](10-migration-plan.md)) | In progress |
+| 18 | Automatic rollback on error rate, latency and version mismatch ([§10.3](10-migration-plan.md)) | ✅ Done (all four adapters; latency budget is the §10.7 5 ms estimate until Phase 0 measures one) |
+| 19 | `jr-jenkinsfile` milestone 1 | In progress |
 
 ## 15.6 How to refresh this page
 
