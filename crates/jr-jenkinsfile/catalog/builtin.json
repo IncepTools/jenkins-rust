@@ -1,0 +1,2313 @@
+{
+    "version": 1,
+    "complete": true,
+    "source": {
+        "jenkins": "2.580.3",
+        "plugins": {
+            "antisamy-markup-formatter": "173.v680e3a_b_69ff3",
+            "apache-httpcomponents-client-4-api": "4.5.14-269.vfa_2321039a_83",
+            "apache-httpcomponents-client-5-api": "5.7-214.v2c6ecd1b_09e1",
+            "asm-api": "9.11.1-226.vff833a_e4c58e",
+            "authentication-tokens": "1.144.v5ff4a_5ec5c33",
+            "bootstrap5-api": "5.3.9-1156.va_4c7fef67c56",
+            "bouncycastle-api": "2.30.1.87-312.v7904f076cdfd",
+            "branch-api": "2.1303.v9f3b_95dc329d",
+            "caffeine-api": "3.3.1-214.v18eb_56b_34920",
+            "checks-api": "441.v54e82638ca_71",
+            "cloudbees-folder": "6.1107.v31f8955765c8",
+            "commons-compress-api": "1.28.0-102.v104d2c701f9a_",
+            "commons-lang3-api": "3.21.0-122.v6a_ea_4fd34049",
+            "commons-text-api": "1.15.0-218.va_61573470393",
+            "configuration-as-code": "2160.v83dd55ee0c65",
+            "credentials": "1526.v40935b_b_7199d",
+            "credentials-binding": "728.v902a_273b_8947",
+            "display-url-api": "2.226.vff1391f4a_9c4",
+            "docker-commons": "477.v289085a_b_6896",
+            "docker-workflow": "653.v2f2c08eff0ec",
+            "durable-task": "693.v48cb_3a_dd448a_",
+            "echarts-api": "6.1.0-1392.v4a_7d145e6d11",
+            "font-awesome-api": "7.3.1-1013.v0835a_879ec6d",
+            "git": "5.11.1",
+            "git-client": "6.7.3",
+            "gson-api": "2.15.0-212.v085f60a_8093b_",
+            "instance-identity": "203.v15e81a_1b_7a_38",
+            "ionicons-api": "113.ve4e1b_0b_09616",
+            "jackson-annotations2-api": "2.23-28.v3db_d0f5f2387",
+            "jackson2-api": "2.22.4-449.v4ee9f4ec4123",
+            "jackson3-api": "3.3.1-111.v6000059532de",
+            "jakarta-activation-api": "2.1.4-1",
+            "jakarta-mail-api": "2.1.5-1",
+            "jakarta-xml-bind-api": "4.0.9-19.v2b_a_5b_44d9a_1c",
+            "javax-activation-api": "1.2.0-8",
+            "jaxb": "2.3.9-143.v5979df3304e6",
+            "joda-time-api": "2.15.2-217.veb_c26565f52f",
+            "jquery3-api": "3.8.0-763.vde263c2767db_",
+            "json-api": "20261213-235.v45ea_a_9ef118b_",
+            "junit": "1458.1460.vd53b_087eeb_2c",
+            "lockable-resources": "1636.vdf4b_f07cf3a_0",
+            "mailer": "534.v1b_36f5864073",
+            "matrix-project": "954.v656d2cf610c4",
+            "mina-sshd-api-common": "2.20.1-199.v8ce76b_c93542",
+            "mina-sshd-api-core": "2.20.1-199.v8ce76b_c93542",
+            "nimbus-jose-jwt-api": "10.11.1-19.v408a_c5066329",
+            "okhttp-api": "5.5.0-242.v1482d48d3ea_3",
+            "opentelemetry": "3.1605.v37c3e29857e5",
+            "opentelemetry-api": "1.54.1.104.vec5757c3b_6b_8",
+            "oss-symbols-api": "477.v7197b_eb_3d8b_8",
+            "pipeline-build-step": "609.v509153b_3e9ed",
+            "pipeline-graph-analysis": "254.v0f63a_a_447dca_",
+            "pipeline-groovy-lib": "822.vc95f70dea_db_7",
+            "pipeline-input-step": "569.v0f8e151653c2",
+            "pipeline-milestone-step": "152.v6e22b_8cfc66c",
+            "pipeline-model-api": "2.2296.vdf475b_647b_d8",
+            "pipeline-model-definition": "2.2296.vdf475b_647b_d8",
+            "pipeline-model-extensions": "2.2296.vdf475b_647b_d8",
+            "pipeline-stage-step": "345.va_96187909426",
+            "pipeline-stage-tags-metadata": "2.2296.vdf475b_647b_d8",
+            "pipeline-utility-steps": "3.810.va_7672d206740",
+            "plain-credentials": "199.v9f8e1f741799",
+            "plugin-util-api": "7.1450.v332b_9d8a_c2df",
+            "prism-api": "1.30.0-830.v51e96b_cd8df4",
+            "resource-disposer": "0.25",
+            "scm-api": "732.v830c71a_cfed3",
+            "script-security": "1436.1438.v3dc5ef7d16f2",
+            "snakeyaml-api": "2.7-152.vc672728cf536",
+            "snakeyaml-engine-api": "3.2-18.v885ed7ff698f",
+            "ssh-agent": "436.v00f1f2d49128",
+            "ssh-credentials": "372.va_250881b_08cd",
+            "structs": "362.va_b_695ef4fdf9",
+            "timestamper": "1042.v7996c05c9c96",
+            "variant": "70.va_d9f17f859e0",
+            "woodstox-core-api": "7.3.0-16.v017f30ed004c",
+            "workflow-api": "1429.v7a_1b_efb_a_f7c5",
+            "workflow-basic-steps": "1135.va_71e373564a_3",
+            "workflow-cps": "4408.vea_33348fc2a_f",
+            "workflow-durable-task-step": "1479.v56e587f413a_7",
+            "workflow-job": "1624.ve973eb_34e031",
+            "workflow-multibranch": "842.v3a_b_59b_57b_e6e",
+            "workflow-scm-step": "487.v41313a_96b_65d",
+            "workflow-step-api": "741.v5263d8b_93a_2b_",
+            "workflow-support": "1035.v6a_23b_e298a_5d",
+            "ws-cleanup": "0.49"
+        }
+    },
+    "steps": [
+        {
+            "name": "archive",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "includes",
+                    "required": true
+                },
+                {
+                    "name": "excludes",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "archiveArtifacts",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "artifacts",
+                    "required": true
+                },
+                {
+                    "name": "allowEmptyArchive",
+                    "required": false
+                },
+                {
+                    "name": "caseSensitive",
+                    "required": false
+                },
+                {
+                    "name": "defaultExcludes",
+                    "required": false
+                },
+                {
+                    "name": "excludes",
+                    "required": false
+                },
+                {
+                    "name": "fingerprint",
+                    "required": false
+                },
+                {
+                    "name": "followSymlinks",
+                    "required": false
+                },
+                {
+                    "name": "onlyIfSuccessful",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "bat",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "script",
+                    "required": true
+                },
+                {
+                    "name": "encoding",
+                    "required": false
+                },
+                {
+                    "name": "label",
+                    "required": false
+                },
+                {
+                    "name": "returnStatus",
+                    "required": false
+                },
+                {
+                    "name": "returnStdout",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "build",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "job",
+                    "required": true
+                },
+                {
+                    "name": "parameters",
+                    "required": false
+                },
+                {
+                    "name": "propagate",
+                    "required": false
+                },
+                {
+                    "name": "quietPeriod",
+                    "required": false
+                },
+                {
+                    "name": "wait",
+                    "required": false
+                },
+                {
+                    "name": "waitForStart",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "catchError",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "buildResult",
+                    "required": false
+                },
+                {
+                    "name": "catchInterruptions",
+                    "required": false
+                },
+                {
+                    "name": "message",
+                    "required": false
+                },
+                {
+                    "name": "stageResult",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "checkout",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "scm",
+                    "required": true
+                },
+                {
+                    "name": "changelog",
+                    "required": false
+                },
+                {
+                    "name": "poll",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "cleanWs",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "cleanWhenAborted",
+                    "required": false
+                },
+                {
+                    "name": "cleanWhenFailure",
+                    "required": false
+                },
+                {
+                    "name": "cleanWhenNotBuilt",
+                    "required": false
+                },
+                {
+                    "name": "cleanWhenSuccess",
+                    "required": false
+                },
+                {
+                    "name": "cleanWhenUnstable",
+                    "required": false
+                },
+                {
+                    "name": "cleanupMatrixParent",
+                    "required": false
+                },
+                {
+                    "name": "deleteDirs",
+                    "required": false
+                },
+                {
+                    "name": "disableDeferredWipeout",
+                    "required": false
+                },
+                {
+                    "name": "externalDelete",
+                    "required": false
+                },
+                {
+                    "name": "notFailBuild",
+                    "required": false
+                },
+                {
+                    "name": "patterns",
+                    "required": false
+                },
+                {
+                    "name": "skipWhenFailed",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "compareVersions",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "v1",
+                    "required": true
+                },
+                {
+                    "name": "v2",
+                    "required": true
+                },
+                {
+                    "name": "failIfEmpty",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "deleteDir",
+            "block": false,
+            "parameters": [
+                
+            ]
+        },
+        {
+            "name": "dir",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "path",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "dockerFingerprintFrom",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "dockerfile",
+                    "required": true
+                },
+                {
+                    "name": "image",
+                    "required": true
+                },
+                {
+                    "name": "commandLine",
+                    "required": false
+                },
+                {
+                    "name": "toolName",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "dockerFingerprintRun",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "containerId",
+                    "required": true
+                },
+                {
+                    "name": "toolName",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "echo",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "message",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "envVarsForTool",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "toolId",
+                    "required": true
+                },
+                {
+                    "name": "toolVersion",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "error",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "message",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "fileExists",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "findFiles",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "excludes",
+                    "required": false
+                },
+                {
+                    "name": "glob",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "findLockableResources",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "label",
+                    "required": true
+                },
+                {
+                    "name": "group",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "fingerprint",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "targets",
+                    "required": true
+                },
+                {
+                    "name": "caseSensitive",
+                    "required": false
+                },
+                {
+                    "name": "defaultExcludes",
+                    "required": false
+                },
+                {
+                    "name": "excludes",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "getContext",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "type",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "git",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "url",
+                    "required": true
+                },
+                {
+                    "name": "branch",
+                    "required": false
+                },
+                {
+                    "name": "changelog",
+                    "required": false
+                },
+                {
+                    "name": "credentialsId",
+                    "required": false
+                },
+                {
+                    "name": "poll",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "input",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "message",
+                    "required": true
+                },
+                {
+                    "name": "cancel",
+                    "required": false
+                },
+                {
+                    "name": "id",
+                    "required": false
+                },
+                {
+                    "name": "ok",
+                    "required": false
+                },
+                {
+                    "name": "parameters",
+                    "required": false
+                },
+                {
+                    "name": "submitter",
+                    "required": false
+                },
+                {
+                    "name": "submitterParameter",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "isUnix",
+            "block": false,
+            "parameters": [
+                
+            ]
+        },
+        {
+            "name": "junit",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "testResults",
+                    "required": true
+                },
+                {
+                    "name": "allowEmptyResults",
+                    "required": false
+                },
+                {
+                    "name": "archiveAttachments",
+                    "required": false
+                },
+                {
+                    "name": "checksName",
+                    "required": false
+                },
+                {
+                    "name": "healthScaleFactor",
+                    "required": false
+                },
+                {
+                    "name": "keepLongStdio",
+                    "required": false
+                },
+                {
+                    "name": "keepProperties",
+                    "required": false
+                },
+                {
+                    "name": "keepTestNames",
+                    "required": false
+                },
+                {
+                    "name": "skipMarkingBuildUnstable",
+                    "required": false
+                },
+                {
+                    "name": "skipMarkingStageUnstable",
+                    "required": false
+                },
+                {
+                    "name": "skipOldReports",
+                    "required": false
+                },
+                {
+                    "name": "skipPublishingChecks",
+                    "required": false
+                },
+                {
+                    "name": "stdioRetention",
+                    "required": false
+                },
+                {
+                    "name": "testDataPublishers",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "library",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "identifier",
+                    "required": true
+                },
+                {
+                    "name": "changelog",
+                    "required": false
+                },
+                {
+                    "name": "retriever",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "libraryResource",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "resource",
+                    "required": true
+                },
+                {
+                    "name": "encoding",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "load",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "path",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "lock",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "resource",
+                    "required": true
+                },
+                {
+                    "name": "candidates",
+                    "required": false
+                },
+                {
+                    "name": "extra",
+                    "required": false
+                },
+                {
+                    "name": "group",
+                    "required": false
+                },
+                {
+                    "name": "inversePrecedence",
+                    "required": false
+                },
+                {
+                    "name": "label",
+                    "required": false
+                },
+                {
+                    "name": "onCancelDelay",
+                    "required": false
+                },
+                {
+                    "name": "onReleaseDelay",
+                    "required": false
+                },
+                {
+                    "name": "priority",
+                    "required": false
+                },
+                {
+                    "name": "quantity",
+                    "required": false
+                },
+                {
+                    "name": "reason",
+                    "required": false
+                },
+                {
+                    "name": "resourceSelectStrategy",
+                    "required": false
+                },
+                {
+                    "name": "serverId",
+                    "required": false
+                },
+                {
+                    "name": "shareId",
+                    "required": false
+                },
+                {
+                    "name": "skipIfLocked",
+                    "required": false
+                },
+                {
+                    "name": "timeoutForAllocateResource",
+                    "required": false
+                },
+                {
+                    "name": "timeoutUnit",
+                    "required": false
+                },
+                {
+                    "name": "variable",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "mail",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "subject",
+                    "required": true
+                },
+                {
+                    "name": "body",
+                    "required": true
+                },
+                {
+                    "name": "bcc",
+                    "required": false
+                },
+                {
+                    "name": "cc",
+                    "required": false
+                },
+                {
+                    "name": "charset",
+                    "required": false
+                },
+                {
+                    "name": "from",
+                    "required": false
+                },
+                {
+                    "name": "mimeType",
+                    "required": false
+                },
+                {
+                    "name": "replyTo",
+                    "required": false
+                },
+                {
+                    "name": "to",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "md5",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "milestone",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "ordinal",
+                    "required": true
+                },
+                {
+                    "name": "label",
+                    "required": false
+                },
+                {
+                    "name": "unsafe",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "node",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "label",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "nodesByLabel",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "label",
+                    "required": true
+                },
+                {
+                    "name": "offline",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "parallel",
+            "block": false,
+            "parameters": null
+        },
+        {
+            "name": "powershell",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "script",
+                    "required": true
+                },
+                {
+                    "name": "encoding",
+                    "required": false
+                },
+                {
+                    "name": "label",
+                    "required": false
+                },
+                {
+                    "name": "returnStatus",
+                    "required": false
+                },
+                {
+                    "name": "returnStdout",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "prependToFile",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                },
+                {
+                    "name": "content",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "properties",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "properties",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "publishChecks",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "actions",
+                    "required": false
+                },
+                {
+                    "name": "annotations",
+                    "required": false
+                },
+                {
+                    "name": "conclusion",
+                    "required": false
+                },
+                {
+                    "name": "detailsURL",
+                    "required": false
+                },
+                {
+                    "name": "name",
+                    "required": false
+                },
+                {
+                    "name": "status",
+                    "required": false
+                },
+                {
+                    "name": "summary",
+                    "required": false
+                },
+                {
+                    "name": "text",
+                    "required": false
+                },
+                {
+                    "name": "title",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "pwd",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "tmp",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "pwsh",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "script",
+                    "required": true
+                },
+                {
+                    "name": "encoding",
+                    "required": false
+                },
+                {
+                    "name": "label",
+                    "required": false
+                },
+                {
+                    "name": "returnStatus",
+                    "required": false
+                },
+                {
+                    "name": "returnStdout",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "readCSV",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "format",
+                    "required": false
+                },
+                {
+                    "name": "text",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "readFile",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                },
+                {
+                    "name": "encoding",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "readJSON",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "returnPojo",
+                    "required": false
+                },
+                {
+                    "name": "text",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "readManifest",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "text",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "readMavenPom",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "readProperties",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "charset",
+                    "required": false
+                },
+                {
+                    "name": "defaults",
+                    "required": false
+                },
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "interpolate",
+                    "required": false
+                },
+                {
+                    "name": "text",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "readScmFile",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "scm",
+                    "required": true
+                },
+                {
+                    "name": "version",
+                    "required": true
+                },
+                {
+                    "name": "path",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "readTOML",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "text",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "readTrusted",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "path",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "readYaml",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "codePointLimit",
+                    "required": false
+                },
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "maxAliasesForCollections",
+                    "required": false
+                },
+                {
+                    "name": "text",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "resolveScm",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "source",
+                    "required": true
+                },
+                {
+                    "name": "targets",
+                    "required": true
+                },
+                {
+                    "name": "ignoreErrors",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "retry",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "count",
+                    "required": true
+                },
+                {
+                    "name": "conditions",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "script",
+            "block": true,
+            "parameters": [
+                
+            ]
+        },
+        {
+            "name": "setSpanAttributes",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "spanAttributes",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "sh",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "script",
+                    "required": true
+                },
+                {
+                    "name": "encoding",
+                    "required": false
+                },
+                {
+                    "name": "label",
+                    "required": false
+                },
+                {
+                    "name": "returnStatus",
+                    "required": false
+                },
+                {
+                    "name": "returnStdout",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "sha1",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "sha256",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "sleep",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "time",
+                    "required": true
+                },
+                {
+                    "name": "unit",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "sshagent",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "credentials",
+                    "required": true
+                },
+                {
+                    "name": "executable",
+                    "required": false
+                },
+                {
+                    "name": "hostKeyVerification",
+                    "required": false
+                },
+                {
+                    "name": "ignoreMissing",
+                    "required": false
+                },
+                {
+                    "name": "timeoutMinutes",
+                    "required": false
+                },
+                {
+                    "name": "usernameVariable",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "stage",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "name",
+                    "required": true
+                },
+                {
+                    "name": "concurrency",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "stash",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "name",
+                    "required": true
+                },
+                {
+                    "name": "allowEmpty",
+                    "required": false
+                },
+                {
+                    "name": "excludes",
+                    "required": false
+                },
+                {
+                    "name": "includes",
+                    "required": false
+                },
+                {
+                    "name": "useDefaultExcludes",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "step",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "delegate",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "tar",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "archive",
+                    "required": false
+                },
+                {
+                    "name": "compress",
+                    "required": false
+                },
+                {
+                    "name": "defaultExcludes",
+                    "required": false
+                },
+                {
+                    "name": "dir",
+                    "required": false
+                },
+                {
+                    "name": "exclude",
+                    "required": false
+                },
+                {
+                    "name": "glob",
+                    "required": false
+                },
+                {
+                    "name": "overwrite",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "tee",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "timeout",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "time",
+                    "required": true
+                },
+                {
+                    "name": "activity",
+                    "required": false
+                },
+                {
+                    "name": "unit",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "timestamps",
+            "block": true,
+            "parameters": [
+                
+            ]
+        },
+        {
+            "name": "tool",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "name",
+                    "required": true
+                },
+                {
+                    "name": "type",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "touch",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                },
+                {
+                    "name": "timestamp",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "unarchive",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "mapping",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "unstable",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "message",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "unstash",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "name",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "untar",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "dir",
+                    "required": false
+                },
+                {
+                    "name": "glob",
+                    "required": false
+                },
+                {
+                    "name": "keepPermissions",
+                    "required": false
+                },
+                {
+                    "name": "quiet",
+                    "required": false
+                },
+                {
+                    "name": "test",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "unzip",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "zipFile",
+                    "required": true
+                },
+                {
+                    "name": "charset",
+                    "required": false
+                },
+                {
+                    "name": "dir",
+                    "required": false
+                },
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "glob",
+                    "required": false
+                },
+                {
+                    "name": "quiet",
+                    "required": false
+                },
+                {
+                    "name": "read",
+                    "required": false
+                },
+                {
+                    "name": "test",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "updateLock",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "addLabels",
+                    "required": false
+                },
+                {
+                    "name": "createResource",
+                    "required": false
+                },
+                {
+                    "name": "deleteResource",
+                    "required": false
+                },
+                {
+                    "name": "disabledCause",
+                    "required": false
+                },
+                {
+                    "name": "removeLabels",
+                    "required": false
+                },
+                {
+                    "name": "resource",
+                    "required": false
+                },
+                {
+                    "name": "setLabels",
+                    "required": false
+                },
+                {
+                    "name": "setNote",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "validateDeclarativePipeline",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "path",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "verifyMd5",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                },
+                {
+                    "name": "hash",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "verifySha1",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                },
+                {
+                    "name": "hash",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "verifySha256",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                },
+                {
+                    "name": "hash",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "waitForBuild",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "runId",
+                    "required": true
+                },
+                {
+                    "name": "propagate",
+                    "required": false
+                },
+                {
+                    "name": "propagateAbort",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "waitUntil",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "initialRecurrencePeriod",
+                    "required": false
+                },
+                {
+                    "name": "quiet",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "warnError",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "message",
+                    "required": true
+                },
+                {
+                    "name": "catchInterruptions",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "withChecks",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "name",
+                    "required": true
+                },
+                {
+                    "name": "detailsURL",
+                    "required": false
+                },
+                {
+                    "name": "includeStage",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "withContext",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "context",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "withCredentials",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "bindings",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "withDockerContainer",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "image",
+                    "required": true
+                },
+                {
+                    "name": "args",
+                    "required": false
+                },
+                {
+                    "name": "toolName",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "withDockerRegistry",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "registry",
+                    "required": true
+                },
+                {
+                    "name": "toolName",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "withDockerServer",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "server",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "withEnv",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "overrides",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "withNewSpan",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "label",
+                    "required": true
+                },
+                {
+                    "name": "attributes",
+                    "required": false
+                },
+                {
+                    "name": "setAttributesOnlyOnParent",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "withOpenTestReporting",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "allowEmptyResults",
+                    "required": false
+                },
+                {
+                    "name": "archiveAttachments",
+                    "required": false
+                },
+                {
+                    "name": "checksName",
+                    "required": false
+                },
+                {
+                    "name": "healthScaleFactor",
+                    "required": false
+                },
+                {
+                    "name": "javaToolOptions",
+                    "required": false
+                },
+                {
+                    "name": "keepLongStdio",
+                    "required": false
+                },
+                {
+                    "name": "keepProperties",
+                    "required": false
+                },
+                {
+                    "name": "keepTestNames",
+                    "required": false
+                },
+                {
+                    "name": "liveUpdateInterval",
+                    "required": false
+                },
+                {
+                    "name": "skipMarkingBuildUnstable",
+                    "required": false
+                },
+                {
+                    "name": "skipMarkingStageUnstable",
+                    "required": false
+                },
+                {
+                    "name": "skipOldReports",
+                    "required": false
+                },
+                {
+                    "name": "skipPublishingChecks",
+                    "required": false
+                },
+                {
+                    "name": "stdioRetention",
+                    "required": false
+                },
+                {
+                    "name": "testDataPublishers",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "withSpanAttribute",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "key",
+                    "required": false
+                },
+                {
+                    "name": "target",
+                    "required": false
+                },
+                {
+                    "name": "type",
+                    "required": false
+                },
+                {
+                    "name": "value",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "withSpanAttributes",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "spanAttributes",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "wrap",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "delegate",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "writeCSV",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                },
+                {
+                    "name": "records",
+                    "required": true
+                },
+                {
+                    "name": "format",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "writeFile",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "file",
+                    "required": true
+                },
+                {
+                    "name": "text",
+                    "required": true
+                },
+                {
+                    "name": "encoding",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "writeJSON",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "json",
+                    "required": true
+                },
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "pretty",
+                    "required": false
+                },
+                {
+                    "name": "returnText",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "writeMavenPom",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "model",
+                    "required": true
+                },
+                {
+                    "name": "file",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "writeTOML",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "toml",
+                    "required": true
+                },
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "returnText",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "writeYaml",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "charset",
+                    "required": false
+                },
+                {
+                    "name": "data",
+                    "required": false
+                },
+                {
+                    "name": "datas",
+                    "required": false
+                },
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "overwrite",
+                    "required": false
+                },
+                {
+                    "name": "returnText",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "ws",
+            "block": true,
+            "parameters": [
+                {
+                    "name": "dir",
+                    "required": true
+                }
+            ]
+        },
+        {
+            "name": "zip",
+            "block": false,
+            "parameters": [
+                {
+                    "name": "zipFile",
+                    "required": true
+                },
+                {
+                    "name": "archive",
+                    "required": false
+                },
+                {
+                    "name": "defaultExcludes",
+                    "required": false
+                },
+                {
+                    "name": "dir",
+                    "required": false
+                },
+                {
+                    "name": "exclude",
+                    "required": false
+                },
+                {
+                    "name": "file",
+                    "required": false
+                },
+                {
+                    "name": "glob",
+                    "required": false
+                },
+                {
+                    "name": "overwrite",
+                    "required": false
+                }
+            ]
+        }
+    ],
+    "agentTypes": [
+        {
+            "name": "any",
+            "parameters": [
+                
+            ]
+        },
+        {
+            "name": "docker",
+            "parameters": [
+                {
+                    "name": "image",
+                    "required": true
+                },
+                {
+                    "name": "alwaysPull",
+                    "required": false
+                },
+                {
+                    "name": "args",
+                    "required": false
+                },
+                {
+                    "name": "containerPerStageRoot",
+                    "required": false
+                },
+                {
+                    "name": "customWorkspace",
+                    "required": false
+                },
+                {
+                    "name": "label",
+                    "required": false
+                },
+                {
+                    "name": "registryCredentialsId",
+                    "required": false
+                },
+                {
+                    "name": "registryUrl",
+                    "required": false
+                },
+                {
+                    "name": "reuseNode",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "dockerfile",
+            "parameters": [
+                {
+                    "name": "additionalBuildArgs",
+                    "required": false
+                },
+                {
+                    "name": "args",
+                    "required": false
+                },
+                {
+                    "name": "containerPerStageRoot",
+                    "required": false
+                },
+                {
+                    "name": "customWorkspace",
+                    "required": false
+                },
+                {
+                    "name": "dir",
+                    "required": false
+                },
+                {
+                    "name": "filename",
+                    "required": false
+                },
+                {
+                    "name": "label",
+                    "required": false
+                },
+                {
+                    "name": "registryCredentialsId",
+                    "required": false
+                },
+                {
+                    "name": "registryUrl",
+                    "required": false
+                },
+                {
+                    "name": "reuseNode",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "label",
+            "parameters": [
+                {
+                    "name": "label",
+                    "required": true
+                },
+                {
+                    "name": "customWorkspace",
+                    "required": false
+                },
+                {
+                    "name": "retries",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "node",
+            "parameters": [
+                {
+                    "name": "label",
+                    "required": true
+                },
+                {
+                    "name": "customWorkspace",
+                    "required": false
+                },
+                {
+                    "name": "retries",
+                    "required": false
+                }
+            ]
+        },
+        {
+            "name": "none",
+            "parameters": [
+                
+            ]
+        }
+    ],
+    "whenConditions": [
+        "allOf",
+        "anyOf",
+        "branch",
+        "buildingTag",
+        "changeRequest",
+        "changelog",
+        "changeset",
+        "environment",
+        "equals",
+        "expression",
+        "isRestartedRun",
+        "not",
+        "tag",
+        "triggeredBy"
+    ],
+    "options": [
+        "buildDiscarder",
+        "catchError",
+        "checkoutToSubdirectory",
+        "disableConcurrentBuilds",
+        "disableRestartFromStage",
+        "disableResume",
+        "durabilityHint",
+        "lock",
+        "newContainerPerStage",
+        "overrideIndexTriggers",
+        "parallelsAlwaysFailFast",
+        "preserveStashes",
+        "quietPeriod",
+        "rateLimitBuilds",
+        "retry",
+        "script",
+        "skipDefaultCheckout",
+        "skipStagesAfterUnstable",
+        "timeout",
+        "timestamps",
+        "waitUntil",
+        "warnError",
+        "withChecks",
+        "withContext",
+        "withCredentials",
+        "withEnv",
+        "withNewSpan",
+        "withSpanAttributes",
+        "wrap",
+        "ws"
+    ],
+    "stageOptions": [
+        "catchError",
+        "checkoutToSubdirectory",
+        "lock",
+        "retry",
+        "script",
+        "skipDefaultCheckout",
+        "timeout",
+        "timestamps",
+        "waitUntil",
+        "warnError",
+        "withChecks",
+        "withContext",
+        "withCredentials",
+        "withEnv",
+        "withNewSpan",
+        "withSpanAttributes",
+        "wrap",
+        "ws"
+    ],
+    "triggers": [
+        "upstream",
+        "cron",
+        "pollSCM"
+    ],
+    "parameterTypes": [
+        "booleanParam",
+        "choice",
+        "credentials",
+        "file",
+        "text",
+        "password",
+        "run",
+        "string"
+    ],
+    "tools": [
+        {
+            "name": "dockerTool",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "org.jenkinsci.plugins.docker.commons.tools.DockerTool",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "git",
+            "installations": [
+                "Default"
+            ]
+        },
+        {
+            "name": "hudson.plugins.git.GitTool",
+            "installations": [
+                "Default"
+            ]
+        },
+        {
+            "name": "jdk",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "hudson.model.JDK",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "jgit",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "org.jenkinsci.plugins.gitclient.JGitTool",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "jgitapache",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "org.jenkinsci.plugins.gitclient.JGitApacheTool",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "maven",
+            "installations": [
+                
+            ]
+        },
+        {
+            "name": "hudson.tasks.Maven$MavenInstallation",
+            "installations": [
+                
+            ]
+        }
+    ]
+}
+

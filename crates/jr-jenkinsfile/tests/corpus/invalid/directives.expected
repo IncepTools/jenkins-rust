@@ -1,0 +1,10 @@
+kind: declarative
+invalid/directives.Jenkinsfile:4:5: error[ModelParser.ExpectedLibrary]: Expected a "lib(...)" but got 'not a lib call'
+invalid/directives.Jenkinsfile:8:5: error[ModelValidatorImpl.DuplicateOptionName]: Duplicate option name: "timestamps"
+invalid/directives.Jenkinsfile:11:9: error[ModelParser.CannotHaveBlocks]: Options definitions cannot have blocks
+invalid/directives.Jenkinsfile:14:9: error[ModelParser.MapNotAllowed]: Triggers cannot be defined as maps
+invalid/directives.Jenkinsfile:15:14: error[ModelParser.MethodCallWithClosure]: Method call arguments
+invalid/directives.Jenkinsfile:18:9: error[ModelValidatorImpl.MixedNamedAndUnnamedParameters]: Cannot mix named and unnamed arguments
+invalid/directives.Jenkinsfile:21:9: error[ModelParser.ExpectedTool]: Expected to find ‘someTool "someVersion"’
+invalid/directives.Jenkinsfile:25:13: error[Parser.MultipleOfSection]: Multiple occurrences of the message section
+invalid/directives.Jenkinsfile:34:5: error[ModelValidatorImpl.EmptySection]: post can not be empty

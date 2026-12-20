@@ -1,0 +1,5 @@
+kind: declarative
+invalid/when-nesting.Jenkinsfile:7:17: error[ModelValidatorImpl.NestedWhenWithoutChildren]: Nested when condition "allOf" requires at least one child condition.
+invalid/when-nesting.Jenkinsfile:8:17: error[ModelValidatorImpl.NestedWhenWrongChildrenCount]: Nested when condition "not" requires exactly 1 child condition(s).
+invalid/when-nesting.Jenkinsfile:12:17: error[ModelValidatorImpl.NestedWhenNoArgs]: No additional arguments are allowed for children when condition "anyOf".
+invalid/when-nesting.Jenkinsfile:15:17: error[ModelValidatorImpl.NoNestedWhenAllowed]: No children when conditions are allowed for when condition "branch".

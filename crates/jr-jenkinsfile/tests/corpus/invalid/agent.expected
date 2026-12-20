@@ -1,5 +1,5 @@
 kind: declarative
 invalid/agent.Jenkinsfile:2:5: error[ModelParser.InvalidAgent]: Only "agent none", "agent any" or "agent {...}" are allowed.
 invalid/agent.Jenkinsfile:5:13: error[ModelParser.OneAgentMax]: Only one agent type is allowed per agent section
-invalid/agent.Jenkinsfile:12:13: error[ModelValidatorImpl.NoAgentType]: No agent type specified. Must be one of [any, label, node, none]
+invalid/agent.Jenkinsfile:12:13: error[ModelParser.ExpectedAgent]: Expected an agent
 invalid/agent.Jenkinsfile:16:13: error[ModelParser.NoArgForAgent]: No argument for agent

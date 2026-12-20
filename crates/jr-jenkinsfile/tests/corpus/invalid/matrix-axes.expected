@@ -1,0 +1,8 @@
+kind: declarative
+invalid/matrix-axes.Jenkinsfile:10:41: error[ModelValidatorImpl.DuplicateAxisValue]: Duplicate axis value: "linux"
+invalid/matrix-axes.Jenkinsfile:13:30: error[ModelValidatorImpl.DuplicateAxisName]: Duplicate axis name: "OS"
+invalid/matrix-axes.Jenkinsfile:17:30: error[ModelValidatorImpl.InvalidIdentifierInEnv]: "HY-PHEN" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only letters, numbers or underscores.
+invalid/matrix-axes.Jenkinsfile:20:21: error[ModelValidatorImpl.RequiredSection]: Missing required section "name"
+invalid/matrix-axes.Jenkinsfile:24:30: error[ModelParser.ExpectedStringLiteral]: Expected string literal
+invalid/matrix-axes.Jenkinsfile:29:21: error[ModelValidatorImpl.NoAxes]: No axis directives specified
+invalid/matrix-axes.Jenkinsfile:31:25: error[ModelParser.MatrixExcludeAxisValuesOrNotValues]: Exclude axis must contain either "values" or "notValues"

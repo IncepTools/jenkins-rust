@@ -53,8 +53,8 @@ pub struct Position {
 ///
 /// `code` is stable. Codes that start with `ModelParser.`, `ModelValidatorImpl.` or `Parser.`
 /// are the message keys of the `pipeline-model-definition` plugin's validator, and the message
-/// uses that key's text. Codes that start with `jr.` are this tool's own (Groovy syntax and
-/// input limits).
+/// uses that key's text. Codes that start with `jr.` are this tool's own (Groovy syntax, input
+/// limits, and the step catalogue).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
     /// Error or warning.
@@ -86,8 +86,18 @@ pub(crate) struct Sink {
 
 impl Sink {
     pub(crate) fn error(&mut self, code: &'static str, span: Span, message: impl Into<String>) {
+        self.push(Severity::Error, code, span, message);
+    }
+
+    pub(crate) fn push(
+        &mut self,
+        severity: Severity,
+        code: &'static str,
+        span: Span,
+        message: impl Into<String>,
+    ) {
         self.diags.push(RawDiag {
-            severity: Severity::Error,
+            severity,
             code,
             message: message.into(),
             span,

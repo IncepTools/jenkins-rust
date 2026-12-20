@@ -113,3 +113,208 @@ fn unreadable_file_exits_two_and_still_checks_the_rest() {
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("reading does-not-exist.Jenkinsfile"), "{err}");
 }
+
+/// Checks the parts of SARIF 2.1.0 that GitHub code scanning requires, and that every
+/// result's rule and location are consistent.
+fn assert_sarif_structure(v: &serde_json::Value) {
+    assert_eq!(v["version"], "2.1.0");
+    assert_eq!(
+        v["$schema"],
+        "https://json.schemastore.org/sarif-2.1.0.json"
+    );
+    let runs = v["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 1);
+    let run = &runs[0];
+    let driver = &run["tool"]["driver"];
+    assert_eq!(driver["name"], "jr-jenkinsfile");
+    assert!(driver["version"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(
+        driver["informationUri"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://")
+    );
+    assert_eq!(run["columnKind"], "unicodeCodePoints");
+    let rules = driver["rules"].as_array().unwrap();
+    let mut ids: Vec<&str> = rules.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    for r in rules {
+        assert!(r["shortDescription"]["text"].as_str().is_some());
+        assert!(matches!(
+            r["defaultConfiguration"]["level"].as_str().unwrap(),
+            "error" | "warning"
+        ));
+    }
+    let count = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), count, "rule ids are unique");
+    for result in run["results"].as_array().unwrap() {
+        let id = result["ruleId"].as_str().unwrap();
+        let index = usize::try_from(result["ruleIndex"].as_u64().unwrap()).unwrap();
+        assert_eq!(rules[index]["id"], id, "ruleIndex points at ruleId");
+        assert!(matches!(
+            result["level"].as_str().unwrap(),
+            "error" | "warning" | "note" | "none"
+        ));
+        assert_ne!(result["message"]["text"].as_str().unwrap(), "");
+        let locations = result["locations"].as_array().unwrap();
+        assert_eq!(locations.len(), 1);
+        let physical = &locations[0]["physicalLocation"];
+        let uri = physical["artifactLocation"]["uri"].as_str().unwrap();
+        assert!(!uri.is_empty() && !uri.contains('\\') && !uri.contains(' '));
+        let region = &physical["region"];
+        let n = |k: &str| region[k].as_u64().unwrap();
+        assert!(n("startLine") >= 1 && n("startColumn") >= 1);
+        assert!(n("endLine") >= n("startLine"));
+        if n("endLine") == n("startLine") {
+            assert!(n("endColumn") >= n("startColumn"));
+        }
+    }
+}
+
+#[test]
+fn sarif_has_rules_results_and_regions() {
+    let valid = corpus("valid/minimal.Jenkinsfile");
+    let invalid = corpus("invalid/step-arguments.Jenkinsfile");
+    let out = run(
+        &[
+            "check",
+            "--format",
+            "sarif",
+            valid.to_str().unwrap(),
+            invalid.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_sarif_structure(&v);
+    let results = v["runs"][0]["results"].as_array().unwrap();
+    // Same diagnostics as the text report, in the same order.
+    let text = run(&["check", invalid.to_str().unwrap()], None);
+    let lines = String::from_utf8(text.stdout).unwrap();
+    assert_eq!(results.len(), lines.lines().count());
+    let first = &results[0];
+    assert_eq!(
+        first["ruleId"],
+        "ModelValidatorImpl.TooManyUnnamedParameters"
+    );
+    assert_eq!(first["level"], "warning");
+    let region = &first["locations"][0]["physicalLocation"]["region"];
+    assert_eq!(region["startLine"], 7);
+    assert_eq!(region["startColumn"], 17);
+    assert_eq!(region["endLine"], 7);
+    assert_eq!(region["endColumn"], 19);
+    assert!(
+        first["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("invalid/step-arguments.Jenkinsfile")
+    );
+    assert!(results.iter().any(|r| r["level"] == "error"));
+}
+
+#[test]
+fn sarif_for_clean_files_has_no_results() {
+    let valid = corpus("valid/minimal.Jenkinsfile");
+    let out = run(
+        &["check", "--format", "sarif", valid.to_str().unwrap()],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_sarif_structure(&v);
+    assert_eq!(v["runs"][0]["results"], serde_json::json!([]));
+    assert_eq!(
+        v["runs"][0]["tool"]["driver"]["rules"],
+        serde_json::json!([])
+    );
+}
+
+#[test]
+fn sarif_reports_omitted_diagnostics_as_a_notification() {
+    let many = "pipeline {\n  agent any\n".to_owned() + &"  foo\n".repeat(600) + "}\n";
+    let out = run(&["check", "--format", "sarif", "-"], Some(many.as_bytes()));
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_sarif_structure(&v);
+    let notes = v["runs"][0]["invocations"][0]["toolExecutionNotifications"]
+        .as_array()
+        .unwrap();
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0]["message"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("more diagnostics not shown")
+    );
+}
+
+#[test]
+fn a_complete_catalogue_turns_catalogue_warnings_into_errors() {
+    let file = corpus("catalog/unknown-names.Jenkinsfile");
+    let builtin = run(&["check", file.to_str().unwrap()], None);
+    assert_eq!(builtin.status.code(), Some(0), "warnings only");
+    let export = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("catalog/builtin.json");
+    let complete = run(
+        &[
+            "check",
+            "--catalog",
+            export.to_str().unwrap(),
+            file.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(complete.status.code(), Some(1));
+    let text = String::from_utf8(complete.stdout).unwrap();
+    assert!(
+        text.contains("error[ModelValidatorImpl.UnknownWhenConditional]"),
+        "{text}"
+    );
+    // The controller accepts an unknown step, so it stays a warning.
+    assert!(text.contains("warning[jr.catalog.unknown-step]"), "{text}");
+}
+
+#[test]
+fn catalogues_merge_and_builtin_can_be_named() {
+    let file = corpus("catalog/unknown-names.Jenkinsfile");
+    let dir = std::env::temp_dir().join(format!("jr-jenkinsfile-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let extra = dir.join("library.json");
+    std::fs::write(
+        &extra,
+        r#"{"version": 1, "steps": [{"name": "noSuchStep"}], "whenConditions": ["noSuchCondition"]}"#,
+    )
+    .unwrap();
+    let out = run(
+        &[
+            "check",
+            "--catalog",
+            "builtin",
+            "--catalog",
+            extra.to_str().unwrap(),
+            file.to_str().unwrap(),
+        ],
+        None,
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!text.contains("noSuchStep"), "{text}");
+    assert!(!text.contains("noSuchCondition"), "{text}");
+    assert!(text.contains("noSuchOption"), "{text}");
+
+    let bad = dir.join("bad.json");
+    std::fs::write(&bad, r#"{"version": 9}"#).unwrap();
+    let out = run(
+        &[
+            "check",
+            "--catalog",
+            bad.to_str().unwrap(),
+            file.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("unsupported catalogue version 9"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

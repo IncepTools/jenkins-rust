@@ -9,12 +9,18 @@ use std::process::ExitCode;
 
 use anyhow::Context as _;
 use clap::{Parser, Subcommand, ValueEnum};
-use jr_jenkinsfile::{FileReport, Limits, Report, check, render_json, render_text};
+use jr_jenkinsfile::{
+    Catalog, FileReport, Limits, Report, check_with, render_json, render_sarif, render_text,
+};
+
+/// Largest accepted catalogue file. A full export from a controller with a few hundred plugins
+/// is well under 1 MiB.
+const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Parser)]
 #[command(
     version,
-    about = "Offline Jenkinsfile checker: syntax and Declarative structure"
+    about = "Offline Jenkinsfile checker: syntax, Declarative structure, steps and their parameters"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -25,6 +31,8 @@ struct Cli {
 enum Format {
     Text,
     Json,
+    /// SARIF 2.1.0, for GitHub code scanning.
+    Sarif,
 }
 
 #[derive(Debug, Subcommand)]
@@ -37,6 +45,11 @@ enum Mode {
         /// Largest accepted file, in bytes.
         #[arg(long, default_value_t = Limits::default().max_bytes)]
         max_bytes: usize,
+        /// Step catalogue (JSON) to check steps, agent types, `when` conditions and options
+        /// against; repeat to merge several. `builtin` names the embedded one, which is used
+        /// when this option is not given.
+        #[arg(long = "catalog", value_name = "FILE")]
+        catalogs: Vec<PathBuf>,
         /// Files to check; `-` reads standard input.
         #[arg(required = true)]
         files: Vec<PathBuf>,
@@ -58,8 +71,10 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let Mode::Check {
         format,
         max_bytes,
+        catalogs,
         files,
     } = cli.mode;
+    let catalog = load_catalogs(&catalogs)?;
     let limits = Limits {
         max_bytes,
         ..Limits::default()
@@ -69,7 +84,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     for path in &files {
         let name = path.display().to_string();
         match read_bounded(path, max_bytes) {
-            Ok(bytes) => reports.push((name, check(&bytes, &limits))),
+            Ok(bytes) => reports.push((name, check_with(&bytes, &limits, &catalog))),
             Err(e) => {
                 unreadable = true;
                 writeln!(std::io::stderr(), "jr-jenkinsfile: {e:#}")?;
@@ -84,12 +99,17 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 stdout.write_all(render_text(path, report).as_bytes())?;
             }
         }
-        Format::Json => {
+        Format::Json | Format::Sarif => {
             let files: Vec<FileReport<'_>> = reports
                 .iter()
                 .map(|(path, report)| FileReport { path, report })
                 .collect();
-            writeln!(stdout, "{}", render_json(&files))?;
+            let doc = if matches!(format, Format::Json) {
+                render_json(&files)
+            } else {
+                render_sarif(&files)
+            };
+            writeln!(stdout, "{doc}")?;
         }
     }
     stdout.flush()?;
@@ -101,6 +121,32 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// The built-in catalogue, or the merge of the given ones (`builtin` names the built-in).
+fn load_catalogs(paths: &[PathBuf]) -> anyhow::Result<Catalog> {
+    if paths.is_empty() {
+        return Ok(Catalog::builtin().clone());
+    }
+    let mut catalog = Catalog::empty();
+    for path in paths {
+        if path.as_os_str() == "builtin" {
+            catalog.merge(Catalog::builtin().clone());
+            continue;
+        }
+        let bytes = read_bounded(path, MAX_CATALOG_BYTES)?;
+        anyhow::ensure!(
+            bytes.len() <= MAX_CATALOG_BYTES,
+            "catalogue {} is larger than {MAX_CATALOG_BYTES} bytes",
+            path.display()
+        );
+        let text = std::str::from_utf8(&bytes)
+            .with_context(|| format!("catalogue {} is not UTF-8", path.display()))?;
+        let one = Catalog::from_json(text)
+            .with_context(|| format!("reading catalogue {}", path.display()))?;
+        catalog.merge(one);
+    }
+    Ok(catalog)
 }
 
 /// Reads at most `max_bytes + 1` bytes, so an oversized file is reported, not loaded.

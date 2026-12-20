@@ -1,0 +1,2 @@
+kind: declarative
+invalid/duplicate-named-argument.Jenkinsfile:7:36: error[jr.syntax.duplicate-named-argument]: Duplicate named parameter 'message' found.

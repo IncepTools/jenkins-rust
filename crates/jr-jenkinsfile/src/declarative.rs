@@ -7,12 +7,16 @@
 //! argument for a placeholder could not be read from the compiled classes, the docs say so
 //! (`docs/components/jenkinsfile.md`).
 //!
-//! Rules that depend on what is installed on a controller (step names, agent types, `when`
-//! conditions from plugins, option names) are not here: they need the step catalogue.
+//! Rules that depend on what is installed on a controller (step names and parameters, agent
+//! types, `when` conditions, options, triggers, parameter types) use the step catalogue
+//! ([`Catalog`]). With a complete catalogue they are errors, as on that controller; otherwise
+//! warnings. An unknown step is always a warning: the controller's validator accepts it (it may
+//! be a shared library's global variable) and the build fails only when it runs.
 
 use std::collections::HashSet;
 
-use crate::diag::{Sink, Span};
+use crate::catalog::{Catalog, nearest};
+use crate::diag::{Severity, Sink, Span};
 use crate::lexer::{Kind, Token};
 use crate::parser::{Block, Group, Item, Stmt};
 
@@ -85,9 +89,26 @@ const POST_CONDITIONS: &[&str] = &[
     "cleanup",
 ];
 
-/// Agent types built into the plugin (`agent.impl`: `any`, `none`, and `label`/`node` on one
-/// class). Plugins add more, such as `docker`.
-const CORE_AGENT_TYPES: &str = "[any, label, node, none]";
+/// `when` options that are not conditions (`ModelASTWhen` fields).
+const WHEN_OPTIONS: &[&str] = &["beforeAgent", "beforeInput", "beforeOptions"];
+
+/// `when` conditions of the plugin that hold other conditions.
+const NESTED_WHEN: &[&str] = &["allOf", "anyOf", "not"];
+
+/// `when` conditions of the plugin that take arguments and no block (`expression` takes a
+/// block of code, not conditions).
+const SIMPLE_WHEN: &[&str] = &[
+    "branch",
+    "buildingTag",
+    "changeRequest",
+    "changelog",
+    "changeset",
+    "environment",
+    "equals",
+    "isRestartedRun",
+    "tag",
+    "triggeredBy",
+];
 
 /// Groovy keywords: a statement starting with one is not a step.
 const KEYWORDS: &[&str] = &[
@@ -158,14 +179,19 @@ pub(crate) struct Outcome {
 }
 
 /// Runs the Declarative checks on the file's top-level block.
-pub(crate) fn check(src: &str, file: &Block, sink: &mut Sink) -> Outcome {
-    let mut v = Validator { src, sink };
-    let mut declarative = false;
+pub(crate) fn check(src: &str, file: &Block, catalog: &Catalog, sink: &mut Sink) -> Outcome {
+    let mut v = Validator {
+        src,
+        catalog,
+        sink,
+        inside_parallel: false,
+        declarative: false,
+    };
     for stmt in &file.stmts {
         let shape = v.shape(stmt);
         let name = shape.call_name().filter(|n| v.text(*n) == "pipeline");
         if let Some(name) = name {
-            declarative = true;
+            v.declarative = true;
             match shape {
                 Shape::Call {
                     block: Some(b),
@@ -179,20 +205,38 @@ pub(crate) fn check(src: &str, file: &Block, sink: &mut Sink) -> Outcome {
                     "Expected a block with the \"pipeline\" step",
                 ),
             }
+        } else if let Some(body) = Validator::method_body(stmt) {
+            v.library_pipelines(body);
         } else {
             v.find_nested_pipelines(stmt);
         }
     }
-    Outcome { declarative }
+    Outcome {
+        declarative: v.declarative,
+    }
 }
 
 struct Validator<'a, 's> {
     src: &'a str,
+    catalog: &'a Catalog,
     sink: &'s mut Sink,
+    /// True while checking the stages of a `parallel` or a `matrix`, at any depth.
+    inside_parallel: bool,
+    /// True once a `pipeline { }` was checked.
+    declarative: bool,
 }
 
-impl Validator<'_, '_> {
-    fn text(&self, t: Token) -> &str {
+impl<'a> Validator<'a, '_> {
+    /// Severity of a problem found through the catalogue.
+    fn catalog_severity(&self) -> Severity {
+        if self.catalog.is_complete() {
+            Severity::Error
+        } else {
+            Severity::Warning
+        }
+    }
+
+    fn text(&self, t: Token) -> &'a str {
         self.src.get(t.span.start..t.span.end).unwrap_or("")
     }
 
@@ -254,6 +298,70 @@ impl Validator<'_, '_> {
             paren,
             command,
             block,
+        }
+    }
+
+    /// `'echo' 'x'`, `"sh"('x')`: Groovy calls a method named by a plain string literal, and
+    /// the plugin accepts it as a step. Its name and arguments are not checked.
+    fn string_call(&self, stmt: &Stmt) -> bool {
+        match stmt.items.as_slice() {
+            [Item::Tok(name), next, ..] if name.kind == Kind::Str => {
+                let text = self.text(*name);
+                let plain = (text.starts_with('\'') || text.starts_with('"'))
+                    && !text.contains("${")
+                    && !text.starts_with("'''")
+                    && !text.starts_with("\"\"\"");
+                plain && !matches!(next, Item::Tok(t) if t.kind == Kind::Op)
+            }
+            _ => false,
+        }
+    }
+
+    /// The body of a method definition such as `def call(Map args) { ... }`: at least one
+    /// name before the method name, then parameters, then the body.
+    fn method_body(stmt: &Stmt) -> Option<&Block> {
+        match stmt.items.as_slice() {
+            [
+                head @ ..,
+                Item::Tok(name),
+                Item::Paren(_),
+                Item::Brace(body),
+            ] if name.kind == Kind::Ident
+                && !head.is_empty()
+                && head.iter().all(|i| match i {
+                    Item::Tok(t) => matches!(t.kind, Kind::Ident | Kind::Op),
+                    _ => false,
+                })
+                && matches!(head.first(), Some(Item::Tok(t)) if t.kind == Kind::Ident) =>
+            {
+                Some(body)
+            }
+            _ => None,
+        }
+    }
+
+    /// A shared library's `vars/*.groovy` defines its Pipeline inside `call()`, possibly in an
+    /// `if`: the plugin checks such a `pipeline { }` as if it were at the top level.
+    fn library_pipelines(&mut self, block: &Block) {
+        for stmt in &block.stmts {
+            match self.shape(stmt) {
+                Shape::Call {
+                    name,
+                    block: Some(b),
+                    paren: None,
+                    command: [],
+                } if self.text(name) == "pipeline" => {
+                    self.declarative = true;
+                    self.pipeline(b);
+                }
+                _ => {
+                    for item in &stmt.items {
+                        if let Item::Brace(b) = item {
+                            self.library_pipelines(b);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -322,7 +430,7 @@ impl Validator<'_, '_> {
                 continue;
             }
             self.once(&mut seen, name, &text);
-            self.section(stmt, &shape, &text);
+            self.section(stmt, &shape, &text, false);
         }
         for required in ["stages", "agent"] {
             if !seen.contains(required) {
@@ -346,8 +454,9 @@ impl Validator<'_, '_> {
         }
     }
 
-    /// Checks one section shared by `pipeline`, `stage` and `matrix`.
-    fn section(&mut self, stmt: &Stmt, shape: &Shape<'_>, name: &str) {
+    /// Checks one section shared by `pipeline`, `stage` and `matrix`. `in_stage` is false only
+    /// for the sections of `pipeline` itself.
+    fn section(&mut self, stmt: &Stmt, shape: &Shape<'_>, name: &str, in_stage: bool) {
         let Shape::Call {
             name: tok,
             paren,
@@ -377,9 +486,22 @@ impl Validator<'_, '_> {
         };
         match name {
             "stages" => self.stages(*tok, block, false),
-            "parallel" => self.stages(*tok, block, true),
-            "steps" => self.steps(*tok, block),
-            "post" => self.post(block),
+            "parallel" => {
+                let outer = std::mem::replace(&mut self.inside_parallel, true);
+                self.stages(*tok, block, true);
+                self.inside_parallel = outer;
+            }
+            "steps" => self.steps(*tok, block, true),
+            "post" => {
+                if block.stmts.is_empty() {
+                    self.sink.error(
+                        "ModelValidatorImpl.EmptySection",
+                        tok.span,
+                        "post can not be empty",
+                    );
+                }
+                self.post(block);
+            }
             "environment" => self.environment(*tok, block),
             "when" => {
                 if block.stmts.is_empty() {
@@ -389,12 +511,14 @@ impl Validator<'_, '_> {
                         "Empty when closure, remove the property or add some content.",
                     );
                 }
+                self.when_conditions(block);
             }
             "tools" => {
                 if block.stmts.is_empty() {
                     self.sink
                         .error("ModelValidatorImpl.NoTools", tok.span, "No tools specified");
                 }
+                self.tools(block);
             }
             "options" | "triggers" | "parameters" | "libraries" => {
                 if block.stmts.is_empty() {
@@ -404,9 +528,31 @@ impl Validator<'_, '_> {
                         format!("{name} can not be empty"),
                     );
                 }
+                match name {
+                    "options" => self.entries(*tok, block, "Options", "option"),
+                    "triggers" => self.entries(*tok, block, "Triggers", "trigger"),
+                    "parameters" => self.entries(*tok, block, "Build parameters", ""),
+                    _ => self.libraries(*tok, block),
+                }
+                let catalog = self.catalog;
+                match name {
+                    "options" if in_stage => {
+                        self.section_types(block, "option", catalog.stage_options());
+                    }
+                    "options" => self.section_types(block, "option", catalog.options()),
+                    "triggers" => self.section_types(block, "trigger", catalog.triggers()),
+                    "parameters" => {
+                        self.section_types(block, "parameter", catalog.parameter_types());
+                    }
+                    _ => {}
+                }
             }
             "input" => self.input(*tok, block),
-            "matrix" => self.matrix(*tok, block),
+            "matrix" => {
+                let outer = std::mem::replace(&mut self.inside_parallel, true);
+                self.matrix(*tok, block);
+                self.inside_parallel = outer;
+            }
             _ => {}
         }
     }
@@ -423,19 +569,16 @@ impl Validator<'_, '_> {
                 self.invalid_agent(tok);
                 return;
             }
-            let types = b.stmts.len();
-            if types == 0 {
-                self.sink.error(
-                    "ModelValidatorImpl.NoAgentType",
-                    tok.span,
-                    format!("No agent type specified. Must be one of {CORE_AGENT_TYPES}"),
-                );
-            } else if types > 1 {
-                self.sink.error(
+            match b.stmts.as_slice() {
+                [] => self
+                    .sink
+                    .error("ModelParser.ExpectedAgent", tok.span, "Expected an agent"),
+                [only] => self.agent_type(only),
+                _ => self.sink.error(
                     "ModelParser.OneAgentMax",
                     tok.span,
                     "Only one agent type is allowed per agent section",
-                );
+                ),
             }
             return;
         }
@@ -451,6 +594,222 @@ impl Validator<'_, '_> {
             ),
             [Item::Tok(t)] if t.kind == Kind::Ident && matches!(self.text(*t), "any" | "none") => {}
             _ => self.invalid_agent(tok),
+        }
+    }
+
+    /// The one entry of `agent { }`: a known type, and known options in its block.
+    fn agent_type(&mut self, stmt: &Stmt) {
+        let types = self.catalog.agent_types();
+        if types.is_empty() {
+            return;
+        }
+        let Shape::Call { name, block, .. } = self.shape(stmt) else {
+            return;
+        };
+        let text = self.text(name).to_owned();
+        let severity = self.catalog_severity();
+        let Some(agent) = types.iter().find(|a| a.name == text) else {
+            let valid = list(types.iter().map(|a| a.name.as_str()));
+            self.sink.push(
+                severity,
+                "ModelValidatorImpl.InvalidAgentType",
+                name.span,
+                format!("Invalid agent type \"{text}\" specified. Must be one of {valid}"),
+            );
+            return;
+        };
+        let (Some(params), Some(block)) = (&agent.parameters, block) else {
+            return;
+        };
+        for s in &block.stmts {
+            let Some(key) = self.shape(s).call_name() else {
+                continue;
+            };
+            let k = self.text(key);
+            if !params.iter().any(|p| p.name == k) {
+                let msg = format!(
+                    "Invalid config option \"{k}\" for agent type \"{text}\". Valid config options are {}",
+                    list(params.iter().map(|p| p.name.as_str()))
+                );
+                self.sink.push(
+                    severity,
+                    "ModelValidatorImpl.InvalidAgentParameter",
+                    key.span,
+                    msg,
+                );
+            }
+        }
+    }
+
+    /// `tools { type 'installation' }`: known types, and installations configured on the
+    /// catalogue's controller.
+    fn tools(&mut self, block: &Block) {
+        for stmt in &block.stmts {
+            if let Shape::Call {
+                paren: None,
+                command: [],
+                block: None,
+                ..
+            } = self.shape(stmt)
+            {
+                self.sink.error(
+                    "ModelParser.ExpectedTool",
+                    stmt.span(),
+                    "Expected to find \u{2018}someTool \"someVersion\"\u{2019}",
+                );
+            }
+        }
+        let tools = self.catalog.tools();
+        if tools.is_empty() {
+            return;
+        }
+        let severity = self.catalog_severity();
+        for stmt in &block.stmts {
+            let Shape::Call {
+                name,
+                paren,
+                command,
+                ..
+            } = self.shape(stmt)
+            else {
+                continue;
+            };
+            let text = self.text(name);
+            let Some(tool) = tools.iter().find(|t| t.name == text) else {
+                let msg = format!(
+                    "Invalid tool type \"{text}\". Valid tool types: {}",
+                    list(tools.iter().map(|t| t.name.as_str()))
+                );
+                self.sink.push(
+                    severity,
+                    "ModelValidatorImpl.InvalidSectionType",
+                    name.span,
+                    msg,
+                );
+                continue;
+            };
+            let args: &[Item] = paren.map_or(command, |g| g.items.as_slice());
+            let (Some(installs), [Item::Tok(value)]) = (&tool.installations, args) else {
+                continue;
+            };
+            let raw = self.text(*value);
+            if value.kind != Kind::Str || raw.contains("${") || raw.starts_with('/') {
+                continue;
+            }
+            let wanted = unquote(raw);
+            if !installs.iter().any(|i| i == wanted) {
+                let near = nearest(wanted, installs.iter().map(String::as_str)).unwrap_or("null");
+                let msg = format!(
+                    "Tool type \"{text}\" does not have an install of \"{wanted}\" configured - did you mean \"{near}\"?"
+                );
+                self.sink.push(
+                    severity,
+                    "ModelValidatorImpl.NoToolVersion",
+                    value.span,
+                    msg,
+                );
+            }
+        }
+    }
+
+    /// The entries of `options`, `triggers` or `parameters` against the catalogue's types.
+    fn section_types(&mut self, block: &Block, kind: &str, valid: &[String]) {
+        if valid.is_empty() {
+            return;
+        }
+        let severity = self.catalog_severity();
+        for stmt in &block.stmts {
+            let Some(name) = self.shape(stmt).call_name() else {
+                continue;
+            };
+            let text = self.text(name);
+            if !valid.iter().any(|v| v == text) {
+                let msg = format!(
+                    "Invalid {kind} type \"{text}\". Valid {kind} types: {}",
+                    list(valid.iter().map(String::as_str))
+                );
+                self.sink.push(
+                    severity,
+                    "ModelValidatorImpl.InvalidSectionType",
+                    name.span,
+                    msg,
+                );
+            }
+        }
+    }
+
+    /// `when` conditions, including those nested in `not`, `allOf` and `anyOf`.
+    fn when_conditions(&mut self, block: &Block) {
+        let valid = self.catalog.when_conditions();
+        let severity = self.catalog_severity();
+        for stmt in &block.stmts {
+            let Shape::Call {
+                name,
+                block: inner,
+                paren,
+                command,
+            } = self.shape(stmt)
+            else {
+                continue;
+            };
+            let text = self.text(name);
+            if WHEN_OPTIONS.contains(&text) {
+                continue;
+            }
+            let has_args = paren.is_some() || !command.is_empty();
+            let children = inner.map_or(0, |b| b.stmts.len());
+            let nesting = if NESTED_WHEN.contains(&text) {
+                if has_args {
+                    Some((
+                        "ModelValidatorImpl.NestedWhenNoArgs",
+                        format!(
+                            "No additional arguments are allowed for children when condition \"{text}\"."
+                        ),
+                    ))
+                } else if children == 0 {
+                    Some((
+                        "ModelValidatorImpl.NestedWhenWithoutChildren",
+                        format!(
+                            "Nested when condition \"{text}\" requires at least one child condition."
+                        ),
+                    ))
+                } else if text == "not" && children != 1 {
+                    Some((
+                        "ModelValidatorImpl.NestedWhenWrongChildrenCount",
+                        format!(
+                            "Nested when condition \"{text}\" requires exactly 1 child condition(s)."
+                        ),
+                    ))
+                } else {
+                    None
+                }
+            } else if inner.is_some() && SIMPLE_WHEN.contains(&text) {
+                Some((
+                    "ModelValidatorImpl.NoNestedWhenAllowed",
+                    format!(
+                        "No children when conditions are allowed for when condition \"{text}\"."
+                    ),
+                ))
+            } else {
+                None
+            };
+            if let Some((code, msg)) = nesting {
+                self.sink.error(code, name.span, msg);
+            }
+            if !valid.is_empty() && !valid.iter().any(|v| v == text) {
+                let msg = format!(
+                    "Unknown conditional {text}. Valid conditionals are: {}",
+                    valid.join(", ")
+                );
+                self.sink.push(
+                    severity,
+                    "ModelValidatorImpl.UnknownWhenConditional",
+                    name.span,
+                    msg,
+                );
+            } else if let (Some(b), "not" | "allOf" | "anyOf") = (inner, text) {
+                self.when_conditions(b);
+            }
         }
     }
 
@@ -573,14 +932,14 @@ impl Validator<'_, '_> {
                 "tools" => tools = Some(name),
                 _ => {}
             }
-            if nested && matches!(known, "parallel" | "matrix") {
+            if (nested || self.inside_parallel) && matches!(known, "parallel" | "matrix") {
                 self.sink.error(
                     "ModelValidatorImpl.NoNestedWithinNestedStages",
                     name.span,
                     "\"matrix\" or \"parallel\" cannot be nested inside another \"matrix\" or \"parallel\".",
                 );
             }
-            self.section(stmt, &shape, known);
+            self.section(stmt, &shape, known, true);
         }
         match kinds.len() {
             0 => self.sink.error(
@@ -621,8 +980,8 @@ impl Validator<'_, '_> {
         }
     }
 
-    /// A branch: `steps { }` or a `post` condition block.
-    fn steps(&mut self, tok: Token, block: &Block) {
+    /// A branch: `steps { }` (`stage` true) or a `post` condition block.
+    fn steps(&mut self, tok: Token, block: &Block, stage: bool) {
         if block.stmts.is_empty() {
             self.sink.error(
                 "ModelValidatorImpl.NoSteps",
@@ -631,10 +990,12 @@ impl Validator<'_, '_> {
             );
             return;
         }
-        self.step_list(block);
+        self.step_list(block, stage);
     }
 
-    fn step_list(&mut self, block: &Block) {
+    /// The statements of a `steps` block (`top` true) or of a block step inside one.
+    fn step_list(&mut self, block: &Block, top: bool) {
+        let sole = block.stmts.len() == 1;
         for stmt in &block.stmts {
             match self.shape(stmt) {
                 // A bare name is a variable in Groovy, not a method call.
@@ -646,8 +1007,13 @@ impl Validator<'_, '_> {
                 } => self
                     .sink
                     .error("ModelParser.ExpectedStep", stmt.span(), "Expected a step"),
-                Shape::Call { name, block, .. } => {
-                    let text = self.text(name);
+                Shape::Call {
+                    name,
+                    paren,
+                    command,
+                    block,
+                } => {
+                    let text = self.text(name).to_owned();
                     if text == "pipeline" && block.is_some() {
                         self.sink.error(
                             "ModelParser.PipelineBlockNotAtTop",
@@ -657,11 +1023,21 @@ impl Validator<'_, '_> {
                     } else if text == "script" {
                         // Scripted Pipeline: only syntax applies.
                         self.find_nested_pipelines(stmt);
-                    } else if let Some(b) = block {
-                        // A block-scoped step such as `dir('x') { … }` holds steps too.
-                        self.step_list(b);
-                    } else {
+                    } else if let Some(why) = blocked_step(&text, top && sole) {
                         self.find_nested_pipelines(stmt);
+                        let msg = format!(
+                            "Invalid step \"{text}\" used - not allowed in this context - {why}"
+                        );
+                        self.sink
+                            .error("ModelValidatorImpl.BlockedStep", name.span, msg);
+                    } else {
+                        self.step_call(name, paren, command);
+                        if let Some(b) = block {
+                            // A block-scoped step such as `dir('x') { … }` holds steps too.
+                            self.step_list(b, false);
+                        } else {
+                            self.find_nested_pipelines(stmt);
+                        }
                     }
                 }
                 Shape::Member { name } => self.sink.error(
@@ -669,11 +1045,130 @@ impl Validator<'_, '_> {
                     name.span,
                     "Method calls on objects not allowed outside \"script\" blocks.",
                 ),
+                Shape::Other if self.string_call(stmt) => self.find_nested_pipelines(stmt),
                 Shape::Assign { .. } | Shape::Other => {
                     self.find_nested_pipelines(stmt);
                     self.sink
                         .error("ModelParser.ExpectedStep", stmt.span(), "Expected a step");
                 }
+            }
+        }
+    }
+
+    /// One named argument of the `parallel` step: a closure, or `failFast: true|false`.
+    fn parallel_branch(&mut self, key: Token, name: &str, value: &[Item]) {
+        if name == "failFast" {
+            let boolean =
+                matches!(value, [Item::Tok(t)] if matches!(self.text(*t), "true" | "false"));
+            if !boolean {
+                self.sink.error(
+                    "ModelParser.ExpectedBoolean",
+                    key.span,
+                    "Expected a boolean with failFast",
+                );
+            }
+        } else if !matches!(value, [Item::Brace(_)]) {
+            self.sink.error(
+                "ModelParser.ExpectedClosureOrFailFast",
+                key.span,
+                "Expected closure or failFast",
+            );
+        }
+    }
+
+    /// The arguments of one step call, against the catalogue.
+    fn step_call(&mut self, name: Token, paren: Option<&Group>, command: &[Item]) {
+        let args: &[Item] = paren.map_or(command, |g| g.items.as_slice());
+        let mut named: Vec<(Token, String)> = Vec::new();
+        let mut unnamed = 0usize;
+        let is_parallel = self.text(name) == "parallel";
+        for arg in args.split(|i| matches!(i, Item::Tok(t) if t.kind == Kind::Comma)) {
+            match arg {
+                [] => {}
+                [Item::Tok(k), Item::Tok(colon), value @ ..]
+                    if matches!(k.kind, Kind::Ident | Kind::Str)
+                        && colon.kind == Kind::Op
+                        && self.text(*colon) == ":" =>
+                {
+                    let key = unquote(self.text(*k)).to_owned();
+                    if is_parallel {
+                        self.parallel_branch(*k, &key, value);
+                    }
+                    if named.iter().any(|(_, n)| *n == key) {
+                        // A Groovy compilation error, whatever the step.
+                        self.sink.error(
+                            "jr.syntax.duplicate-named-argument",
+                            k.span,
+                            format!("Duplicate named parameter '{key}' found."),
+                        );
+                    }
+                    named.push((*k, key));
+                }
+                _ => unnamed += 1,
+            }
+        }
+        let text = self.text(name).to_owned();
+        if !self.catalog.knows_steps() {
+            return;
+        }
+        let Some(step) = self.catalog.step(&text) else {
+            self.sink.push(
+                Severity::Warning,
+                "jr.catalog.unknown-step",
+                name.span,
+                format!(
+                    "Unknown step \"{text}\": not in the step catalogue (a plugin that is not installed, a shared library variable, or a typo)"
+                ),
+            );
+            return;
+        };
+        // `parallel` takes its branches as named arguments of any name.
+        let Some(params) = step.parameters.as_ref().filter(|_| text != "parallel") else {
+            return;
+        };
+        let severity = self.catalog_severity();
+        if unnamed > 1 || (unnamed == 1 && !named.is_empty()) {
+            self.sink.push(
+                severity,
+                "ModelValidatorImpl.TooManyUnnamedParameters",
+                name.span,
+                format!("Arguments to \"{text}\" must be explicitly named."),
+            );
+            return;
+        }
+        if unnamed == 1 {
+            if params.iter().filter(|p| p.required).count() != 1 {
+                self.sink.push(
+                    severity,
+                    "ModelValidatorImpl.NotSingleRequiredParameter",
+                    name.span,
+                    "Step does not take a single required parameter - use named parameters instead",
+                );
+            }
+            return;
+        }
+        let mut all_known = true;
+        for (key, k) in &named {
+            if !params.iter().any(|p| p.name == *k) {
+                all_known = false;
+                let near = nearest(k, params.iter().map(|p| p.name.as_str())).unwrap_or("");
+                self.sink.push(
+                    severity,
+                    "ModelValidatorImpl.InvalidStepParameter",
+                    key.span,
+                    format!("Invalid parameter \"{k}\", did you mean \"{near}\"?"),
+                );
+            }
+        }
+        // The plugin reports missing parameters only when every given one is valid.
+        for p in params.iter().filter(|p| p.required && all_known) {
+            if !named.iter().any(|(_, k)| *k == p.name) {
+                self.sink.push(
+                    severity,
+                    "ModelValidatorImpl.MissingRequiredStepParameter",
+                    name.span,
+                    format!("Missing required parameter: \"{}\"", p.name),
+                );
             }
         }
     }
@@ -713,7 +1208,7 @@ impl Validator<'_, '_> {
                     format!("Duplicate build condition name: \"{text}\""),
                 );
             }
-            self.steps(name, body);
+            self.steps(name, body, false);
         }
     }
 
@@ -760,13 +1255,27 @@ impl Validator<'_, '_> {
 
     fn input(&mut self, tok: Token, block: &Block) {
         let mut has_message = false;
+        let mut seen = HashSet::new();
         for stmt in &block.stmts {
-            let Some(name) = self.shape(stmt).call_name() else {
+            let shape = self.shape(stmt);
+            let Some(name) = shape.call_name() else {
                 continue;
             };
             let text = self.text(name).to_owned();
             if text == "message" {
                 has_message = true;
+            }
+            if !seen.insert(text.clone()) {
+                self.sink.error(
+                    "Parser.MultipleOfSection",
+                    tok.span,
+                    format!("Multiple occurrences of the {text} section"),
+                );
+            }
+            if let ("parameters", Shape::Call { block: Some(b), .. }) = (text.as_str(), &shape) {
+                self.entries(name, b, "Build parameters", "");
+                let types = self.catalog.parameter_types();
+                self.section_types(b, "parameter", types);
             }
             if !INPUT_FIELDS.contains(&text.as_str()) {
                 self.sink.error(
@@ -782,6 +1291,273 @@ impl Validator<'_, '_> {
                 tok.span,
                 "No message specified for input",
             );
+        }
+    }
+
+    /// The `axis { name '...'; values '...' }` entries of `axes` or of an `exclude`
+    /// (`exclude` true: `notValues` instead of `values` is allowed, and names may repeat
+    /// across excludes but not within one).
+    fn axes(&mut self, block: &Block, exclude: bool) {
+        let mut names = HashSet::new();
+        for stmt in &block.stmts {
+            let Shape::Call {
+                name: axis,
+                block: Some(body),
+                ..
+            } = self.shape(stmt)
+            else {
+                continue;
+            };
+            if self.text(axis) != "axis" {
+                continue;
+            }
+            let mut fields: Vec<&str> = Vec::new();
+            for field in &body.stmts {
+                let Shape::Call {
+                    name: key,
+                    paren,
+                    command,
+                    ..
+                } = self.shape(field)
+                else {
+                    continue;
+                };
+                let k = self.text(key);
+                let args: &[Item] = paren.map_or(command, |g| g.items.as_slice());
+                let values = match self
+                    .literals(args, k != "name")
+                    .map_err(|e| e.unwrap_or(key.span))
+                {
+                    Ok(v) => Some(v),
+                    Err(at) => {
+                        if matches!(k, "name" | "values" | "notValues") {
+                            self.sink.error(
+                                "ModelParser.ExpectedStringLiteral",
+                                at,
+                                "Expected string literal",
+                            );
+                        }
+                        None
+                    }
+                };
+                match k {
+                    "name" => {
+                        fields.push("name");
+                        if let Some([(span, v)]) = values.as_deref() {
+                            if !is_env_identifier(v) {
+                                self.sink.error(
+                                    "ModelValidatorImpl.InvalidIdentifierInEnv",
+                                    *span,
+                                    format!(
+                                        "\"{v}\" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only letters, numbers or underscores."
+                                    ),
+                                );
+                            } else if !names.insert(v.clone()) {
+                                self.sink.error(
+                                    "ModelValidatorImpl.DuplicateAxisName",
+                                    *span,
+                                    format!("Duplicate axis name: \"{v}\""),
+                                );
+                            }
+                        }
+                    }
+                    "values" | "notValues" => {
+                        fields.push(if k == "values" { "values" } else { "notValues" });
+                        let mut seen = HashSet::new();
+                        for (span, v) in values.iter().flatten() {
+                            if !seen.insert(v.clone()) {
+                                self.sink.error(
+                                    "ModelValidatorImpl.DuplicateAxisValue",
+                                    *span,
+                                    format!("Duplicate axis value: \"{v}\""),
+                                );
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let has = |f: &str| fields.contains(&f);
+            if !has("name") {
+                self.required(axis, "name");
+            }
+            if exclude && has("values") && has("notValues") {
+                self.sink.error(
+                    "ModelParser.MatrixExcludeAxisValuesOrNotValues",
+                    axis.span,
+                    "Exclude axis must contain either \"values\" or \"notValues\"",
+                );
+            } else if !(has("values") || (exclude && has("notValues"))) {
+                self.required(axis, "values");
+            }
+        }
+    }
+
+    fn required(&mut self, tok: Token, section: &str) {
+        self.sink.error(
+            "ModelValidatorImpl.RequiredSection",
+            tok.span,
+            format!("Missing required section \"{section}\""),
+        );
+    }
+
+    /// Comma-separated literals: plain strings (no `${}`), and with `scalars` also numbers
+    /// and `true`/`false`. `Err` holds where the first other argument is, `None` when there
+    /// are no arguments.
+    fn literals(&self, args: &[Item], scalars: bool) -> Result<Vec<(Span, String)>, Option<Span>> {
+        let mut out = Vec::new();
+        for arg in args.split(|i| matches!(i, Item::Tok(t) if t.kind == Kind::Comma)) {
+            match arg {
+                [] => {}
+                [Item::Tok(t)] if t.kind == Kind::Str && !self.text(*t).contains("${") => {
+                    out.push((t.span, unquote(self.text(*t)).to_owned()));
+                }
+                [Item::Tok(t)]
+                    if scalars
+                        && (t.kind == Kind::Number
+                            || matches!(self.text(*t), "true" | "false")) =>
+                {
+                    out.push((t.span, self.text(*t).to_owned()));
+                }
+                [first, ..] => return Err(Some(first.span())),
+            }
+        }
+        if out.is_empty() { Err(None) } else { Ok(out) }
+    }
+
+    /// The entries of `options`, `triggers` or `parameters`: method calls, without a block,
+    /// not repeated (options and triggers), arguments either all named or all not.
+    fn entries(&mut self, tok: Token, block: &Block, label: &str, kind: &str) {
+        let mut seen = HashSet::new();
+        for stmt in &block.stmts {
+            if let Some(Item::Bracket(_)) = stmt.items.first() {
+                self.sink.error(
+                    "ModelParser.MapNotAllowed",
+                    stmt.span(),
+                    format!("{label} cannot be defined as maps"),
+                );
+                continue;
+            }
+            let Shape::Call {
+                name,
+                paren,
+                command,
+                block,
+            } = self.shape(stmt)
+            else {
+                continue;
+            };
+            if block.is_some() {
+                self.sink.error(
+                    "ModelParser.CannotHaveBlocks",
+                    stmt.span(),
+                    format!("{label} definitions cannot have blocks"),
+                );
+                continue;
+            }
+            let args: &[Item] = paren.map_or(command, |g| g.items.as_slice());
+            let (named, unnamed) = self.count_args(args);
+            if named > 0 && unnamed > 0 {
+                self.sink.error(
+                    "ModelValidatorImpl.MixedNamedAndUnnamedParameters",
+                    name.span,
+                    "Cannot mix named and unnamed arguments",
+                );
+            }
+            self.method_args(args);
+            let text = self.text(name).to_owned();
+            if !kind.is_empty() && !seen.insert(text.clone()) {
+                let (code, what) = if kind == "option" {
+                    ("ModelValidatorImpl.DuplicateOptionName", "option")
+                } else {
+                    ("ModelValidatorImpl.DuplicateTriggerName", "trigger")
+                };
+                self.sink
+                    .error(code, tok.span, format!("Duplicate {what} name: \"{text}\""));
+            }
+        }
+    }
+
+    /// Named and unnamed arguments of a call.
+    fn count_args(&self, args: &[Item]) -> (usize, usize) {
+        let mut named = 0;
+        let mut unnamed = 0;
+        for arg in args.split(|i| matches!(i, Item::Tok(t) if t.kind == Kind::Comma)) {
+            match arg {
+                [] => {}
+                [Item::Tok(k), Item::Tok(c), ..]
+                    if matches!(k.kind, Kind::Ident | Kind::Str)
+                        && c.kind == Kind::Op
+                        && self.text(*c) == ":" =>
+                {
+                    named += 1;
+                }
+                _ => unnamed += 1,
+            }
+        }
+        (named, unnamed)
+    }
+
+    /// Arguments of a directive's method call (`cron(...)`, `logRotator(...)`): no closures,
+    /// and none of the steps the plugin blocks.
+    fn method_args(&mut self, items: &[Item]) {
+        for (i, item) in items.iter().enumerate() {
+            match item {
+                Item::Brace(b) => {
+                    let at = match i.checked_sub(1).and_then(|j| items.get(j)) {
+                        Some(Item::Tok(t)) if t.kind == Kind::Ident => t.span,
+                        _ => b.span(),
+                    };
+                    self.sink.error(
+                        "ModelParser.MethodCallWithClosure",
+                        at,
+                        "Method call arguments",
+                    );
+                }
+                Item::Paren(g) | Item::Bracket(g) => {
+                    if let (Item::Paren(_), Some(Item::Tok(t))) =
+                        (item, i.checked_sub(1).and_then(|j| items.get(j)))
+                    {
+                        let callee = self.text(*t);
+                        let why = if callee == "node" {
+                            Some(
+                                "The node step cannot be called as an argument to a method in Declarative Pipelines",
+                            )
+                        } else if t.kind == Kind::Ident {
+                            blocked_step(callee, false)
+                        } else {
+                            None
+                        };
+                        if let Some(why) = why {
+                            let msg = format!(
+                                "Invalid step \"{callee}\" used - not allowed in this context - {why}"
+                            );
+                            self.sink
+                                .error("ModelValidatorImpl.BlockedStep", t.span, msg);
+                        }
+                    }
+                    self.method_args(&g.items);
+                }
+                Item::Tok(_) => {}
+            }
+        }
+    }
+
+    /// `libraries { lib('name@version') }`: nothing but `lib(...)` calls.
+    fn libraries(&mut self, tok: Token, block: &Block) {
+        for stmt in &block.stmts {
+            let ok = matches!(
+                self.shape(stmt),
+                Shape::Call { name, paren: Some(_), command: [], block: None } if self.text(name) == "lib"
+            );
+            if !ok {
+                let msg = format!(
+                    "Expected a \"lib(...)\" but got {}",
+                    self.source(stmt.span())
+                );
+                self.sink
+                    .error("ModelParser.ExpectedLibrary", tok.span, msg);
+            }
         }
     }
 
@@ -819,6 +1595,7 @@ impl Validator<'_, '_> {
                             "No axis directives specified",
                         );
                     }
+                    self.axes(b, false);
                 }
                 ("excludes", Shape::Call { block: Some(b), .. }) => {
                     if b.stmts.is_empty() {
@@ -828,10 +1605,29 @@ impl Validator<'_, '_> {
                             "No exclude directives specified",
                         );
                     }
+                    for ex in &b.stmts {
+                        if let Shape::Call {
+                            name,
+                            block: Some(body),
+                            ..
+                        } = self.shape(ex)
+                        {
+                            if self.text(name) == "exclude" {
+                                if body.stmts.is_empty() {
+                                    self.sink.error(
+                                        "ModelValidatorImpl.NoAxes",
+                                        name.span,
+                                        "No axis directives specified",
+                                    );
+                                }
+                                self.axes(body, true);
+                            }
+                        }
+                    }
                 }
                 // Stages of a matrix are nested stages: no parallel or matrix inside.
                 ("stages", Shape::Call { block: Some(b), .. }) => self.stages(name, b, true),
-                _ => self.section(stmt, &shape, known),
+                _ => self.section(stmt, &shape, known, true),
             }
         }
         for required in ["axes", "stages"] {
@@ -844,6 +1640,25 @@ impl Validator<'_, '_> {
             }
         }
     }
+}
+
+/// Why a step is not allowed in Declarative `steps` (`ModelASTStep.blockedSteps`), or `None`.
+/// `parallel` is allowed only as the only step of a stage's `steps`.
+fn blocked_step(name: &str, sole_top_level: bool) -> Option<&'static str> {
+    match name {
+        "stage" => Some("The stage step cannot be used in Declarative Pipelines"),
+        "properties" => Some("The properties step cannot be used in Declarative Pipelines"),
+        // The plugin's text has "a stage's step block"; MessageFormat drops the quote.
+        "parallel" if !sole_top_level => Some(
+            "The parallel step can only be used as the only top-level step in a stages step block",
+        ),
+        _ => None,
+    }
+}
+
+/// `[a, b, c]`, as Java prints a list.
+fn list<'i>(items: impl Iterator<Item = &'i str>) -> String {
+    format!("[{}]", items.collect::<Vec<_>>().join(", "))
 }
 
 fn renamed_section(name: &str) -> Option<&'static str> {

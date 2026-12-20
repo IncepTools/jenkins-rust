@@ -1,0 +1,2 @@
+kind: declarative
+invalid/deep-parallel.Jenkinsfile:10:29: error[ModelValidatorImpl.NoNestedWithinNestedStages]: "matrix" or "parallel" cannot be nested inside another "matrix" or "parallel".

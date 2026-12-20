@@ -1,0 +1,10 @@
+kind: declarative
+invalid/step-arguments.Jenkinsfile:7:17: warning[ModelValidatorImpl.TooManyUnnamedParameters]: Arguments to "sh" must be explicitly named.
+invalid/step-arguments.Jenkinsfile:8:17: warning[ModelValidatorImpl.NotSingleRequiredParameter]: Step does not take a single required parameter - use named parameters instead
+invalid/step-arguments.Jenkinsfile:9:22: warning[ModelValidatorImpl.InvalidStepParameter]: Invalid parameter "foo", did you mean "message"?
+invalid/step-arguments.Jenkinsfile:10:17: warning[ModelValidatorImpl.MissingRequiredStepParameter]: Missing required parameter: "script"
+invalid/step-arguments.Jenkinsfile:11:17: error[ModelValidatorImpl.BlockedStep]: Invalid step "stage" used - not allowed in this context - The stage step cannot be used in Declarative Pipelines
+invalid/step-arguments.Jenkinsfile:14:17: error[ModelValidatorImpl.BlockedStep]: Invalid step "properties" used - not allowed in this context - The properties step cannot be used in Declarative Pipelines
+invalid/step-arguments.Jenkinsfile:16:21: error[ModelValidatorImpl.BlockedStep]: Invalid step "parallel" used - not allowed in this context - The parallel step can only be used as the only top-level step in a stages step block
+invalid/step-arguments.Jenkinsfile:22:43: error[ModelParser.ExpectedClosureOrFailFast]: Expected closure or failFast
+invalid/step-arguments.Jenkinsfile:22:63: error[ModelParser.ExpectedBoolean]: Expected a boolean with failFast
