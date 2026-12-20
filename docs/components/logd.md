@@ -72,6 +72,8 @@ logs/<hex(job full name)>/<build-number>/      # implemented in crates/jr-logd
 ```
 
 Retention follows the Jenkins build discarder: when a build is deleted, the adapter calls `Delete`.
+A deleted job's logs are deleted when a build of a new job with the same name is first copied (see
+"Retention" in [Java adapter](#java-adapter-implemented-stages-1-to-3-automatic-rollback)).
 
 ## gRPC API (implemented)
 
@@ -493,10 +495,17 @@ new window. The rollback survives a restart; the counters do not.
 **Retention.** When Jenkins deletes a build, the adapter calls `Delete` in the background.
 Deleting a whole job does not: core removes the job directory without calling
 `RunListener.onDeleted` for its builds (`AbstractItem.performDelete`), so jr-logd keeps those
-logs. A new job with the same name then cannot copy its builds (`Open` answers "log is closed")
-and they are always read from the stock file. Found by the equivalence run
-([tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md#results-of-the-first-run-2026-12-20));
-not fixed yet.
+logs until the name is used again. A new build's copy therefore treats a log it finds before its
+first successful `Open` as stale: if `Open` answers `FAILED_PRECONDITION` (closed) or a length above
+0, the adapter calls `Delete`, opens again, and copies the new build from byte 0 (counted as
+`staleDeleted`). This is safe because a copy starts only for a build whose stock log is still empty,
+never while a copy of another build with the same job name and number is still running (that build
+then uses stock storage only), and nothing has been sent yet. After the first successful `Open`
+nothing is ever deleted; a closed log then abandons the copy as before. Found by the equivalence
+run ([tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md#results-of-the-first-run-2026-12-20)),
+fixed by this replacement. Still open: the logs of a deleted job whose name is never used again
+stay in jr-logd; core gives the adapter no list of the deleted builds, and deleting by number
+range after `ItemListener.onDeleted` could race with a new job of the same name.
 
 **Not done yet:** agents writing directly to jr-logd (all bytes go through the controller today);
 `Tail` for the progressive console; trace context on console reads of finished builds; the

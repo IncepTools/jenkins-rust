@@ -27,7 +27,8 @@ import org.jenkinsci.plugins.workflow.log.LogStorageFactory;
  *
  * <p>Returns {@code null}, which makes workflow-api use its stock {@code FileLogStorage}, when the
  * adapter is off, when jr-logd was not reachable at the last health probe, when the build resumed
- * after a restart with a non-empty log, or when another {@link LogStorageFactory} is installed
+ * after a restart with a non-empty log, while an earlier build of the same name (of a deleted job)
+ * is still being copied, or when another {@link LogStorageFactory} is installed
  * (unless an {@link InertLogStorageFactory} says it is inert, see {@link OpenTelemetryIntegration}).
  *
  * <p>{@code LogStorage.of} calls this for every listener and every log read, and does not remember
@@ -132,6 +133,12 @@ public class LogdLogStorageFactory implements LogStorageFactory {
         }
         if (log.length() > 0) {
             LOGGER.log(Level.FINE, "{0} resumed with an existing log: not copied to jr-logd", id);
+            return STOCK;
+        }
+        if (active.containsKey(id)) {
+            // A session of the same name still runs: the build of a deleted job whose name was
+            // used again. It owns the log in jr-logd; this build is not copied.
+            LOGGER.log(Level.INFO, "{0}: a copy of an earlier build of the same name is still running; using stock only", id);
             return STOCK;
         }
         if (active.size() >= maxSessions) {

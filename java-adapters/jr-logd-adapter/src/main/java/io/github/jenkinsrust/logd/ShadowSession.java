@@ -7,6 +7,7 @@ import io.github.jenkinsrust.proto.logd.v1.AppendRequest;
 import io.github.jenkinsrust.proto.logd.v1.AppendResponse;
 import io.github.jenkinsrust.proto.logd.v1.BuildRef;
 import io.github.jenkinsrust.proto.logd.v1.CloseRequest;
+import io.github.jenkinsrust.proto.logd.v1.DeleteRequest;
 import io.github.jenkinsrust.proto.logd.v1.LogServiceGrpc;
 import io.github.jenkinsrust.proto.logd.v1.OpenRequest;
 import io.github.jenkinsrust.proto.logd.v1.OpenResponse;
@@ -109,6 +110,11 @@ final class ShadowSession implements Runnable {
     private long spillLength;
     private long nextReplayAt;
     private long finishedSeenAt;
+    /**
+     * Set by the first successful Open, which found (or made) an empty log. Before it, nothing
+     * was sent, so a log jr-logd already holds is not this session's; after it, never deleted.
+     */
+    private boolean claimed;
 
     ShadowSession(@NonNull String id, @NonNull BuildRef build, @NonNull File buildDir, @NonNull Mode mode,
             @NonNull LogdConnection conn, @NonNull Runnable onDone, @NonNull Supplier<String> traceparent) {
@@ -197,10 +203,6 @@ final class ShadowSession implements Runnable {
         if (first == OpenResult.FATAL) {
             return;
         }
-        if (first == OpenResult.OK && serverLength != 0) {
-            abandon("jr-logd already holds " + serverLength + " bytes for this build");
-            return;
-        }
         if (first == OpenResult.RETRY) {
             startSpill(0);
         }
@@ -271,10 +273,28 @@ final class ShadowSession implements Runnable {
 
     private enum OpenResult { OK, RETRY, FATAL }
 
-    /** Open (or resume) the log and learn its durable length. */
+    /**
+     * Open (or resume) the log and learn its durable length.
+     *
+     * <p>Until the first Open succeeds, this session has sent nothing, so a log jr-logd already
+     * holds under this build's name (closed, or with bytes) is stale and is replaced; see
+     * {@link #replaceStale}. After it, a closed log abandons the copy and nothing is deleted.
+     */
     private OpenResult open() {
         try {
-            OpenResponse r = blocking().open(OpenRequest.newBuilder().setBuild(build).build());
+            OpenResponse r;
+            try {
+                r = blocking().open(OpenRequest.newBuilder().setBuild(build).build());
+                if (!claimed && r.getLength() != 0) {
+                    r = replaceStale(r.getLength() + " bytes");
+                }
+            } catch (StatusRuntimeException e) {
+                if (claimed || e.getStatus().getCode() != Status.Code.FAILED_PRECONDITION) {
+                    throw e;
+                }
+                r = replaceStale("closed");
+            }
+            claimed = true;
             token = r.getWriteToken();
             long ttlMillis = TimeUnit.SECONDS.toMillis(Math.max(1, r.getTokenTtlSeconds()));
             tokenRenewAt = System.currentTimeMillis() + ttlMillis / 2;
@@ -287,6 +307,37 @@ final class ShadowSession implements Runnable {
             }
             lastFailure = "Open: " + e.getStatus();
             return OpenResult.RETRY;
+        } catch (StaleLogException e) {
+            abandon(e.getMessage());
+            return OpenResult.FATAL;
+        }
+    }
+
+    /**
+     * Deletes the log jr-logd holds under this build's name and opens a new one. Called only
+     * before this session's first successful Open, when that log cannot be this build's: a
+     * session starts only for a build whose stock log is still empty, never while another
+     * session of the same name runs ({@link LogdLogStorageFactory}), and it has sent nothing
+     * yet. Such a log is left by a deleted job whose name is used again (core deletes a job
+     * without calling {@code RunListener.onDeleted} for its builds).
+     */
+    private OpenResponse replaceStale(String what) throws StaleLogException {
+        LOGGER.log(Level.INFO, "jr-logd holds a stale log for {0} ({1}); deleting it before copying this build",
+                new Object[] {id, what});
+        blocking().delete(DeleteRequest.newBuilder().setBuild(build).build());
+        ShadowStats.get().staleDeleted.incrementAndGet();
+        OpenResponse r = blocking().open(OpenRequest.newBuilder().setBuild(build).build());
+        if (r.getLength() != 0) {
+            throw new StaleLogException("jr-logd still holds " + r.getLength() + " bytes for this build after Delete");
+        }
+        return r;
+    }
+
+    private static final class StaleLogException extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        StaleLogException(String message) {
+            super(message);
         }
     }
 

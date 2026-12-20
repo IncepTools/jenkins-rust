@@ -21,6 +21,7 @@ public final class ShadowStats {
     final AtomicLong replayedBytes = new AtomicLong();
     final AtomicLong comparedReads = new AtomicLong();
     final AtomicLong readMismatches = new AtomicLong();
+    final AtomicLong staleDeleted = new AtomicLong();
 
     private ShadowStats() {}
 
@@ -84,12 +85,18 @@ public final class ShadowStats {
         return readMismatches.get();
     }
 
+    /** @return stale logs deleted before a new build of the same name was copied */
+    public long getStaleDeleted() {
+        return staleDeleted.get();
+    }
+
     @Override
     public String toString() {
         return "started=" + started + " matched=" + matched + " mismatched=" + mismatched
                 + " incomplete=" + incomplete + " droppedBytes=" + droppedBytes
                 + " stockFallbacks=" + stockFallbacks + " readFallbacks=" + readFallbacks
                 + " spilledBytes=" + spilledBytes + " replayedBytes=" + replayedBytes
-                + " comparedReads=" + comparedReads + " readMismatches=" + readMismatches;
+                + " comparedReads=" + comparedReads + " readMismatches=" + readMismatches
+                + " staleDeleted=" + staleDeleted;
     }
 }

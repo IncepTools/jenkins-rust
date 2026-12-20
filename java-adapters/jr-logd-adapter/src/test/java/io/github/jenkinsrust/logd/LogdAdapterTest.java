@@ -220,6 +220,53 @@ class LogdAdapterTest {
         assertTrue(ShadowStats.get().getReadFallbacks() > readFallbacks);
     }
 
+    /**
+     * Core deletes a job without calling {@code RunListener.onDeleted} for its builds, so jr-logd
+     * keeps the closed log of {@code p#1}. Build 1 of a new job with the same name must still be
+     * copied: the stale log is deleted before the first Append.
+     */
+    @Test
+    void newJobWithTheNameOfADeletedJobIsCopied() throws Exception {
+        enable(Mode.PRIMARY);
+        long matched = ShadowStats.get().getMatched();
+        WorkflowRun first = j.buildAndAssertSuccess(job());
+        await("first verification", () -> ShadowStats.get().getMatched() > matched);
+        assertTrue(fake.logs.get("p#1").closed);
+        first.getParent().delete();
+        assertNotNull(fake.logs.get("p#1"), "core does not tell the adapter about the builds of a deleted job");
+
+        WorkflowJob again = j.createProject(WorkflowJob.class, "p");
+        again.setDefinition(new CpsFlowDefinition("echo 'the second job p'", true));
+        long matched2 = ShadowStats.get().getMatched();
+        long incomplete = ShadowStats.get().getIncomplete();
+        long stale = ShadowStats.get().getStaleDeleted();
+        WorkflowRun b = j.buildAndAssertSuccess(again);
+        assertEquals(1, b.getNumber());
+        await("second verification", () -> ShadowStats.get().getMatched() > matched2);
+        await("finalized", () -> !b.isLogUpdated());
+        assertEquals(incomplete, ShadowStats.get().getIncomplete(), "copy not abandoned");
+        assertEquals(stale + 1, ShadowStats.get().getStaleDeleted());
+        assertArrayEquals(stockBytes(b), fake.bytesOf("p", 1));
+        assertTrue(new File(b.getRootDir(), VerifiedMarker.FILE_NAME).isFile());
+        assertInstanceOf(PrimaryReadStorage.class, LogStorage.of(b.asFlowExecutionOwner()));
+        j.assertLogContains("the second job p", b);
+    }
+
+    /** A log left open with bytes (for example the controller died mid-build) is stale too. */
+    @Test
+    void openStaleLogWithBytesIsReplaced() throws Exception {
+        enable(Mode.SHADOW);
+        FakeLogService.Log left = new FakeLogService.Log();
+        left.bytes.writeBytes("bytes of an earlier job called p\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        fake.logs.put("p#1", left);
+        long matched = ShadowStats.get().getMatched();
+        long incomplete = ShadowStats.get().getIncomplete();
+        WorkflowRun b = j.buildAndAssertSuccess(job());
+        await("verification", () -> ShadowStats.get().getMatched() > matched);
+        assertEquals(incomplete, ShadowStats.get().getIncomplete());
+        assertArrayEquals(stockBytes(b), fake.bytesOf("p", 1));
+    }
+
     @Test
     void configurationRoundTripsThroughTheUi() throws Exception {
         JrLogdConfiguration cfg = JrLogdConfiguration.get();
