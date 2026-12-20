@@ -3,9 +3,11 @@ name: Java adapters
 on:
   push:
     branches: [main]
-    paths: ["java-adapters/**", "proto/**", ".github/workflows/java-adapters.yml"]
+    # docs/user-guide/**: UserGuideJcascTest in each adapter loads the guides' JCasC examples.
+    paths: ["java-adapters/**", "proto/**", "docs/user-guide/**", ".github/workflows/java-adapters.yml"]
   pull_request:
-    paths: ["java-adapters/**", "proto/**", ".github/workflows/java-adapters.yml"]
+    # docs/user-guide/**: UserGuideJcascTest in each adapter loads the guides' JCasC examples.
+    paths: ["java-adapters/**", "proto/**", "docs/user-guide/**", ".github/workflows/java-adapters.yml"]
 
 permissions:
   contents: read
