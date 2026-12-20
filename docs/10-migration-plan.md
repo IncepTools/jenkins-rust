@@ -140,13 +140,15 @@ no automatic way back. Details: [jr-fingerprints adapter](components/fingerprint
 
 ## 10.5 Equivalence verification
 
-Four complementary tools, all in `tools/` (planned):
+Four complementary tools:
 
 1. **`jr-diff` (differential runner).** Runs the same scripted workload against two controllers,
    stock and migrated, built from the same `JENKINS_HOME` snapshot. It then diffs HTTP responses,
    API JSON, console bytes, artifact hashes, and CLI output. Volatile fields (timestamps,
    durations, build IDs that depend on time, CSRF crumbs) are normalised with an explicit,
-   reviewed list. Every entry on that list needs a reason.
+   reviewed list. Every entry on that list needs a reason. Built, in `tools/diff/`: usage and
+   the scenario format are in
+   [tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md).
 2. **Golden corpus.** A versioned set of jobs and expected outputs: Unicode logs, ANSI colour,
    very long lines, 2 GiB logs, zero-byte artifacts, deep folders, symlinks, special
    characters in names. Each component must pass it at every stage.

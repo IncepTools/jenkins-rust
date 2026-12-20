@@ -176,6 +176,7 @@ jenkins-rust/
 ├── LICENSE                    # MIT
 │
 ├── crates/                    # Rust workspace: jr-common, jr-storage, jr-logd (see crates/README.md)
+├── tools/diff/                # jr-diff equivalence checker (see tests/equivalence/README.md)
 ├── config/                    # example and container service configs
 ├── scripts/                   # setup.sh, doctor.sh, git hooks
 ├── docker/, compose.yaml      # service container image and local stack (all four services)

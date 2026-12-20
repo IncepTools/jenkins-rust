@@ -1211,6 +1211,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "jr-diff"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "bytes",
+ "clap",
+ "proptest",
+ "regex",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "jr-events"
 version = "0.0.0"
 dependencies = [

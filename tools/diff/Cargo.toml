@@ -1,0 +1,40 @@
+[package]
+name = "jr-diff"
+description = "Equivalence checker: runs one scenario against two Jenkins controllers and diffs what they return."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "jr-diff"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+bytes = { workspace = true }
+clap = { workspace = true }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+# `process`: CLI steps run jenkins-cli as a child process.
+tokio = { workspace = true, features = ["process"] }
+toml = { workspace = true }
+# Reviewed `regex` normalisation rules. Already in Cargo.lock (tonic-prost-build); linear-time
+# matching, so a scenario's pattern cannot make a run hang.
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
+# Same version and features as bench/driver (already in Cargo.lock): no default features, TLS
+# through rustls with the ring provider the workspace already uses.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+
+[dev-dependencies]
+axum = { workspace = true }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

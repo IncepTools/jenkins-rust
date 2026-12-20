@@ -13,9 +13,10 @@ The Rust workspace. Build order follows dependencies: foundation first, then ser
 | [`jr-events`](jr-events/) | library + binary | **Service implemented** (adapter built) | Webhook gateway: signed intake, durable queue, gRPC stream to the controller; see [design](../docs/components/events.md) |
 | [`jr-bench-gen`](../bench/gen/) | library + binary | **Implemented** (Phase 0) | Deterministic synthetic `JENKINS_HOME` generator |
 | [`jr-bench-driver`](../bench/driver/) | library + binary | **Implemented** (Phase 0) | Load driver: build triggers, page reads, signed webhooks; latency report |
+| [`jr-diff`](../tools/diff/) | library + binary | **Implemented** (Phase 0) | Equivalence checker: one scenario against stock and migrated controllers, every difference reported; see [tests/equivalence](../tests/equivalence/README.md) |
 
-The two `jr-bench-*` crates are workspace members outside `crates/` and depend on no other
-`jr-` crate.
+The two `jr-bench-*` crates and `jr-diff` are workspace members outside `crates/` and depend
+on no other `jr-` crate.
 
 Planned, created only when work on them starts (see [docs/04-roadmap.md](../docs/04-roadmap.md)):
 `jr-history`,

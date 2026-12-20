@@ -8,7 +8,7 @@ How this project proves it changes nothing except speed. The method is in
 |---|---|---|
 | [`upstream/`](upstream/) | **Upstream Jenkins tests we re-run** for each component: a manifest pointing into the pinned `jenkins/` submodule, plus a runner | Ready: `--check` runs in CI |
 | [`golden/`](golden/) | **Golden corpus:** edge-case jobs whose output must be identical with and without each component | Spec ready, jobs to be built in Phase 0 |
-| [`equivalence/`](equivalence/) | **`jr-diff` scenarios:** same workload against stock and migrated controllers, results diffed | Planned (Phase 0–1) |
+| [`equivalence/`](equivalence/) | **`jr-diff` scenarios:** same workload against stock and migrated controllers, results diffed | Tool built ([`tools/diff/`](../tools/diff/)); first scenario written, golden jobs to be built in Phase 0 |
 | [`microvm/`](microvm/) | **MicroVM runner toggle tests** and isolation checks, run in fresh VMs | Planned (Phase 1) |
 
 Unit and integration tests for Rust crates and Java adapters will live next to their code

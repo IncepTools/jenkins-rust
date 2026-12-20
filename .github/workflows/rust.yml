@@ -3,9 +3,9 @@ name: Rust
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "bench/**", "fuzz/**", "Cargo.toml", "Cargo.lock", "*.toml", "Makefile", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "bench/**", "tools/**", "fuzz/**", "Cargo.toml", "Cargo.lock", "*.toml", "Makefile", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["crates/**", "bench/**", "fuzz/**", "Cargo.toml", "Cargo.lock", "*.toml", "Makefile", ".github/workflows/rust.yml"]
+    paths: ["crates/**", "bench/**", "tools/**", "fuzz/**", "Cargo.toml", "Cargo.lock", "*.toml", "Makefile", ".github/workflows/rust.yml"]
   schedule:
     - cron: "0 3 * * *"   # nightly: heavy property tests and fuzzing
 
