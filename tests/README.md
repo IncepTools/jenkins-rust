@@ -9,6 +9,7 @@ How this project proves it changes nothing except speed. The method is in
 | [`upstream/`](upstream/) | **Upstream Jenkins tests we re-run** for each component: a manifest pointing into the pinned `jenkins/` submodule, plus a runner | Ready: `--check` runs in CI |
 | [`golden/`](golden/) | **Golden corpus:** edge-case jobs whose output must be identical with and without each component | Jobs for 9 of 15 cases in [`golden/jobs/`](golden/jobs/); the rest are listed as not covered in [`equivalence/`](equivalence/README.md#coverage-of-the-golden-corpus) |
 | [`equivalence/`](equivalence/) | **`jr-diff` scenarios:** same workload against stock and migrated controllers, results diffed | 12 scenarios; `make equivalence` runs them on two local controllers. All 12 equal; results in [`equivalence/`](equivalence/README.md#results-2026-12-20) |
+| [`jenkinsfile/`](jenkinsfile/) | **`jr-jenkinsfile` versus the controller's Declarative validator:** `compare.py` runs both over a corpus and records the controller's verdicts | `make jenkinsfile-validate`; 35 of 35 corpus files agree ([results](../docs/components/jenkinsfile.md#comparison-with-the-controllers-validator)) |
 | [`microvm/`](microvm/) | **MicroVM runner toggle tests** and isolation checks, run in fresh VMs | Planned (Phase 1) |
 
 Unit and integration tests for Rust crates and Java adapters will live next to their code

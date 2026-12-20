@@ -18,7 +18,7 @@ It is **not** a rewrite of Jenkins in Rust. Read, in order:
 
 Current status: **foundation built**. In `crates/`: `jr-common`, `jr-storage`, `jr-proto` and the
 `jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events` services, and the `jr-jenkinsfile`
-checker (Phase 2, milestone 1). In `java-adapters/`: the
+checker (Phase 2, milestones 1 and 2). In `java-adapters/`: the
 `jr-common-adapter` library and the `jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events` adapters. The Phase 0 tools
 are in `bench/`. Other planned crates don't exist yet: don't create
 them unless the task asks for that component, and follow the build order in [docs/12-rust-guidelines.md §12.3](docs/12-rust-guidelines.md#123-build-order-main-things-first).
