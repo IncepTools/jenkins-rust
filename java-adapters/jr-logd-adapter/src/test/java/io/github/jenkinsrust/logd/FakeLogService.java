@@ -74,7 +74,9 @@ final class FakeLogService extends LogServiceGrpc.LogServiceImplBase {
     void startNetty(io.grpc.ServerCredentials creds) throws IOException {
         server = services(io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder.forAddress(
                 new java.net.InetSocketAddress("127.0.0.1", 0), creds)).build().start();
-        address = "localhost:" + server.getPort();
+        // The bound address, not "localhost": runners that resolve localhost to ::1 first get
+        // "connection refused" instead of the TLS error the test expects. The cert has an IP SAN.
+        address = "127.0.0.1:" + server.getPort();
         LogdConnection.channelFactory = LogdConnection.DEFAULT_CHANNEL_FACTORY;
     }
 
