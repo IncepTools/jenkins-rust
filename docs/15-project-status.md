@@ -44,9 +44,9 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 |---|---|---|---|---|
 | 0.1 | Repo skeleton | ✅ | 100% | Licence, CI, docs, dev tooling, `bench/` with report template |
 | 0.2 | Data generator (`jr-bench-gen`) | ✅ | 100% | Deterministic; stock formats checked against `jenkins/`; no multibranch jobs |
-| 0.3 | Plugin set (`bench/plugins.txt`) | 🟡 | 30% | Placeholder list; ranking and version pins need network access (approval) |
+| 0.3 | Plugin set (`bench/plugins.txt`) | ✅ | 100% | Top 100 by install count (snapshot 2026-03-01), versions pinned |
 | 0.4 | Load driver (`jr-bench-driver`) | ✅ | 100% | Builds, pages, signed webhooks; p50/p95/p99 JSON report |
-| 0.5 | Profiling runs | ❌ | 0% | Needs a real Jenkins with plugins downloaded |
+| 0.5 | Profiling runs | 🟡 | 10% | Tiny-home JFR smoke run done ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-tiny-smoke.md)); S/M/L runs need about 21 GiB+ free on a dedicated host or volume |
 | 0.6 | Baseline report | ❌ | 0% | Method written in [Benchmarking](06-benchmarking.md) |
 
 ### Shared foundation

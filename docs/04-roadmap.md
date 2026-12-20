@@ -41,9 +41,9 @@ shows that the planned components wouldn't help, the plan changes. That is the p
 |---|---|
 | 0.1 | Done: `bench/` with README, report template |
 | 0.2 | Done: `jr-bench-gen` ([bench/README](https://github.com/IncepTools/jenkins-rust/blob/main/bench/README.md)); no multibranch jobs, actions limited to causes |
-| 0.3 | Partial: placeholder `bench/plugins.txt`; ranking by install count and version pins still to do |
+| 0.3 | Done: `bench/plugins.txt` holds the top 100 by install count (Jenkins Statistics snapshot 2026-03-01), versions pinned |
 | 0.4 | Done: `jr-bench-driver` (builds, pages, signed webhooks); k6 is not scripted |
-| 0.5, 0.6 | Not started: need a real Jenkins with plugins downloaded (commands in [bench/README](https://github.com/IncepTools/jenkins-rust/blob/main/bench/README.md)) |
+| 0.5, 0.6 | Started: a tiny-home smoke profile ran on a real controller with all 100 plugins ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-tiny-smoke.md)); the S/M/L runs need a benchmark host or volume with more disk |
 
 ### Exit gate
 
