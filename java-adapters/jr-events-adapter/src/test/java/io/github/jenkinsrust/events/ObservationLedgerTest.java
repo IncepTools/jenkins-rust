@@ -76,6 +76,24 @@ class ObservationLedgerTest {
     }
 
     @Test
+    void refusedStockRequestsPairButAloneAreNoDiscrepancy() {
+        ObservationLedger.matchWindowMillis = 100;
+        ledger.recordStock("github", "real", false, 0);
+        assertTrue(ledger.recordJrEvents(1, "github", "real", true, 10));
+        assertEquals(1, ledger.counts().matched());
+
+        ledger.recordStock("github", "kept", 0);
+        for (int i = 0; i < ObservationLedger.MAX_ENTRIES + 5; i++) {
+            ledger.recordStock("github", "forged-" + i, false, 0);
+        }
+        ledger.sweep(200);
+        assertEquals(0, ledger.counts().uncomparable(), "a flood of refused requests evicts nothing");
+        assertEquals(1, ledger.counts().onlyStock(), "only the accepted delivery is a discrepancy");
+        assertEquals(List.of("match", "webhook github:kept received by the stock endpoint but not by jr-events "
+                + "within the window"), outcomes);
+    }
+
+    @Test
     void pathsMatchIgnoringSlashes() {
         assertTrue(Providers.matches("github-webhook/", "github-webhook"));
         assertTrue(Providers.matches("github-webhook", "github-webhook/"));

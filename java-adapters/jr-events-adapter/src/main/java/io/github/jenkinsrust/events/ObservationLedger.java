@@ -17,6 +17,11 @@ import java.util.function.BiConsumer;
  * window was seen by one side only. Webhooks without a delivery id, or for a provider without a
  * configured endpoint path, can't be compared and are only counted.
  *
+ * <p>Stock requests the endpoint refused (status 400 or more) wait apart: they pair with a jr-events
+ * entry like any other, but one left alone is not a discrepancy, because anyone can post to a
+ * stock endpoint with a made-up delivery id. They have their own bound, so a flood of them never
+ * pushes out real entries.
+ *
  * <p>Bounded: each side keeps at most {@link #MAX_ENTRIES} waiting entries; the oldest is dropped
  * (and counted as not comparable) when full. Never does I/O. Thread-safe.
  */
@@ -37,6 +42,8 @@ final class ObservationLedger {
     private final BiConsumer<Boolean, String> sink;
     private final LinkedHashMap<String, Long> stock = new LinkedHashMap<>();
     private final LinkedHashMap<String, Long> jrEvents = new LinkedHashMap<>();
+    /** Stock requests the endpoint refused; alone they are dropped silently. */
+    private final LinkedHashMap<String, Long> refused = new LinkedHashMap<>();
     private final LinkedHashSet<Long> seenSequences = new LinkedHashSet<>();
     private long matched;
     private long onlyJrEvents;
@@ -59,25 +66,46 @@ final class ObservationLedger {
     }
 
     /**
-     * A delivery reached a stock endpoint.
+     * A delivery reached a stock endpoint, which accepted it.
      *
      * @param provider provider name
      * @param deliveryId its delivery id header, or empty
      * @param now current time in millis
      */
     void recordStock(@NonNull String provider, @NonNull String deliveryId, long now) {
+        recordStock(provider, deliveryId, true, now);
+    }
+
+    /**
+     * A request reached a stock endpoint.
+     *
+     * @param provider provider name
+     * @param deliveryId its delivery id header, or empty
+     * @param accepted whether the endpoint accepted it (a status below 400)
+     * @param now current time in millis
+     */
+    void recordStock(@NonNull String provider, @NonNull String deliveryId, boolean accepted, long now) {
         boolean match = false;
         synchronized (this) {
             sweepLocked(now);
             if (deliveryId.isEmpty()) {
-                uncomparable++;
+                if (accepted) {
+                    uncomparable++;
+                }
             } else {
                 String k = key(provider, deliveryId);
                 match = jrEvents.remove(k) != null;
                 if (match) {
                     matched++;
-                } else {
+                } else if (accepted) {
                     put(stock, k, now);
+                } else {
+                    refused.put(k, now);
+                    if (refused.size() > MAX_ENTRIES) {
+                        Iterator<String> it = refused.keySet().iterator();
+                        it.next();
+                        it.remove();
+                    }
                 }
             }
         }
@@ -111,7 +139,7 @@ final class ObservationLedger {
                     uncomparable++;
                 } else {
                     String k = key(provider, deliveryId);
-                    match = stock.remove(k) != null;
+                    match = stock.remove(k) != null || refused.remove(k) != null;
                     if (match) {
                         matched++;
                     } else {
@@ -148,6 +176,9 @@ final class ObservationLedger {
         long limit = now - matchWindowMillis;
         expire(jrEvents, limit, "received by jr-events but not by the stock endpoint within the window", true);
         expire(stock, limit, "received by the stock endpoint but not by jr-events within the window", false);
+        for (Iterator<Long> it = refused.values().iterator(); it.hasNext() && it.next() <= limit;) {
+            it.remove();
+        }
     }
 
     /** Reports the outcomes collected by sweeps; called without holding this object's lock. */
@@ -201,6 +232,7 @@ final class ObservationLedger {
     synchronized void reset() {
         stock.clear();
         jrEvents.clear();
+        refused.clear();
         seenSequences.clear();
         lonely.clear();
         matched = 0;

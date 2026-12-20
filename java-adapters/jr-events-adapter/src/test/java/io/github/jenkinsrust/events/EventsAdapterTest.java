@@ -464,6 +464,39 @@ class EventsAdapterTest {
         assertTrue(monitor().getDoubleDeliveryProblem().contains("twice"));
     }
 
+    @Test
+    void stockRequestsTheEndpointRefusedAreNoDiscrepancy() throws Exception {
+        // Anyone can POST to a stock endpoint with a made-up delivery id. The plugin refuses it
+        // (no valid signature); it must not count as a delivery jr-events missed.
+        enable(Mode.OBSERVE);
+        ObservationLedger.matchWindowMillis = 1;
+        hookStatus = 403;
+        assertEquals(403, stockPost("forged-1"));
+        Thread.sleep(5);
+        EventsStatusPoller.poll();
+        assertEquals(0, ObservationLedger.get().counts().onlyStock());
+        assertEquals(1, EventsStats.get().stockRefused.get());
+        assertFalse(monitor().isActivated());
+
+        // A real delivery the endpoint refused still pairs with the copy jr-events received.
+        ObservationLedger.matchWindowMillis = 5 * 60 * 1000L;
+        assertEquals(403, stockPost("d1"));
+        long s = fake.add(github("d1", true, "{}"));
+        await("acked", () -> fake.acked().contains(s));
+        assertEquals(1, ObservationLedger.get().counts().matched());
+    }
+
+    @Test
+    void refusedStockRequestsWhileDeliveringAreNoDoubleDelivery() throws Exception {
+        enable(Mode.DELIVER);
+        long s = fake.add(github("w1", false, "{}"));
+        await("delivered", () -> fake.acked().contains(s));
+        hookStatus = 403;
+        assertEquals(403, stockPost("forged-2"));
+        assertEquals(0, EventsStats.get().stockArrivalsWhileDelivering.get());
+        assertFalse(monitor().isActivated());
+    }
+
     // ---------------------------------------------------------------- stream lifecycle
 
     @Test

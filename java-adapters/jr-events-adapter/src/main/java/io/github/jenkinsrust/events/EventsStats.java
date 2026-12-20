@@ -28,6 +28,8 @@ final class EventsStats {
     final AtomicLong nativeFallbacks = new AtomicLong();
     private volatile String nativeFallbackReason;
     final AtomicLong stockArrivals = new AtomicLong();
+    /** Requests to a configured stock path that the endpoint refused (status 400 or more). */
+    final AtomicLong stockRefused = new AtomicLong();
     final AtomicLong stockArrivalsWhileDelivering = new AtomicLong();
     final AtomicLong forwardedArrivals = new AtomicLong();
     final AtomicLong subscriptions = new AtomicLong();
@@ -98,19 +100,19 @@ final class EventsStats {
                 "%d received, %d acknowledged, %d observed (%d matched, %d only in jr-events, %d only at the stock "
                         + "endpoint, %d not comparable, %d waiting), %d forwarded, %d rejected by the endpoint, "
                         + "%d forward failures, %d held; native: %d fired, %d failed, %d forwarded instead%s; "
-                        + "stock endpoint deliveries %d; subscriptions %d%s",
+                        + "stock endpoint deliveries %d (%d more refused by it); subscriptions %d%s",
                 received.get(), acked.get(), observed.get(), c.matched(), c.onlyJrEvents(), c.onlyStock(),
                 c.uncomparable(), c.pending(), forwarded.get(), rejected.get(), forwardFailures.get(),
                 heldCount(), nativeFired.get(), nativeFailures.get(), nativeFallbacks.get(),
                 nativeFallbackReason == null ? "" : " (last: " + nativeFallbackReason + ")",
-                stockArrivals.get(), subscriptions.get(),
+                stockArrivals.get(), stockRefused.get(), subscriptions.get(),
                 lastError == null ? "" : "; last problem: " + lastError);
     }
 
     /** Clears every counter (after an administrator reviewed a problem, and in tests). */
     void reset() {
         for (AtomicLong a : new AtomicLong[] {received, observed, acked, forwarded, rejected, forwardFailures,
-                nativeFired, nativeFailures, nativeFallbacks, stockArrivals, stockArrivalsWhileDelivering,
+                nativeFired, nativeFailures, nativeFallbacks, stockArrivals, stockRefused, stockArrivalsWhileDelivering,
                 forwardedArrivals, subscriptions}) {
             a.set(0);
         }
