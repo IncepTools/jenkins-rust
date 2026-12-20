@@ -20,7 +20,7 @@ docker compose --profile equivalence down   # stop, keeping the volumes
 |---|---|
 | 1. `make up-equivalence` | Starts the compose profile `equivalence` ([`compose.yaml`](../../compose.yaml)): `jenkins-stock` on `127.0.0.1:18080`, `jenkins-migrated` on `127.0.0.1:18081`, and four services `eq-jr-*` used only by the migrated controller |
 | 2. `jr-diff check` | Validates every scenario against the [golden corpus](../golden/corpus.toml) |
-| 3. [`run_golden.py`](../golden/run_golden.py) | Waits for both controllers and for the migrated adapters to report their services UP, (re)creates the [golden jobs](../golden/jobs/) through the REST API, runs build 1 of each on both, and fails unless the migrated adapters verified every build's copies |
+| 3. [`run_golden.py`](../golden/run_golden.py) | Waits for both controllers and for the migrated adapters to report their services UP, deletes and recreates the [golden jobs](../golden/jobs/) through the REST API (so each run replaces the adapters' stale copies of build 1), runs build 1 of each on both, and fails unless the migrated adapters verified every build's copies |
 | 4. `jr-diff run` | Runs every scenario; `*-anonymous.toml` without credentials, the others as `admin`. Reports go to stdout and `target/equivalence/<scenario>.json` |
 
 The admin password comes from `.env.jenkins-admin-password`, the git-ignored file `make
@@ -52,10 +52,10 @@ the microVM runner ([§11.5](../../docs/11-microvm-isolation.md#115-use-case-b-i
 | `log-large` | none | **Not covered**: 2 GiB over 30 minutes is too long and too large for a default local run |
 | `log-masked-secret` | [`jr-logd-masked-secret`](jr-logd-masked-secret.toml) | Covered; equal. "Never present in jr-logd storage" is shown indirectly: the copy jr-logd holds was verified equal (length and SHA-256) to the stock log, and `run_golden.py` checks the secret is absent from that log |
 | `log-parallel-steps` | [`jr-logd-parallel-steps`](jr-logd-parallel-steps.toml) | Covered; equal. Overall log and five per-step logs |
-| `artifact-edge-names` | [`jr-artifacts-edge-names`](jr-artifacts-edge-names.toml) | Covered; **differs** (bug 1) |
-| `artifact-empty-and-huge` | [`jr-artifacts-empty-and-huge`](jr-artifacts-empty-and-huge.toml) | Partly: 64 MiB instead of 5 GiB (about 25 GiB of disk across both sides and the service). Range requests equal; zip **differs** (bug 1) |
-| `artifact-symlinks` | [`jr-artifacts-symlinks`](jr-artifacts-symlinks.toml) | Covered; **differs** (bugs 1 and 2) |
-| `artifact-stash-unstash` | [`jr-artifacts-stash-unstash`](jr-artifacts-stash-unstash.toml) | Partly: one node, no agents. Restored tree equal; zip **differs** (bug 1) |
+| `artifact-edge-names` | [`jr-artifacts-edge-names`](jr-artifacts-edge-names.toml) | Covered; equal |
+| `artifact-empty-and-huge` | [`jr-artifacts-empty-and-huge`](jr-artifacts-empty-and-huge.toml) | Partly: 64 MiB instead of 5 GiB (about 25 GiB of disk across both sides and the service). Equal, Range requests and zip included |
+| `artifact-symlinks` | [`jr-artifacts-symlinks`](jr-artifacts-symlinks.toml) | Covered; equal (the build is served from the stock archive in stage 3, see below) |
+| `artifact-stash-unstash` | [`jr-artifacts-stash-unstash`](jr-artifacts-stash-unstash.toml) | Partly: one node, no agents. Equal, restored tree and zip included |
 | `fingerprint-upstream-downstream` | [`jr-fingerprints-upstream-downstream`](jr-fingerprints-upstream-downstream.toml) | Covered; equal. `run_golden.py` also checks the migrated controller kept no stock fingerprint file |
 | `history-deep-folders` | none | **Not covered**: `jr-history` does not exist yet |
 | `permissions-matrix` | [`jr-logd-permissions-anonymous`](jr-logd-permissions-anonymous.toml), [`jr-artifacts-permissions-anonymous`](jr-artifacts-permissions-anonymous.toml), [`jr-fingerprints-permissions-anonymous`](jr-fingerprints-permissions-anonymous.toml) | Partly: anonymous (denied) and `admin` (allowed, every other scenario) only. Users with Item/READ but not Run/ARTIFACTS need the Matrix Authorization plugin and more users. Equal |
@@ -65,32 +65,58 @@ the microVM runner ([§11.5](../../docs/11-microvm-isolation.md#115-use-case-b-i
 jr-events has no corpus case: a webhook case needs SCM plugins and a provider that can sign
 deliveries, which this setup does not have.
 
-### Results of the first run (2026-12-20)
+### Results (2026-12-20)
 
-Four full runs of `make equivalence`, Jenkins 2.580.3, adapters as on `main`; the last two gave
-the same result. With the normalisation rules below, 8 of 12 scenarios are equal. Every remaining difference is in the
-jr-artifacts stage 3 view, and each is a real bug, not a volatile value:
+**Latest run: all 12 scenarios equal.** Two full runs of `make equivalence` after the fixes below,
+Jenkins 2.580.3, with the normalisation rules below and no new rule. `run_golden.py` confirmed
+that the migrated adapters verified every build's copies, so the migrated side was served by the
+Rust services. In the second run `run_golden.py` deleted each job whole (no longer each build
+first), and jr-logd replaced the stale log of every build 1 (`ShadowSession#replaceStale`, ten
+times), as fix 3 intends.
 
-1. **Zip downloads differ** (`*zip*/…`, every artifact scenario). `RustVirtualFile` does not
-   override `VirtualFile.zip`, so core's generic version runs: entries come in the order of
-   `list()` instead of stock's directory-scanner order, carry no Unix mode (entries made by
-   "FAT", external attributes 0 instead of `0644`), and symbolic links inside the archive are
+| Scenario | First run | Latest run |
+|---|---|---|
+| `jr-artifacts-edge-names` | differs (1) | equal |
+| `jr-artifacts-empty-and-huge` | differs (1) | equal |
+| `jr-artifacts-permissions-anonymous` | equal | equal |
+| `jr-artifacts-stash-unstash` | differs (1) | equal |
+| `jr-artifacts-symlinks` | differs (1, 2) | equal |
+| `jr-fingerprints-permissions-anonymous` | equal | equal |
+| `jr-fingerprints-upstream-downstream` | equal | equal |
+| `jr-logd-long-lines` | equal | equal |
+| `jr-logd-masked-secret` | equal | equal |
+| `jr-logd-parallel-steps` | equal | equal |
+| `jr-logd-permissions-anonymous` | equal | equal |
+| `jr-logd-unicode-ansi` | equal | equal |
+
+The first run (four full runs, the last two with the same result) found three real bugs, not
+volatile values. All three are fixed:
+
+1. **Zip downloads differed** (`*zip*/…`, every artifact scenario). `RustVirtualFile` did not
+   override `VirtualFile.zip`, so core's generic version ran: entries came in the order of
+   `list()` instead of stock's directory-scanner order, carried no Unix mode (entries made by
+   "FAT", external attributes 0 instead of `0644`), and symbolic links inside the archive were
    included where stock's `FilePath.ignoringSymlinks` leaves them out (`artifact-symlinks`:
-   678 bytes vs 517). The file contents and times are equal.
+   678 bytes vs 517). The file contents and times were equal. **Fix:** `RustVirtualFile.zip` runs
+   core's `DirScanner.Glob` over the stock archive directory and writes each entry as core's
+   `ZipArchiver` does; only the bytes come from jr-artifacts
+   ([artifacts.md, Stage 3 view](../../docs/components/artifacts.md#what-each-stage-does)).
 2. **Symbolic links** (`artifact-symlinks`). The build's artifact list (`/api/json?tree=artifacts`)
-   has 4 entries instead of stock's 7: stock lists `link-dangling`, `link-outside-absolute` and
+   had 4 entries instead of stock's 7: stock lists `link-dangling`, `link-outside-absolute` and
    `link-outside-relative` because they are in the stock archive, while the copy skips them. And
-   `follow/link-inside.txt` answers 200 with the target's content where stock answers 404, because
-   stock opens archive files with `NOFOLLOW_LINKS`. The second part was predicted in
-   [artifacts.md, Known limits](../../docs/components/artifacts.md#known-limits-of-this-version);
-   the first was not.
-3. **jr-logd keeps the logs of a deleted job.** Found while making runs repeatable, not by a
+   `follow/link-inside.txt` answered 200 with the target's content where stock answers 404,
+   because `DirectoryBrowserSupport` asks `hasSymlink(NOFOLLOW_LINKS)`. **Fix:** core's link
+   handling is in restricted `VirtualFile` methods an adapter may not override, so an archive
+   with a symbolic link (or a `@tmp` or empty directory) is served from the stock archive in
+   stage 3; verification records `stockOnly=true`. The symlinks scenario is therefore equal by
+   serving stock, not by reproducing stock from the copy.
+3. **jr-logd kept the logs of a deleted job.** Found while making runs repeatable, not by a
    scenario. Deleting a job removes its directory without calling `RunListener.onDeleted` for its
-   builds (core `AbstractItem.performDelete`), so jr-logd keeps `<job>#1`. When a job with the same
-   name runs build 1 again, `Open` answers `FAILED_PRECONDITION` ("log is closed"), the copy is
-   abandoned and the build is never served from jr-logd. Users see the stock log, so nothing
-   visible changes, but the copy is lost and the old log is never deleted. jr-artifacts handles
-   the same case by deleting old copies before the first upload of a build.
+   builds (core `AbstractItem.performDelete`), so jr-logd kept `<job>#1`. When a job with the same
+   name ran build 1 again, `Open` answered `FAILED_PRECONDITION` ("log is closed") and the copy
+   was abandoned. **Fix:** before its first successful `Open`, a copy deletes a log it finds and
+   opens it again ([logd.md, Java adapter](../../docs/components/logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback),
+   "Retention"). Still open: a deleted job's logs stay in jr-logd until its name is used again.
 
 Also seen, and expected: builds that start in the first seconds after the controller starts use
 stock storage only, because each adapter's health is `UNKNOWN` until its first probe

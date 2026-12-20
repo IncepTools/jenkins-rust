@@ -134,14 +134,10 @@ def recreate(c: Controller, job: dict) -> None:
     q = urllib.parse.quote(name)
     existing = c.json(f"/job/{q}/api/json?tree=builds[number]")
     if existing is not None:
-        # Builds first, one by one: deleting a job removes its directory without telling
-        # RunListener.onDeleted (core AbstractItem.performDelete), so jr-logd would keep the old
-        # build 1 and refuse the new one ("log is closed"). Deleting each build tells the
-        # adapters, which delete their copies.
-        for b in existing.get("builds", []):
-            status, _ = c.request(f"/job/{q}/{b['number']}/doDelete", method="POST")
-            if status not in (200, 302):
-                raise RuntimeError(f"{c.label}: deleting {name} #{b['number']} answered {status}")
+        # The job is deleted whole, the way users delete jobs: core does not tell
+        # RunListener.onDeleted about its builds (AbstractItem.performDelete), so the adapters'
+        # copies of the old build 1 stay behind. Recreating the job then exercises how the
+        # adapters replace a stale copy when the new build 1 starts.
         status, _ = c.request(f"/job/{q}/doDelete", method="POST")
         if status not in (200, 302):
             raise RuntimeError(f"{c.label}: deleting {name} answered {status}")
@@ -194,7 +190,7 @@ def drive(c: Controller, jobs: list[dict], args, problems: list[str]) -> None:
         log(f"{c.label}: {len(jobs)} jobs created")
         if c.label == "migrated":
             wait_adapters_up(args.migrated_service, args.ready_timeout)
-            # The adapters delete their copies of deleted builds in the background.
+            # Lets the adapters' background work from the previous run settle.
             time.sleep(args.delete_settle)
         for job in jobs:
             result = run_build(c, job, args.build_timeout)

@@ -15,7 +15,8 @@ All notable changes to this project are documented here. The format follows
   controllers from a snapshot waits for the microVM runner.
 - Golden jobs for 9 of the 14 corpus cases (`tests/golden/jobs/`) and a stock-versus-migrated
   controller pair (`make up-equivalence`, `make equivalence`). The migrated controller runs
-  logd, artifacts and fingerprints at PRIMARY and events at DELIVER. 8 of 12 scenarios are equal.
+  logd, artifacts and fingerprints at PRIMARY and events at DELIVER. All 12 scenarios are equal
+  (8 of 12 before the fixes below).
 - jr-diff steps can send a `Range` request header.
 
 ### Fixed (Rust)
@@ -26,13 +27,24 @@ All notable changes to this project are documented here. The format follows
   the adapter reported as an incompatible service, and `SERVING` for `""`. A storage check that
   was in flight when shutdown began can no longer report `SERVING` after it.
 
-### Found (open)
+### Fixed (equivalence findings)
 
-- jr-artifacts stage 3: zip downloads differ from stock (entry order, no Unix mode, symlinks
-  included); links that dangle or leave the archive are missing from the artifact list; a link
-  under `follow/` is served where stock returns 404.
-- jr-logd keeps the logs of a deleted job, because core does not call `RunListener.onDeleted`
-  for the builds of a deleted job; re-running build 1 under the same name loses the copy.
+- jr-artifacts stage 3: zip downloads (`*zip*`) are now byte for byte the stock zip.
+  `RustVirtualFile` did not override `VirtualFile.zip`, so core's generic version wrote entries
+  in `list()` order, without Unix modes, and with links stock leaves out. It now scans the stock
+  archive directory with the same `DirScanner.Glob` and writes each entry as core's `ZipArchiver`
+  does; only the bytes come from jr-artifacts.
+- jr-artifacts stage 3: an archive with symbolic links (or `@tmp` or empty directories) is served
+  from the stock archive. Core's link handling is in restricted `VirtualFile` methods an adapter
+  may not override, so the view left dangling and outside links out of the artifact list and
+  served a link inside the archive that stock answers 404 for. Verification now records
+  `stockOnly` in `jr-artifacts.properties`.
+- jr-logd: a new job with the name of a deleted job has its builds copied again. Core deletes a
+  job without calling `RunListener.onDeleted` for its builds, so `Open` found the old closed log
+  and the copy was abandoned. Before its first successful `Open`, a copy now deletes a log it finds
+  (closed or not empty) and opens it again; it never deletes after that, and a build whose name
+  is still being copied by an earlier session uses stock storage only. `run_golden.py` now
+  deletes each golden job whole, so every equivalence run exercises this.
 
 ### Fixed (CI)
 
