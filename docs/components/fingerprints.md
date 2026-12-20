@@ -3,6 +3,8 @@
 Status: **Service implemented** (Rust crate `crates/jr-fingerprints`, gRPC API
 `jr.fingerprints.v1`); Java adapter implemented, stages 1 to 3 ([adapter](#adapter)) · Phase 1 · Order 3
 
+This is the design. To install, configure, run and troubleshoot it, see the [operator guide](../user-guide/fingerprints.md).
+
 ## Problem
 
 A fingerprint (`hudson.model.Fingerprint`) records which builds produced or used a file, keyed

@@ -2,6 +2,8 @@
 
 Status: **Draft** · Phase 1 · Order 1
 
+This is the design. To install, configure, run and troubleshoot it, see the [operator guide](../user-guide/logd.md).
+
 ## Problem
 
 Every Pipeline step writes console output through the controller to

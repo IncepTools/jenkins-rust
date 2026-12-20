@@ -2,6 +2,8 @@
 
 Status: **Service implemented** (`crates/jr-artifacts`, gRPC API `jr.artifacts.v1`); Java adapter implemented (stages 1 to 3, automatic rollback) · Phase 1 · Order 2
 
+This is the design. To install, configure, run and troubleshoot it, see the [operator guide](../user-guide/artifacts.md).
+
 ## Problem
 
 With the default `ArtifactManager`, `archiveArtifacts` copies files from the agent workspace

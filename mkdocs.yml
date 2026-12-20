@@ -98,6 +98,12 @@ nav:
           - MicroVM runner: components/microvm-runner.md
       - MicroVM isolation: 11-microvm-isolation.md
       - Security: 08-security.md
+  - User guide:
+      - Overview: user-guide/README.md
+      - "jr-logd": user-guide/logd.md
+      - "jr-artifacts": user-guide/artifacts.md
+      - "jr-fingerprints": user-guide/fingerprints.md
+      - "jr-events": user-guide/events.md
   - Delivery:
       - Roadmap: 04-roadmap.md
       - Project status: 15-project-status.md

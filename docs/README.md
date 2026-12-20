@@ -54,6 +54,14 @@ has. Every plugin keeps working, and every step can be measured and rolled back.
 
     [:material-arrow-right: All components](components/README.md)
 
+-   :material-book-open-variant: **User guide**
+
+    ---
+
+    Install, configure, operate and troubleshoot the four Phase 1 components.
+
+    [:material-arrow-right: Operator guide](user-guide/README.md)
+
 -   :material-map-marker-path: **Roadmap**
 
     ---
@@ -92,6 +100,7 @@ has. Every plugin keeps working, and every step can be measured and rolled back.
 | 3 | [Architecture](03-architecture.md) | how Rust services and Java adapters fit together |
 | 4 | [Roadmap](04-roadmap.md) | what gets built, in which order, and how we know a phase is done |
 | 5 | [Components](components/README.md) | the design of each Rust service |
+| – | [Operator guide](user-guide/README.md) | how to install, configure, run and troubleshoot `jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events` |
 | 6 | [Benchmarking](06-benchmarking.md) | how performance is measured and compared |
 | 7 | [Compatibility and testing](07-compatibility-and-testing.md) | how we prove nothing breaks |
 | 8 | [Security](08-security.md) | authentication, permissions, threat model |

@@ -6,6 +6,8 @@ stages). **Native mode** is built as an extension point: the adapter fires the S
 installed factories build, but ships no factory for any SCM plugin ([Native mode](#native-mode)) ·
 Phase 1 · Order 4
 
+This is the design. To install, configure, run and troubleshoot it, see the [operator guide](../user-guide/events.md).
+
 ## Problem
 
 SCM webhooks (GitHub, GitLab, Bitbucket, Gitea) arrive at plugin endpoints on the controller,
