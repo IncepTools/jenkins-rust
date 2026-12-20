@@ -1,6 +1,6 @@
 package io.github.jenkinsrust.logd;
 
-import com.google.protobuf.ByteString;
+import io.github.jenkinsrust.shaded.com.google.protobuf.ByteString;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import io.github.jenkinsrust.proto.logd.v1.AppendRequest;
@@ -14,9 +14,9 @@ import io.github.jenkinsrust.proto.logd.v1.ReadRequest;
 import io.github.jenkinsrust.proto.logd.v1.ReadResponse;
 import io.github.jenkinsrust.proto.logd.v1.StatRequest;
 import io.github.jenkinsrust.proto.logd.v1.StatResponse;
-import io.grpc.Status;
-import io.grpc.StatusRuntimeException;
-import io.grpc.stub.StreamObserver;
+import io.github.jenkinsrust.shaded.io.grpc.Status;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
+import io.github.jenkinsrust.shaded.io.grpc.stub.StreamObserver;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;

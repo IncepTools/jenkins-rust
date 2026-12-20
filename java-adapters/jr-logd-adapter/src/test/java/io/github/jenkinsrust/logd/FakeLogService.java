@@ -1,7 +1,7 @@
 package io.github.jenkinsrust.logd;
 
 import io.github.jenkinsrust.common.Traceparent;
-import com.google.protobuf.ByteString;
+import io.github.jenkinsrust.shaded.com.google.protobuf.ByteString;
 import io.github.jenkinsrust.proto.common.v1.GetInfoRequest;
 import io.github.jenkinsrust.proto.common.v1.GetInfoResponse;
 import io.github.jenkinsrust.proto.common.v1.InfoServiceGrpc;
@@ -19,14 +19,14 @@ import io.github.jenkinsrust.proto.logd.v1.ReadRequest;
 import io.github.jenkinsrust.proto.logd.v1.ReadResponse;
 import io.github.jenkinsrust.proto.logd.v1.StatRequest;
 import io.github.jenkinsrust.proto.logd.v1.StatResponse;
-import io.grpc.Server;
-import io.grpc.Status;
-import io.grpc.health.v1.HealthCheckRequest;
-import io.grpc.health.v1.HealthCheckResponse;
-import io.grpc.health.v1.HealthGrpc;
-import io.grpc.inprocess.InProcessChannelBuilder;
-import io.grpc.inprocess.InProcessServerBuilder;
-import io.grpc.stub.StreamObserver;
+import io.github.jenkinsrust.shaded.io.grpc.Server;
+import io.github.jenkinsrust.shaded.io.grpc.Status;
+import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckRequest;
+import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckResponse;
+import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthGrpc;
+import io.github.jenkinsrust.shaded.io.grpc.inprocess.InProcessChannelBuilder;
+import io.github.jenkinsrust.shaded.io.grpc.inprocess.InProcessServerBuilder;
+import io.github.jenkinsrust.shaded.io.grpc.stub.StreamObserver;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Map;
@@ -71,8 +71,8 @@ final class FakeLogService extends LogServiceGrpc.LogServiceImplBase {
      * Starts on a real Netty server on 127.0.0.1 with the given credentials (in-process transport has
      * no TLS), and gives the adapter its production channel factory.
      */
-    void startNetty(io.grpc.ServerCredentials creds) throws IOException {
-        server = services(io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder.forAddress(
+    void startNetty(io.github.jenkinsrust.shaded.io.grpc.ServerCredentials creds) throws IOException {
+        server = services(io.github.jenkinsrust.shaded.io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder.forAddress(
                 new java.net.InetSocketAddress("127.0.0.1", 0), creds)).build().start();
         // The bound address, not "localhost": runners that resolve localhost to ::1 first get
         // "connection refused" instead of the TLS error the test expects. The cert has an IP SAN.
@@ -80,12 +80,12 @@ final class FakeLogService extends LogServiceGrpc.LogServiceImplBase {
         LogdConnection.channelFactory = LogdConnection.DEFAULT_CHANNEL_FACTORY;
     }
 
-    private <B extends io.grpc.ServerBuilder<B>> B services(B builder) {
+    private <B extends io.github.jenkinsrust.shaded.io.grpc.ServerBuilder<B>> B services(B builder) {
         return builder
-                .intercept(new io.grpc.ServerInterceptor() {
+                .intercept(new io.github.jenkinsrust.shaded.io.grpc.ServerInterceptor() {
                     @Override
-                    public <Q, R> io.grpc.ServerCall.Listener<Q> interceptCall(io.grpc.ServerCall<Q, R> call,
-                            io.grpc.Metadata headers, io.grpc.ServerCallHandler<Q, R> next) {
+                    public <Q, R> io.github.jenkinsrust.shaded.io.grpc.ServerCall.Listener<Q> interceptCall(io.github.jenkinsrust.shaded.io.grpc.ServerCall<Q, R> call,
+                            io.github.jenkinsrust.shaded.io.grpc.Metadata headers, io.github.jenkinsrust.shaded.io.grpc.ServerCallHandler<Q, R> next) {
                         String tp = headers.get(Traceparent.HEADER);
                         traceHeaders.add(call.getMethodDescriptor().getBareMethodName() + " " + (tp == null ? "-" : tp));
                         return next.startCall(call, headers);

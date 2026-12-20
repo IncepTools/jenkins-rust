@@ -1,7 +1,7 @@
 package io.github.jenkinsrust.common;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
-import io.grpc.ChannelCredentials;
+import io.github.jenkinsrust.shaded.io.grpc.ChannelCredentials;
 
 /**
  * What a channel factory needs: the target and how to secure it.

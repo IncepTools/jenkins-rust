@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  protobuf, gRPC and the Java code generated from proto/, relocated under
+  io.github.jenkinsrust.shaded (ADR-0006). Another plugin's copy of protobuf or gRPC (for example
+  the one opentelemetry-api bundles) can then never be picked by the adapters' class loaders.
+
+  A plain jar, not a plugin. jr-common-adapter bundles it once; the other adapters get it through
+  their dependency on jr-common-adapter and never bundle it themselves.
+
+  Guava (com.google.common) is not bundled: Jenkins core provides it.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.github.jenkinsrust</groupId>
+  <artifactId>jr-grpc</artifactId>
+  <version>${changelist}</version>
+  <packaging>jar</packaging>
+  <name>Jenkins Rust gRPC contracts (relocated)</name>
+  <url>https://github.com/IncepTools/jenkins-rust</url>
+
+  <licenses>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/license/mit/</url>
+    </license>
+  </licenses>
+
+  <properties>
+    <!-- Same version as the plugins, which depend on ${project.version}. -->
+    <changelist>0.0.0-SNAPSHOT</changelist>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Jenkins 2.580.x runs on Java 17 and 21. -->
+    <maven.compiler.release>17</maven.compiler.release>
+    <grpc.version>1.86.0</grpc.version>
+    <protobuf.version>4.37.0</protobuf.version>
+    <proto.dir>${project.basedir}/../../proto</proto.dir>
+    <shaded.prefix>io.github.jenkinsrust.shaded</shaded.prefix>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.grpc</groupId>
+        <artifactId>grpc-bom</artifactId>
+        <version>${grpc.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.google.protobuf</groupId>
+        <artifactId>protobuf-java</artifactId>
+        <version>${protobuf.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <!--
+    Every dependency is optional: they are copied into this jar (relocated), so consumers must not
+    also get the original, unrelocated jars on their classpath. Optional dependencies are not
+    passed on to consumers, including inside the reactor.
+  -->
+  <dependencies>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-netty-shaded</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-protobuf</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <!-- Client stubs of the standard grpc.health.v1 Health service. -->
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-services</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-stub</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <!-- In-process transport: the adapters' tests run fake services in the same JVM. -->
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-inprocess</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>com.google.protobuf</groupId>
+      <artifactId>protobuf-java</artifactId>
+      <optional>true</optional>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <extensions>
+      <extension>
+        <groupId>kr.motd.maven</groupId>
+        <artifactId>os-maven-plugin</artifactId>
+        <version>1.7.1</version>
+      </extension>
+    </extensions>
+    <plugins>
+      <plugin>
+        <groupId>org.xolstice.maven.plugins</groupId>
+        <artifactId>protobuf-maven-plugin</artifactId>
+        <version>0.6.1</version>
+        <configuration>
+          <!-- Every contract, generated once, here. -->
+          <protoSourceRoot>${proto.dir}</protoSourceRoot>
+          <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
+          <pluginId>grpc-java</pluginId>
+          <pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}</pluginArtifact>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>compile</goal>
+              <goal>compile-custom</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <createDependencyReducedPom>true</createDependencyReducedPom>
+              <dependencyReducedPomLocation>${project.build.directory}/dependency-reduced-pom.xml</dependencyReducedPomLocation>
+              <artifactSet>
+                <excludes>
+                  <!-- Provided by Jenkins core, or annotations with no run-time use. -->
+                  <exclude>com.google.guava:*</exclude>
+                  <exclude>com.google.errorprone:*</exclude>
+                  <exclude>com.google.j2objc:*</exclude>
+                  <exclude>com.google.code.findbugs:*</exclude>
+                  <exclude>org.checkerframework:*</exclude>
+                  <exclude>org.codehaus.mojo:animal-sniffer-annotations</exclude>
+                  <exclude>com.google.android:annotations</exclude>
+                  <exclude>org.jspecify:jspecify</exclude>
+                </excludes>
+              </artifactSet>
+              <relocations>
+                <relocation>
+                  <pattern>io.grpc</pattern>
+                  <shadedPattern>${shaded.prefix}.io.grpc</shadedPattern>
+                </relocation>
+                <relocation>
+                  <pattern>io.perfmark</pattern>
+                  <shadedPattern>${shaded.prefix}.io.perfmark</shadedPattern>
+                </relocation>
+                <relocation>
+                  <!-- protobuf, its util package, gson, and the common protos (rpc, type, api). -->
+                  <pattern>com.google</pattern>
+                  <shadedPattern>${shaded.prefix}.com.google</shadedPattern>
+                  <excludes>
+                    <exclude>com.google.common.**</exclude>
+                    <exclude>com.google.thirdparty.**</exclude>
+                    <exclude>com.google.errorprone.**</exclude>
+                    <exclude>com.google.j2objc.**</exclude>
+                  </excludes>
+                </relocation>
+              </relocations>
+              <transformers>
+                <!-- gRPC finds its transports and resolvers through META-INF/services. -->
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer" />
+              </transformers>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.RSA</exclude>
+                    <exclude>META-INF/versions/*/module-info.class</exclude>
+                    <exclude>module-info.class</exclude>
+                    <!-- Netty finds its epoll library by a name derived from its own package, so
+                         after relocation it can never load these. gRPC then uses the NIO transport,
+                         which is all the adapters need. -->
+                    <exclude>META-INF/native/**</exclude>
+                    <!-- GraalVM native-image metadata: unused in a Jenkins JVM. -->
+                    <exclude>META-INF/native-image/**</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

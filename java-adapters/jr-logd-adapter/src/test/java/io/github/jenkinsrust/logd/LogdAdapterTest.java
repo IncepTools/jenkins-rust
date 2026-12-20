@@ -158,12 +158,12 @@ class LogdAdapterTest {
         enable(Mode.SHADOW);
         assertTrue(LogdConnection.get().isUp());
 
-        fake.healthStatus = io.grpc.health.v1.HealthCheckResponse.ServingStatus.NOT_SERVING;
+        fake.healthStatus = io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckResponse.ServingStatus.NOT_SERVING;
         LogdConnection.get().probe();
         assertFalse(LogdConnection.get().isUp());
         assertTrue(LogdConnection.get().describeHealth().startsWith("DOWN"), LogdConnection.get().describeHealth());
 
-        fake.healthStatus = io.grpc.health.v1.HealthCheckResponse.ServingStatus.SERVING;
+        fake.healthStatus = io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckResponse.ServingStatus.SERVING;
         fake.apiPackages = java.util.List.of("jr.common.v1", "jr.logd.v2");
         LogdConnection.get().probe();
         assertFalse(LogdConnection.get().isUp());

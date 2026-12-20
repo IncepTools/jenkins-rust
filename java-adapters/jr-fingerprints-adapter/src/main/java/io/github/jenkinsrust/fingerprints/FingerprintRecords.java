@@ -95,7 +95,7 @@ final class FingerprintRecords {
             }
             try {
                 for (FingerprintFacet f : fp.getPersistedFacets()) {
-                    b.addFacets(com.google.protobuf.ByteString.copyFrom(
+                    b.addFacets(io.github.jenkinsrust.shaded.com.google.protobuf.ByteString.copyFrom(
                             Fingerprint.getXStream().toXML(f), StandardCharsets.UTF_8));
                 }
             } catch (XStreamException e) {
@@ -157,7 +157,7 @@ final class FingerprintRecords {
             x.append("  <facets/>\n");
         } else {
             x.append("  <facets>\n");
-            for (com.google.protobuf.ByteString f : r.getFacetsList()) {
+            for (io.github.jenkinsrust.shaded.com.google.protobuf.ByteString f : r.getFacetsList()) {
                 String facet = f.toStringUtf8();
                 if (!facet.trim().startsWith("<") || facet.contains("<?xml")) {
                     throw new IOException("jr-fingerprints returned a facet of " + r.getId() + " that is not an XML element");

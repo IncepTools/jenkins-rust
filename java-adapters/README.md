@@ -71,6 +71,7 @@ are settings. Settings: `unclassified: jrEvents:`. Design, supported providers a
 java-adapters/
 ├── pom.xml                 # build aggregator only (modules, build order); not a parent POM
 ├── mvnw, mvnw.cmd, .mvn/   # Maven wrapper for the whole reactor
+├── jr-grpc/                # plain jar: generated contracts + relocated grpc-java and protobuf
 ├── jr-common-adapter/      # library plugin: io.github.jenkinsrust.common
 └── jr-logd-adapter/        # jr-logd adapter: io.github.jenkinsrust.logd
 ```
@@ -85,7 +86,9 @@ What lives where:
 | `Traceparent`, `TraceparentSource` (extension point), `OpenTelemetryTraceparentSource` (optional) | `OpenTelemetryIntegration`: only the OpenTelemetry log-storage coexistence rule |
 | `MigrationLadder`, `RollbackGuard`: stages as an enum, effective stage, the §10.3 rate thresholds and one-stage rollback | `Mode` (`SHADOW`, `VERIFY`, `PRIMARY`), `MigrationGuard`: event names and the link to `JrLogdConfiguration` |
 | `AbstractMigrationMonitor`: administrative monitor with **Reset after review** | `LogdMigrationMonitor` and its `message.jelly` |
-| Generated stubs of `proto/jr/common/v1` (`InfoService`) | Generated stubs of `proto/jr/logd/v1` |
+
+The stubs generated from [`../proto`](../proto/) (every package, `io.github.jenkinsrust.proto.*`)
+live in `jr-grpc`, not in either plugin. See [Relocated gRPC and protobuf](#relocated-grpc-and-protobuf).
 
 ## Build
 
@@ -102,17 +105,22 @@ cd java-adapters
 (cd jr-logd-adapter && ../mvnw -B -ntp hpi:run)
 ```
 
-- The reactor builds `jr-common-adapter` first. An adapter's tests run Jenkins with the
-  packaged `jr-common-adapter.hpi`, so build through a phase that packages it (`package` or
-  `verify`); `./mvnw test` alone can't resolve it unless it is installed in `~/.m2`.
+- The reactor builds `jr-grpc`, then `jr-common-adapter`, then the adapters. The relocation
+  happens when `jr-grpc` is packaged, and an adapter's tests run Jenkins with the packaged
+  `jr-common-adapter.hpi`, so build through a phase that packages (`package` or `verify`).
+  `./mvnw compile` or `./mvnw test` alone can't resolve the relocated classes unless they are
+  installed in `~/.m2`.
+- If you built `jr-common-adapter` before ADR-0006, run `./mvnw -B -ntp clean verify` once: the
+  plugin packaging reuses the exploded `target/jr-common-adapter/WEB-INF/lib`, which still holds
+  the unrelocated grpc and protobuf jars of the old build.
 - If you built `jr-logd-adapter` before the split, delete `jr-logd-adapter/target` once: the
   plugin packaging reuses the exploded `target/jr-logd-adapter/WEB-INF/lib`, which still holds the
   grpc jars of the old build.
-- The gRPC stubs are generated from [`../proto`](../proto/) at build time
-  (`protobuf-maven-plugin` with `protoc` and `protoc-gen-grpc-java` downloaded by Maven). The
-  `.proto` files are never copied. Each package is generated in exactly one plugin
-  (`jr/common/v1` in `jr-common-adapter`, `jr/logd/v1` in `jr-logd-adapter`): two plugins with
-  the same class would load it twice, in different class loaders.
+- The gRPC stubs are generated from [`../proto`](../proto/) at build time, all of them in
+  `jr-grpc` (`protobuf-maven-plugin` with `protoc` and `protoc-gen-grpc-java` downloaded by
+  Maven). The `.proto` files are never copied. Each class exists once, in `jr-grpc`, which only
+  `jr-common-adapter` bundles: two plugins with the same class would load it twice, in different
+  class loaders.
 - **Why a wrapper.** Ubuntu's `maven` package (3.9.12 on Ubuntu 26.04) fails with
   `Unknown packaging: hpi`. The Debian package replaces Maven's bundled Eclipse Sisu 1.0.0 with
   the system `libsisu-inject-java` 0.3.5. `maven-hpi-plugin` registers the `hpi` packaging as a
@@ -124,12 +132,12 @@ cd java-adapters
 
 ## Packaging decision: a library plugin
 
-`jr-common-adapter` is a Jenkins plugin (`<packaging>hpi</packaging>`) that bundles grpc-java,
-Netty (shaded), protobuf and the shared code. Each adapter is a plugin that depends on it.
+`jr-common-adapter` is a Jenkins plugin (`<packaging>hpi</packaging>`) that bundles `jr-grpc`
+(grpc-java, Netty (shaded), protobuf and the generated stubs, relocated) and the shared code. Each adapter is a plugin that depends on it.
 Jenkins then loads grpc-java once, in the library's class loader, and every adapter sees it
 through its plugin dependency. The alternatives were worse: a plain jar bundled into each adapter
-would put a 20 MB copy of grpc-java and Netty in every adapter, loaded once per adapter; a shaded
-jar would do the same, under renamed packages.
+would put a 20 MB copy of grpc-java and Netty in every adapter, loaded once per adapter. The
+relocated `jr-grpc` jar is bundled once, here, for the reason in the next section.
 
 This is the pattern of the Jenkins "API plugins". What was checked, in the local Maven repository
 and in this build (not in the update center):
@@ -139,7 +147,7 @@ and in this build (not in the update center):
 | `io.jenkins.plugins:okhttp-api:5.5.0-242.v1482d48d3ea_3` | `<packaging>hpi</packaging>`; its `.hpi` bundles `okhttp`, `okio` and the Kotlin standard library in `WEB-INF/lib` |
 | `io.jenkins.plugins:opentelemetry:3.1605.v37c3e29857e5`, which depends on `okhttp-api` (compile scope) | its `.hpi` bundles no okhttp or okio jar: it uses the API plugin's copy |
 | `io.jenkins.plugins:opentelemetry-api:1.54.1.104.vec5757c3b_6b_8` | also `<packaging>hpi</packaging>`, wrapping the OpenTelemetry Java API the same way |
-| This build | `jr-common-adapter.hpi` bundles 20 jars (grpc-java, Netty shaded, protobuf, Guava); `jr-logd-adapter.hpi` bundles only `jr-logd-adapter.jar` (about 200 KB) and its manifest has `Plugin-Dependencies: jr-common-adapter:…` |
+| This build | `jr-common-adapter.hpi` bundles two jars, `jr-common-adapter.jar` and `jr-grpc.jar` (about 13 MB; `hpi.strictBundledArtifacts` fails the build on any other); each adapter's `.hpi` bundles only its own jar (under 100 KB) and its manifest has `Plugin-Dependencies: jr-common-adapter:…` |
 | `maven-hpi-plugin` 3.1841 (bytecode of `AbstractHpiMojo`) | a library is left out of `WEB-INF/lib` when the first step of its dependency trail is a plugin dependency, that is a dependency whose POM has `hpi` or `jpi` packaging |
 
 Not checked: whether a Jenkins plugin that wraps grpc-java exists in the update center. If one
@@ -147,12 +155,36 @@ appears and is maintained, the library could depend on it instead of bundling gr
 
 Rules that follow from it:
 
-- An adapter depends on `jr-common-adapter` and declares **no** grpc-java or protobuf runtime
-  dependency of its own (only `grpc-inprocess` for tests). It keeps the `grpc-bom` import and the
-  `grpc.version`/`protobuf.version` properties for its code generator; keep them equal to the
-  library's.
+- An adapter depends on `jr-common-adapter` and declares **no** grpc-java or protobuf
+  dependency, generator or version of its own, not even for tests: the in-process transport and
+  the Netty server its tests use are in `jr-grpc` too.
+- Code imports `io.github.jenkinsrust.shaded.io.grpc.*` and
+  `io.github.jenkinsrust.shaded.com.google.protobuf.*`, never `io.grpc` or `com.google.protobuf`.
 - The library's public classes are an API between this project's plugins, not a stable API for
   other plugins. `TraceparentSource` is the one extension point meant for other plugins.
+
+## Relocated gRPC and protobuf
+
+[ADR-0006](../docs/adr/0006-relocate-protobuf-and-grpc-in-adapters.md). Jenkins core resolves a
+class a plugin does not bundle by looking in its plugin dependencies first. The OpenTelemetry
+plugin's `opentelemetry-api` bundles an older `protobuf-java` (4.31.1), so with it installed the
+adapters' generated classes got that runtime and failed with `ProtobufRuntimeVersionException`.
+
+`jr-grpc` is a plain jar (no plugin parent) that generates every package under `proto/` and then
+runs `maven-shade-plugin`. It copies grpc-java, Netty (already shaded by grpc), perfmark,
+protobuf, `protobuf-java-util`, gson and the Google common protos into itself and renames
+`io.grpc`, `io.perfmark` and `com.google.*` to `io.github.jenkinsrust.shaded.…`. Not relocated
+and not bundled: Guava (`com.google.common`, provided by core) and annotation-only jars. No other
+plugin can contain these names, so no other plugin's copy can be picked.
+
+- Generated classes keep their own package, `io.github.jenkinsrust.proto.*`.
+- `jr-grpc` declares its dependencies `optional`, so the unrelocated jars never reach the
+  plugins' classpaths, even in tests.
+- Netty's native epoll library is left out: Netty finds it by a name derived from its own package,
+  which relocation changes. gRPC uses the NIO transport instead.
+- `OpenTelemetryCoexistenceTest` in `jr-common-adapter` and `jr-logd-adapter` starts a real
+  Jenkins (`RealJenkinsExtension`) with the OpenTelemetry plugin and loads a generated message
+  through the plugin class loader. The flat test classpath of the other tests cannot show this.
 
 ## Build layout decision: one aggregator, standard parents
 
@@ -160,7 +192,7 @@ Rules that follow from it:
 their dependencies. It is **not** their parent. Each plugin keeps
 `org.jenkins-ci.plugins:plugin` as its parent, as AGENTS.md §4 asks, so each module is a normal
 plugin build that could be released or moved on its own. The cost is a few repeated lines in each
-module's POM (Jenkins baseline, BOM, grpc and protobuf versions, repositories).
+module's POM (Jenkins baseline, BOM, repositories). The grpc and protobuf versions are only in `jr-grpc`.
 
 Separate builds were worse: `jr-logd-adapter` would need `jr-common-adapter` installed in
 `~/.m2` first, CI would need two ordered jobs, and a change to the library could not be tested
@@ -172,9 +204,9 @@ inherit from a project POM instead of the standard one.
 
 For example `jr-artifacts-adapter` (`ArtifactManagerFactory`, service `jr-artifacts`):
 
-1. Add the module to `java-adapters/pom.xml`. Copy `jr-logd-adapter/pom.xml`: depend on
-   `jr-common-adapter` `${project.version}`, generate only your package
-   (`<include>jr/artifacts/v1/*.proto</include>`), and exclude it in your SpotBugs filter.
+1. Add the module to `java-adapters/pom.xml`. Copy `jr-logd-adapter/pom.xml` and depend on
+   `jr-common-adapter` `${project.version}`. `jr-grpc` already generates every package under
+   `proto/`, so a new `.proto` package needs no build change.
 2. `XxxConnection extends ServiceConnection`, an `@Extension`: return the service name
    (`jr-artifacts`), the required API (`jr.artifacts.v1`), the health name
    (`jr.artifacts.v1.ArtifactService`), your configuration, and a channel built with
@@ -204,8 +236,8 @@ Both plugins use the same versions.
 | Plugin parent POM `org.jenkins-ci.plugins:plugin` | `6.2250.va_d01d559a_209` | Latest release |
 | Jenkins baseline | `2.580.3` | Newest patch of the current LTS line (2.580.x) |
 | Jenkins BOM `bom-2.580.x` | `7583.vcc321db_c34c1` | Latest for that LTS line |
-| grpc-java | `1.86.0` | Latest release; transport `grpc-netty-shaded` avoids Netty conflicts with other plugins |
-| protobuf-java and `protoc` | `4.37.0` | Latest stable 4.x |
+| grpc-java (set in `jr-grpc` only) | `1.86.0` | Latest release; transport `grpc-netty-shaded` avoids Netty conflicts with other plugins |
+| protobuf-java and `protoc` (set in `jr-grpc` only) | `4.37.0` | Latest stable 4.x |
 
 Plugin dependencies, versions from the BOM:
 
@@ -214,8 +246,8 @@ Plugin dependencies, versions from the BOM:
 - `jr-logd-adapter`: `jr-common-adapter`, `workflow-api` and, optional, `opentelemetry`
   (coexistence with its log storage).
 
-`error_prone_annotations` is excluded from the grpc dependencies (Jenkins manages an older
-version, which fails the parent POM's upper-bound check); it is annotations only.
+`error_prone_annotations` is not bundled (Jenkins manages an older version, which fails the
+parent POM's upper-bound check); it is annotations only, and each plugin has it as `provided`.
 
 ## Try it against the real service
 

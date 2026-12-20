@@ -9,7 +9,7 @@ import hudson.util.NamingThreadFactory;
 import io.github.jenkinsrust.proto.logd.v1.BuildRef;
 import io.github.jenkinsrust.proto.logd.v1.ReadRequest;
 import io.github.jenkinsrust.proto.logd.v1.ReadResponse;
-import io.grpc.StatusRuntimeException;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;

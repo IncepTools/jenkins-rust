@@ -31,12 +31,6 @@
     <jenkins.version>${jenkins.baseline}.3</jenkins.version>
     <!-- jenkins.fingerprints.FingerprintStorage (JEP-226) is @Restricted(Beta.class) in core. -->
     <useBeta>true</useBeta>
-    <!-- Must match jr-common-adapter, which bundles the grpc-java and protobuf runtime. -->
-    <grpc.version>1.86.0</grpc.version>
-    <protobuf.version>4.37.0</protobuf.version>
-    <!-- The wire contract shared with the Rust service; never copied into this module. -->
-    <proto.dir>${project.basedir}/../../proto</proto.dir>
-    <spotbugs.excludeFilterFile>${project.basedir}/src/spotbugs/excludesFilter.xml</spotbugs.excludeFilterFile>
   </properties>
 
   <dependencyManagement>
@@ -48,50 +42,27 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
-      <dependency>
-        <groupId>io.grpc</groupId>
-        <artifactId>grpc-bom</artifactId>
-        <version>${grpc.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>com.google.protobuf</groupId>
-        <artifactId>protobuf-java</artifactId>
-        <version>${protobuf.version}</version>
-      </dependency>
     </dependencies>
   </dependencyManagement>
 
   <dependencies>
     <dependency>
       <!-- Shared adapter library: gRPC channel, TLS, health, tracing, rollback. It bundles
-           grpc-java and protobuf, so they are loaded once for all adapters, not per adapter. -->
+           jr-grpc (relocated grpc-java, protobuf and the classes generated from proto/), so they
+           are loaded once for all adapters, not per adapter. -->
       <groupId>io.github.jenkinsrust</groupId>
       <artifactId>jr-common-adapter</artifactId>
       <version>${project.version}</version>
     </dependency>
 
     <dependency>
-      <!-- grpc's generated code references these annotations at compile time only. -->
+      <!-- The grpc-java classes in jr-grpc reference these annotations at compile time only. -->
       <groupId>com.google.errorprone</groupId>
       <artifactId>error_prone_annotations</artifactId>
       <scope>provided</scope>
     </dependency>
 
     <!-- Tests -->
-    <dependency>
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-inprocess</artifactId>
-      <scope>test</scope>
-      <exclusions>
-        <!-- Annotations only. Jenkins manages an older version; keep the one Jenkins provides. -->
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
     <dependency>
       <groupId>io.jenkins</groupId>
       <artifactId>configuration-as-code</artifactId>
@@ -103,41 +74,6 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
-
-  <build>
-    <extensions>
-      <extension>
-        <groupId>kr.motd.maven</groupId>
-        <artifactId>os-maven-plugin</artifactId>
-        <version>1.7.1</version>
-      </extension>
-    </extensions>
-    <plugins>
-      <plugin>
-        <groupId>org.xolstice.maven.plugins</groupId>
-        <artifactId>protobuf-maven-plugin</artifactId>
-        <version>0.6.1</version>
-        <configuration>
-          <protoSourceRoot>${proto.dir}</protoSourceRoot>
-          <includes>
-            <!-- jr/common/v1 is generated once, in jr-common-adapter. -->
-            <include>jr/fingerprints/v1/*.proto</include>
-          </includes>
-          <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
-          <pluginId>grpc-java</pluginId>
-          <pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}</pluginArtifact>
-        </configuration>
-        <executions>
-          <execution>
-            <goals>
-              <goal>compile</goal>
-              <goal>compile-custom</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
-    </plugins>
-  </build>
 
   <repositories>
     <repository>

@@ -6,7 +6,7 @@ import hudson.model.TaskListener;
 import io.github.jenkinsrust.common.GrpcChannels;
 import io.github.jenkinsrust.proto.events.v1.GetStatusRequest;
 import io.github.jenkinsrust.proto.events.v1.GetStatusResponse;
-import io.grpc.StatusRuntimeException;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;

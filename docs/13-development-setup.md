@@ -180,8 +180,8 @@ docker compose --profile jenkins down   # stop; add -v to delete the volumes too
 The controller image builds the adapters with JDK 21 inside Docker, so the host needs no JDK. It
 is configured by `docker/jenkins/casc.yaml`: every adapter starts at its first stage (`SHADOW`,
 or `OBSERVE` for events), so builds use stock storage and the services receive copies. The
-OpenTelemetry plugin is left out because of an open bug (see the
-[project status](15-project-status.md#open-decisions)).
+OpenTelemetry plugin is installed too: the adapters relocate their protobuf and gRPC, so its older
+protobuf cannot break them ([ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md)).
 
 The image is multi-stage: it compiles with the official Rust image and ships only the binary on
 `distroless/cc` as a non-root user. Container configs are in `config/<service>.container.toml`. The

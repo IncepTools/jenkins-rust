@@ -94,9 +94,9 @@ class FingerprintRecordsTest {
                 .newBuilder().setId(Util.getDigestOf("four")).setFileName("x").build();
         assertThrows(java.io.IOException.class, () -> FingerprintRecords.decode(ok.toBuilder().setId("ABC").build()));
         assertThrows(java.io.IOException.class, () -> FingerprintRecords.decode(
-                ok.toBuilder().addFacets(com.google.protobuf.ByteString.copyFromUtf8("not xml")).build()));
+                ok.toBuilder().addFacets(io.github.jenkinsrust.shaded.com.google.protobuf.ByteString.copyFromUtf8("not xml")).build()));
         assertThrows(java.io.IOException.class, () -> FingerprintRecords.decode(
-                ok.toBuilder().addFacets(com.google.protobuf.ByteString.copyFromUtf8("<?xml version='1.0'?><a/>")).build()));
+                ok.toBuilder().addFacets(io.github.jenkinsrust.shaded.com.google.protobuf.ByteString.copyFromUtf8("<?xml version='1.0'?><a/>")).build()));
         assertFalse(FingerprintRecords.isValidId("0123456789ABCDEF0123456789abcdef"));
         assertFalse(FingerprintRecords.isValidId("../../secrets/master.key0000000"));
         assertTrue(FingerprintRecords.isValidId(Util.getDigestOf("five")));

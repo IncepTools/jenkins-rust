@@ -1,16 +1,16 @@
 package io.github.jenkinsrust.artifacts;
 
-import com.google.protobuf.ByteString;
+import io.github.jenkinsrust.shaded.com.google.protobuf.ByteString;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import io.github.jenkinsrust.proto.artifacts.v1.ArtifactServiceGrpc;
 import io.github.jenkinsrust.proto.artifacts.v1.UploadFinish;
 import io.github.jenkinsrust.proto.artifacts.v1.UploadHeader;
 import io.github.jenkinsrust.proto.artifacts.v1.UploadRequest;
 import io.github.jenkinsrust.proto.artifacts.v1.UploadResponse;
-import io.grpc.Status;
-import io.grpc.StatusRuntimeException;
-import io.grpc.stub.ClientCallStreamObserver;
-import io.grpc.stub.ClientResponseObserver;
+import io.github.jenkinsrust.shaded.io.grpc.Status;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
+import io.github.jenkinsrust.shaded.io.grpc.stub.ClientCallStreamObserver;
+import io.github.jenkinsrust.shaded.io.grpc.stub.ClientResponseObserver;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
@@ -160,7 +160,7 @@ final class Uploader {
             if (c instanceof StatusRuntimeException s) {
                 throw s;
             }
-            if (c instanceof io.grpc.StatusException s) {
+            if (c instanceof io.github.jenkinsrust.shaded.io.grpc.StatusException s) {
                 throw s.getStatus().asRuntimeException();
             }
             throw new IOException("Upload failed", c);

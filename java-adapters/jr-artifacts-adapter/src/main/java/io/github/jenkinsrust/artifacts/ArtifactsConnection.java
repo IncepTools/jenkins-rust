@@ -12,7 +12,7 @@ import io.github.jenkinsrust.common.GrpcChannels;
 import io.github.jenkinsrust.common.ServiceConnection;
 import io.github.jenkinsrust.common.ServiceHealth;
 import io.github.jenkinsrust.proto.artifacts.v1.ArtifactServiceGrpc;
-import io.grpc.ManagedChannel;
+import io.github.jenkinsrust.shaded.io.grpc.ManagedChannel;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.logging.Logger;

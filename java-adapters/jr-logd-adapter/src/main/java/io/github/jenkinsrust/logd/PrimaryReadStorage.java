@@ -9,7 +9,7 @@ import io.github.jenkinsrust.proto.logd.v1.ReadRequest;
 import io.github.jenkinsrust.proto.logd.v1.ReadResponse;
 import io.github.jenkinsrust.proto.logd.v1.StatRequest;
 import io.github.jenkinsrust.proto.logd.v1.StatResponse;
-import io.grpc.StatusRuntimeException;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;

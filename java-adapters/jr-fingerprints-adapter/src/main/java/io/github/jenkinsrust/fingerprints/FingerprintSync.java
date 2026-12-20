@@ -12,7 +12,7 @@ import io.github.jenkinsrust.proto.fingerprints.v1.ListResponse;
 import io.github.jenkinsrust.proto.fingerprints.v1.LoadRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.LoadResponse;
 import io.github.jenkinsrust.proto.fingerprints.v1.SaveRequest;
-import io.grpc.StatusRuntimeException;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;

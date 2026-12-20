@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Build aggregator for the Java adapters. It only lists the modules and fixes their build order
-  (jr-common-adapter first); it is not their parent. Each module keeps the standard Jenkins plugin
-  parent POM (org.jenkins-ci.plugins:plugin), as AGENTS.md §4 asks. Run from this directory:
+  (jr-grpc, then jr-common-adapter, then the adapters); it is not their parent. Each plugin module
+  keeps the standard Jenkins plugin parent POM (org.jenkins-ci.plugins:plugin), as AGENTS.md §4
+  asks. jr-grpc is a plain jar with no parent. Run from this directory:
 
     ./mvnw -B -ntp verify
 -->
@@ -16,6 +17,8 @@
   <name>Jenkins Rust Java adapters (build aggregator)</name>
 
   <modules>
+    <!-- Relocated protobuf, gRPC and generated contracts (ADR-0006). A plain jar. -->
+    <module>jr-grpc</module>
     <module>jr-common-adapter</module>
     <module>jr-logd-adapter</module>
     <module>jr-fingerprints-adapter</module>

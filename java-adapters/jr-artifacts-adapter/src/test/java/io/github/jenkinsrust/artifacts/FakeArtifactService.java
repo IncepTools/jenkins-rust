@@ -1,6 +1,6 @@
 package io.github.jenkinsrust.artifacts;
 
-import com.google.protobuf.ByteString;
+import io.github.jenkinsrust.shaded.com.google.protobuf.ByteString;
 import io.github.jenkinsrust.common.Traceparent;
 import io.github.jenkinsrust.proto.artifacts.v1.ArtifactServiceGrpc;
 import io.github.jenkinsrust.proto.artifacts.v1.BeginArchiveRequest;
@@ -23,14 +23,14 @@ import io.github.jenkinsrust.proto.artifacts.v1.UploadResponse;
 import io.github.jenkinsrust.proto.common.v1.GetInfoRequest;
 import io.github.jenkinsrust.proto.common.v1.GetInfoResponse;
 import io.github.jenkinsrust.proto.common.v1.InfoServiceGrpc;
-import io.grpc.Server;
-import io.grpc.Status;
-import io.grpc.health.v1.HealthCheckRequest;
-import io.grpc.health.v1.HealthCheckResponse;
-import io.grpc.health.v1.HealthGrpc;
-import io.grpc.inprocess.InProcessChannelBuilder;
-import io.grpc.inprocess.InProcessServerBuilder;
-import io.grpc.stub.StreamObserver;
+import io.github.jenkinsrust.shaded.io.grpc.Server;
+import io.github.jenkinsrust.shaded.io.grpc.Status;
+import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckRequest;
+import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckResponse;
+import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthGrpc;
+import io.github.jenkinsrust.shaded.io.grpc.inprocess.InProcessChannelBuilder;
+import io.github.jenkinsrust.shaded.io.grpc.inprocess.InProcessServerBuilder;
+import io.github.jenkinsrust.shaded.io.grpc.stub.StreamObserver;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -101,10 +101,10 @@ final class FakeArtifactService extends ArtifactServiceGrpc.ArtifactServiceImplB
 
     void start() throws IOException {
         server = InProcessServerBuilder.forName(name)
-                .intercept(new io.grpc.ServerInterceptor() {
+                .intercept(new io.github.jenkinsrust.shaded.io.grpc.ServerInterceptor() {
                     @Override
-                    public <Q, R> io.grpc.ServerCall.Listener<Q> interceptCall(io.grpc.ServerCall<Q, R> call,
-                            io.grpc.Metadata headers, io.grpc.ServerCallHandler<Q, R> next) {
+                    public <Q, R> io.github.jenkinsrust.shaded.io.grpc.ServerCall.Listener<Q> interceptCall(io.github.jenkinsrust.shaded.io.grpc.ServerCall<Q, R> call,
+                            io.github.jenkinsrust.shaded.io.grpc.Metadata headers, io.github.jenkinsrust.shaded.io.grpc.ServerCallHandler<Q, R> next) {
                         String tp = headers.get(Traceparent.HEADER);
                         traceHeaders.add(call.getMethodDescriptor().getBareMethodName() + " " + (tp == null ? "-" : tp));
                         return next.startCall(call, headers);

@@ -6,7 +6,7 @@ import hudson.model.Run;
 import hudson.model.listeners.RunListener;
 import io.github.jenkinsrust.proto.logd.v1.BuildRef;
 import io.github.jenkinsrust.proto.logd.v1.DeleteRequest;
-import io.grpc.StatusRuntimeException;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.util.Timer;

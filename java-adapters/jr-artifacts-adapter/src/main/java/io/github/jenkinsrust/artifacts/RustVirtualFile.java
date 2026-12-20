@@ -8,7 +8,7 @@ import io.github.jenkinsrust.proto.artifacts.v1.ListRequest;
 import io.github.jenkinsrust.proto.artifacts.v1.ListResponse;
 import io.github.jenkinsrust.proto.artifacts.v1.StatRequest;
 import io.github.jenkinsrust.proto.artifacts.v1.StatResponse;
-import io.grpc.StatusRuntimeException;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serializable;

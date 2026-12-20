@@ -29,12 +29,10 @@
     <!-- Current LTS line (2.580.x) and its newest patch release. Keep in step with the adapters. -->
     <jenkins.baseline>2.580</jenkins.baseline>
     <jenkins.version>${jenkins.baseline}.3</jenkins.version>
-    <!-- grpc-java and protobuf are bundled here, once, for every adapter. -->
-    <grpc.version>1.86.0</grpc.version>
-    <protobuf.version>4.37.0</protobuf.version>
-    <!-- The wire contract shared with the Rust services; never copied into this module. -->
-    <proto.dir>${project.basedir}/../../proto</proto.dir>
-    <spotbugs.excludeFilterFile>${project.basedir}/src/spotbugs/excludesFilter.xml</spotbugs.excludeFilterFile>
+    <!-- Bundle only the relocated jr-grpc jar (ADR-0006). An unrelocated grpc-java or protobuf jar
+         in WEB-INF/lib fails the build. -->
+    <hpi.bundledArtifacts>jr-grpc</hpi.bundledArtifacts>
+    <hpi.strictBundledArtifacts>true</hpi.strictBundledArtifacts>
   </properties>
 
   <dependencyManagement>
@@ -45,18 +43,6 @@
         <version>7583.vcc321db_c34c1</version>
         <type>pom</type>
         <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>io.grpc</groupId>
-        <artifactId>grpc-bom</artifactId>
-        <version>${grpc.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>com.google.protobuf</groupId>
-        <artifactId>protobuf-java</artifactId>
-        <version>${protobuf.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -74,54 +60,15 @@
       <optional>true</optional>
     </dependency>
     <dependency>
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-netty-shaded</artifactId>
-      <exclusions>
-        <!-- Annotations only. Jenkins manages an older version; keep the one Jenkins provides. -->
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-protobuf</artifactId>
-      <exclusions>
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <!-- Client stubs of the standard grpc.health.v1 Health service. -->
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-services</artifactId>
-      <exclusions>
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>io.grpc</groupId>
-      <artifactId>grpc-stub</artifactId>
-      <exclusions>
-        <exclusion>
-          <groupId>com.google.errorprone</groupId>
-          <artifactId>error_prone_annotations</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>com.google.protobuf</groupId>
-      <artifactId>protobuf-java</artifactId>
+      <!-- protobuf, grpc-java, Netty (shaded) and the classes generated from proto/, relocated
+           under io.github.jenkinsrust.shaded (ADR-0006). Bundled here, once, for every adapter. -->
+      <groupId>io.github.jenkinsrust</groupId>
+      <artifactId>jr-grpc</artifactId>
+      <version>${project.version}</version>
     </dependency>
 
     <dependency>
-      <!-- grpc's generated code references these annotations at compile time only. -->
+      <!-- The grpc-java classes in jr-grpc reference these annotations at compile time only. -->
       <groupId>com.google.errorprone</groupId>
       <artifactId>error_prone_annotations</artifactId>
       <scope>provided</scope>
@@ -137,41 +84,6 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
-
-  <build>
-    <extensions>
-      <extension>
-        <groupId>kr.motd.maven</groupId>
-        <artifactId>os-maven-plugin</artifactId>
-        <version>1.7.1</version>
-      </extension>
-    </extensions>
-    <plugins>
-      <plugin>
-        <groupId>org.xolstice.maven.plugins</groupId>
-        <artifactId>protobuf-maven-plugin</artifactId>
-        <version>0.6.1</version>
-        <configuration>
-          <protoSourceRoot>${proto.dir}</protoSourceRoot>
-          <includes>
-            <!-- Only the shared package. Each adapter generates its own service package. -->
-            <include>jr/common/v1/*.proto</include>
-          </includes>
-          <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
-          <pluginId>grpc-java</pluginId>
-          <pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}</pluginArtifact>
-        </configuration>
-        <executions>
-          <execution>
-            <goals>
-              <goal>compile</goal>
-              <goal>compile-custom</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
-    </plugins>
-  </build>
 
   <repositories>
     <repository>

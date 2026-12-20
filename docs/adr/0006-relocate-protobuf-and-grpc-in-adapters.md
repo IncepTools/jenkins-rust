@@ -1,6 +1,6 @@
 # ADR-0006: Relocate protobuf and gRPC inside the adapter plugins
 
-- **Status:** Proposed
+- **Status:** Accepted (implemented 2026-12-20)
 - **Date:** 2026-12-20
 - **Deciders:** maintainers
 
@@ -66,6 +66,30 @@ already provided by core and stays as it is) inside the adapter plugins, bundled
   to `docker/jenkins/plugins.txt`.
 - The bundled jars grow by the relocated copies (protobuf and gRPC are already bundled, so the
   change in size is small).
+
+## Implementation
+
+What was built, and where it differs from the consequences above:
+
+- **One shading module, not a step in each.** A new plain-jar module, `java-adapters/jr-grpc`,
+  generates every package under `proto/` and runs `maven-shade-plugin` once. It relocates
+  `io.grpc`, `io.perfmark` and `com.google` (protobuf, `protobuf-java-util`, gson, the Google
+  common protos) to `io.github.jenkinsrust.shaded.`, except `com.google.common`,
+  `com.google.thirdparty`, `com.google.errorprone` and `com.google.j2objc`. Guava and
+  annotation-only jars are not bundled. Generated classes keep `io.github.jenkinsrust.proto.*`.
+- `jr-common-adapter` depends on `jr-grpc` and bundles it; `hpi.strictBundledArtifacts` fails the
+  build if any other jar lands in its `WEB-INF/lib`. The adapters lost their grpc and protobuf
+  dependencies and their code generators. 31 source files (main and test) now import the
+  relocated names.
+- `jr-grpc` declares its dependencies `optional`, so the unrelocated jars never reach a plugin's
+  classpath, in tests either. The in-process transport and Netty server used by the tests are
+  relocated with the rest.
+- Netty's native epoll libraries are left out of the jar: Netty derives their file names from
+  its own package, which relocation changes, so they could never load. gRPC uses NIO.
+- `OpenTelemetryCoexistenceTest` (`RealJenkinsExtension`) in `jr-common-adapter` and
+  `jr-logd-adapter` failed before the change with
+  `ProtobufRuntimeVersionException: … gencode 4.37.0, runtime 4.31.1` and passes after it.
+  `docker/jenkins/plugins.txt` installs `opentelemetry` again.
 
 ## Revisit when
 
