@@ -1,0 +1,4 @@
+kind: scripted
+invalid/syntax-stray.Jenkinsfile:2:14: error[jr.syntax.unexpected-character]: Unexpected character "#"
+invalid/syntax-stray.Jenkinsfile:4:1: error[jr.syntax.unexpected-close]: Unexpected '}' with no matching opening bracket
+invalid/syntax-stray.Jenkinsfile:5:1: error[jr.syntax.unterminated-comment]: Unterminated /* comment

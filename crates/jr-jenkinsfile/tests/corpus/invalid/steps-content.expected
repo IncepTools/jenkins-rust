@@ -1,0 +1,8 @@
+kind: declarative
+invalid/steps-content.Jenkinsfile:6:17: error[ModelParser.ExpectedStep]: Expected a step
+invalid/steps-content.Jenkinsfile:7:17: error[ModelParser.ExpectedStep]: Expected a step
+invalid/steps-content.Jenkinsfile:8:17: error[ModelParser.ExpectedStep]: Expected a step
+invalid/steps-content.Jenkinsfile:11:17: error[ModelParser.ObjectMethodCall]: Method calls on objects not allowed outside "script" blocks.
+invalid/steps-content.Jenkinsfile:12:17: error[ModelParser.ObjectMethodCall]: Method calls on objects not allowed outside "script" blocks.
+invalid/steps-content.Jenkinsfile:13:17: error[ModelParser.ExpectedStep]: Expected a step
+invalid/steps-content.Jenkinsfile:15:21: error[ModelParser.ExpectedStep]: Expected a step

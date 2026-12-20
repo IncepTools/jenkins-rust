@@ -11,6 +11,7 @@ The Rust workspace. Build order follows dependencies: foundation first, then ser
 | [`jr-artifacts`](jr-artifacts/) | library + binary | **Service implemented** (adapter built) | JEP-202 artifact storage over gRPC: per-file uploads, atomic manifest commit, SHA-256-checked ranged reads; see [design](../docs/components/artifacts.md) |
 | [`jr-fingerprints`](jr-fingerprints/) | library + binary | **Service implemented** (adapter built) | JEP-226 fingerprint storage over gRPC; see [design](../docs/components/fingerprints.md) |
 | [`jr-events`](jr-events/) | library + binary | **Service implemented** (adapter built) | Webhook gateway: signed intake, durable queue, gRPC stream to the controller; see [design](../docs/components/events.md) |
+| [`jr-jenkinsfile`](jr-jenkinsfile/) | library + binary | **Milestone 1 implemented** | Offline Jenkinsfile checker: Groovy syntax and Declarative structure errors with line and column; see [design](../docs/components/jenkinsfile.md#as-built-milestone-1) |
 | [`jr-bench-gen`](../bench/gen/) | library + binary | **Implemented** (Phase 0) | Deterministic synthetic `JENKINS_HOME` generator |
 | [`jr-bench-driver`](../bench/driver/) | library + binary | **Implemented** (Phase 0) | Load driver: build triggers, page reads, signed webhooks; latency report |
 | [`jr-diff`](../tools/diff/) | library + binary | **Implemented** (Phase 0) | Equivalence checker: one scenario against stock and migrated controllers, every difference reported; see [tests/equivalence](../tests/equivalence/README.md) |
@@ -20,7 +21,7 @@ on no other `jr-` crate.
 
 Planned, created only when work on them starts (see [docs/04-roadmap.md](../docs/04-roadmap.md)):
 `jr-history`,
-`jr-xml`, `jr-jenkinsfile`, `jr-vmm`.
+`jr-xml`, `jr-vmm`.
 
 ## Dependency rules
 

@@ -1286,6 +1286,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "jr-jenkinsfile"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jr-logd"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,3 @@
+kind: declarative
+invalid/section-without-block.Jenkinsfile:3:5: error[ModelParser.InvalidSectionDefinition]: Not a valid section definition: "stages". Some extra configuration is required.
+invalid/section-without-block.Jenkinsfile:4:5: error[ModelParser.InvalidSectionDefinition]: Not a valid section definition: "environment 'A=b'". Some extra configuration is required.

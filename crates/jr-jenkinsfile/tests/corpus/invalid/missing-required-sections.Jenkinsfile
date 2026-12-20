@@ -1,0 +1,3 @@
+pipeline {
+    environment { A = 'b' }
+}

@@ -1,0 +1,3 @@
+kind: declarative
+invalid/missing-required-sections.Jenkinsfile:1:10: error[ModelValidatorImpl.RequiredSection]: Missing required section "stages"
+invalid/missing-required-sections.Jenkinsfile:1:10: error[ModelValidatorImpl.RequiredSection]: Missing required section "agent"

@@ -1,0 +1,5 @@
+kind: declarative
+invalid/environment.Jenkinsfile:5:9: error[ModelParser.DuplicateEnvVar]: Duplicate environment variable name: "GOOD"
+invalid/environment.Jenkinsfile:6:9: error[ModelValidatorImpl.InvalidIdentifierInEnv]: "$DOLLAR" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only letters, numbers or underscores.
+invalid/environment.Jenkinsfile:7:9: error[ModelParser.InvalidEnvironmentIdentifier]: "echo 'not an assignment'" is not a valid environment expression. Use "key = value" pairs with valid Java/shell keys.
+invalid/environment.Jenkinsfile:11:13: error[ModelValidatorImpl.NoEnvVars]: No variables specified for environment

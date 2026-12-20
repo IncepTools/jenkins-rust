@@ -1,0 +1,9 @@
+kind: declarative
+invalid/empty-sections.Jenkinsfile:3:5: error[ModelValidatorImpl.EmptySection]: options can not be empty
+invalid/empty-sections.Jenkinsfile:4:5: error[ModelValidatorImpl.EmptySection]: triggers can not be empty
+invalid/empty-sections.Jenkinsfile:5:5: error[ModelValidatorImpl.EmptySection]: parameters can not be empty
+invalid/empty-sections.Jenkinsfile:6:5: error[ModelValidatorImpl.EmptySection]: libraries can not be empty
+invalid/empty-sections.Jenkinsfile:7:5: error[ModelValidatorImpl.NoTools]: No tools specified
+invalid/empty-sections.Jenkinsfile:10:13: error[ModelValidatorImpl.EmptyWhen]: Empty when closure, remove the property or add some content.
+invalid/empty-sections.Jenkinsfile:11:13: error[ModelValidatorImpl.NoSteps]: No steps specified for branch
+invalid/empty-sections.Jenkinsfile:14:13: error[ModelValidatorImpl.NoStages]: No stages specified

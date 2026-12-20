@@ -1,0 +1,4 @@
+kind: declarative
+invalid/nested-parallel.Jenkinsfile:5:13: error[ModelValidatorImpl.AgentInNestedStages]: "agent" is not allowed in stage "Outer" as it contains parallel or matrix stages
+invalid/nested-parallel.Jenkinsfile:6:13: error[ModelValidatorImpl.ToolsInNestedStages]: "tools" is not allowed in stage "Outer" as it contains parallel or matrix stages
+invalid/nested-parallel.Jenkinsfile:9:21: error[ModelValidatorImpl.NoNestedWithinNestedStages]: "matrix" or "parallel" cannot be nested inside another "matrix" or "parallel".

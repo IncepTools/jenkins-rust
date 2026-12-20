@@ -1,0 +1,4 @@
+kind: scripted
+invalid/syntax-strings.Jenkinsfile:1:6: error[jr.syntax.unclosed]: Missing '}' for this '{'
+invalid/syntax-strings.Jenkinsfile:2:10: error[jr.syntax.unterminated-string]: Unterminated string literal
+invalid/syntax-strings.Jenkinsfile:4:8: error[jr.syntax.unterminated-string]: Unterminated string literal

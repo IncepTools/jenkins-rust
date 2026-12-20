@@ -17,7 +17,8 @@ It is **not** a rewrite of Jenkins in Rust. Read, in order:
 4. [docs/10-migration-plan.md](docs/10-migration-plan.md): the zero-functional-change rules
 
 Current status: **foundation built**. In `crates/`: `jr-common`, `jr-storage`, `jr-proto` and the
-`jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events` services. In `java-adapters/`: the
+`jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events` services, and the `jr-jenkinsfile`
+checker (Phase 2, milestone 1). In `java-adapters/`: the
 `jr-common-adapter` library and the `jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events` adapters. The Phase 0 tools
 are in `bench/`. Other planned crates don't exist yet: don't create
 them unless the task asks for that component, and follow the build order in [docs/12-rust-guidelines.md §12.3](docs/12-rust-guidelines.md#123-build-order-main-things-first).

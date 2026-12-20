@@ -107,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [token_verify, manifest_parse, build_ref, append_request]
+        target: [token_verify, manifest_parse, build_ref, append_request, jenkinsfile_check]
     env:
       RUSTFLAGS: ""
     steps:

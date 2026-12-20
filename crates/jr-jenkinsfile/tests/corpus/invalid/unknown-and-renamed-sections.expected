@@ -1,0 +1,8 @@
+kind: declarative
+invalid/unknown-and-renamed-sections.Jenkinsfile:3:5: error[Parser.UndefinedSection]: Undefined section "stage"
+invalid/unknown-and-renamed-sections.Jenkinsfile:6:5: error[ModelParser.RenamedProperties]: The ‘properties’ section has been renamed as of version 0.8. Use ‘options’ instead.
+invalid/unknown-and-renamed-sections.Jenkinsfile:9:5: error[ModelParser.RenamedJobProperties]: The ‘jobProperties’ section has been renamed as of version 0.7. Use ‘properties’ instead.
+invalid/unknown-and-renamed-sections.Jenkinsfile:10:5: error[ModelParser.RenamedNotifications]: The ‘notifications’ section has been removed as of version 0.6. Use ‘post’ for all post-build actions.
+invalid/unknown-and-renamed-sections.Jenkinsfile:11:5: error[ModelParser.RenamedPostBuild]: The ‘postBuild’ section has been renamed as of version 0.6. Use ‘post’ for all post-build actions.
+invalid/unknown-and-renamed-sections.Jenkinsfile:12:5: error[jr.declarative.removed-wrappers]: The 'wrappers' section has been removed as of version 0.8. Use 'options' instead.
+invalid/unknown-and-renamed-sections.Jenkinsfile:16:5: error[jr.declarative.expected-section]: Expected a section such as "stages" or "agent", found "def x = 1"

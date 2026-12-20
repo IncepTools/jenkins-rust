@@ -1,0 +1,3 @@
+kind: declarative
+invalid/nested-pipeline.Jenkinsfile:2:5: error[ModelParser.PipelineBlockNotAtTop]: pipeline block must be at the top-level, not within another block.
+invalid/nested-pipeline.Jenkinsfile:11:17: error[ModelParser.PipelineBlockNotAtTop]: pipeline block must be at the top-level, not within another block.

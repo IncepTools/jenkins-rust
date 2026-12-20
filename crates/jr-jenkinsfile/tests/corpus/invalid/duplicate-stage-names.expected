@@ -1,0 +1,2 @@
+kind: declarative
+invalid/duplicate-stage-names.Jenkinsfile:6:9: error[ModelValidatorImpl.DuplicateStageName]: Duplicate stage name: "Build"

@@ -116,7 +116,7 @@ Each Rust service:
 | `jr-fingerprints` (service and adapter built) | One XML file per fingerprint | `jenkins.fingerprints.FingerprintStorage` (JEP-226) | [fingerprints](docs/components/fingerprints.md) |
 | `jr-history` | Disk walking for build history | `jenkins.model.lazy.AbstractLazyLoadRunMap` (needs a new JEP) | [history](docs/components/history.md) |
 | `jr-events` (service and adapter built) | Webhook handling on controller threads | Webhook endpoints, `jenkins.scm.api.SCMEvent` | [events](docs/components/events.md) |
-| `jr-jenkinsfile` | Slow, controller-side Jenkinsfile validation | Standalone CLI and language server | [jenkinsfile](docs/components/jenkinsfile.md) |
+| `jr-jenkinsfile` (offline checker built) | Slow, controller-side Jenkinsfile validation | Standalone CLI and language server | [jenkinsfile](docs/components/jenkinsfile.md) |
 | `jr-microvm-cloud` + `jr-vmm` | Normal build agents, **only when the microVM toggle is on** | `hudson.slaves.Cloud`, `QueueTaskDispatcher`, `JobProperty` (Kata backend first) | [runner toggle](docs/components/microvm-runner.md), [microVM plan](docs/11-microvm-isolation.md) |
 
 **Native features** add opt-in capabilities that Jenkins core leaves to plugins or scripts. They

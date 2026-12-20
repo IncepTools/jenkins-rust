@@ -1,0 +1,2 @@
+kind: declarative
+invalid/pipeline-without-block.Jenkinsfile:1:1: error[ModelParser.PipelineStepWithoutBlock]: Expected a block with the "pipeline" step

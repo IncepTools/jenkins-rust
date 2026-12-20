@@ -6,7 +6,7 @@
 #
 #     cargo +nightly fuzz run <target> -- -max_total_time=60
 #
-# Targets: token_verify, manifest_parse, build_ref, append_request.
+# Targets: token_verify, manifest_parse, build_ref, append_request, jenkinsfile_check.
 [package]
 name = "jr-fuzz"
 version = "0.0.0"
@@ -19,6 +19,7 @@ cargo-fuzz = true
 
 [dependencies]
 bytes = "1"
+jr-jenkinsfile = { path = "../crates/jr-jenkinsfile" }
 jr-logd = { path = "../crates/jr-logd" }
 jr-proto = { path = "../crates/jr-proto" }
 jr-storage = { path = "../crates/jr-storage" }
@@ -53,6 +54,13 @@ bench = false
 [[bin]]
 name = "append_request"
 path = "fuzz_targets/append_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jenkinsfile_check"
+path = "fuzz_targets/jenkinsfile_check.rs"
 test = false
 doc = false
 bench = false

@@ -1,0 +1,3 @@
+kind: declarative
+invalid/syntax-unclosed.Jenkinsfile:1:10: error[jr.syntax.unclosed]: Missing '}' for this '{'
+invalid/syntax-unclosed.Jenkinsfile:6:19: error[jr.syntax.unclosed]: Missing ')' for this '('

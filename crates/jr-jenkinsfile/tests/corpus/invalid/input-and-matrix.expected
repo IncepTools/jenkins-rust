@@ -1,0 +1,8 @@
+kind: declarative
+invalid/input-and-matrix.Jenkinsfile:5:13: error[ModelValidatorImpl.MissingInputMessage]: No message specified for input
+invalid/input-and-matrix.Jenkinsfile:7:17: error[ModelParser.InvalidInputField]: Not a valid field for input: "timeout"
+invalid/input-and-matrix.Jenkinsfile:12:13: error[ModelValidatorImpl.RequiredSection]: Missing required section "stages"
+invalid/input-and-matrix.Jenkinsfile:13:17: error[ModelValidatorImpl.NoAxes]: No axis directives specified
+invalid/input-and-matrix.Jenkinsfile:14:17: error[ModelValidatorImpl.NoExcludes]: No exclude directives specified
+invalid/input-and-matrix.Jenkinsfile:15:17: error[Parser.UndefinedSection]: Undefined section "parallel"
+invalid/input-and-matrix.Jenkinsfile:28:25: error[ModelValidatorImpl.NoNestedWithinNestedStages]: "matrix" or "parallel" cannot be nested inside another "matrix" or "parallel".

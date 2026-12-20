@@ -1,0 +1,5 @@
+kind: declarative
+invalid/duplicate-sections.Jenkinsfile:3:5: error[Parser.MultipleOfSection]: Multiple occurrences of the agent section
+invalid/duplicate-sections.Jenkinsfile:5:9: error[ModelValidatorImpl.TwoOfStepsStagesParallel]: Only one of "matrix", "parallel", "stages", or "steps" allowed for stage "A"
+invalid/duplicate-sections.Jenkinsfile:7:13: error[Parser.MultipleOfSection]: Multiple occurrences of the steps section
+invalid/duplicate-sections.Jenkinsfile:10:5: error[Parser.MultipleOfSection]: Multiple occurrences of the stages section

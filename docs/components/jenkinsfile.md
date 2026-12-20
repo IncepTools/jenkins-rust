@@ -59,7 +59,7 @@ disagreement becomes a test case.
 
 The design above has no milestones. Milestone 1 is the part that needs nothing from a
 controller: **parse any Jenkinsfile and report syntax and Declarative structure errors with
-line and column**, offline. The crate is [`crates/jr-jenkinsfile`](../../crates/jr-jenkinsfile/).
+line and column**, offline. The crate is [`crates/jr-jenkinsfile`](https://github.com/IncepTools/jenkins-rust/tree/main/crates/jr-jenkinsfile).
 
 ```bash
 cargo run -p jr-jenkinsfile -- check Jenkinsfile            # path:line:col: error[code]: message

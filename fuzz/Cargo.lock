@@ -856,6 +856,7 @@ name = "jr-fuzz"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "jr-jenkinsfile",
  "jr-logd",
  "jr-proto",
  "jr-storage",
@@ -863,6 +864,16 @@ dependencies = [
  "prost",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "jr-jenkinsfile"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

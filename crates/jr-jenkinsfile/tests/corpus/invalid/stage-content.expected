@@ -1,0 +1,7 @@
+kind: declarative
+invalid/stage-content.Jenkinsfile:4:9: error[ModelValidatorImpl.NothingForStage]: Expected one of "steps", "stages", or "parallel" for stage "Nothing"
+invalid/stage-content.Jenkinsfile:7:9: error[ModelValidatorImpl.TwoOfStepsStagesParallel]: Only one of "matrix", "parallel", "stages", or "steps" allowed for stage "Too much"
+invalid/stage-content.Jenkinsfile:14:13: error[ModelParser.UnknownStageSection]: Unknown stage section "sh". Starting with version 0.5, steps in a stage must be in a ‘steps’ block.
+invalid/stage-content.Jenkinsfile:17:9: error[ModelParser.StageWithoutBlock]: Stage does not have a block
+invalid/stage-content.Jenkinsfile:18:9: error[ModelParser.ExpectedStageName]: Expected a stage name but did not find any
+invalid/stage-content.Jenkinsfile:21:9: error[ModelParser.ExpectedStage]: Expected a stage

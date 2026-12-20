@@ -1,0 +1,6 @@
+kind: declarative
+invalid/post-conditions.Jenkinsfile:8:9: error[ModelValidatorImpl.DuplicateBuildCondition]: Duplicate build condition name: "always"
+invalid/post-conditions.Jenkinsfile:9:9: error[ModelValidatorImpl.InvalidBuildCondition]: Invalid condition "sometimes" - valid conditions are [always, changed, fixed, regression, aborted, success, unsuccessful, unstable, failure, notBuilt, cleanup]
+invalid/post-conditions.Jenkinsfile:10:9: error[ModelParser.InvalidBuildCondition]: The ‘post’ section can only contain build condition names with code blocks. Valid condition names are [always, changed, fixed, regression, aborted, success, unsuccessful, unstable, failure, notBuilt, cleanup]
+invalid/post-conditions.Jenkinsfile:11:9: error[ModelValidatorImpl.NoSteps]: No steps specified for branch
+invalid/post-conditions.Jenkinsfile:12:9: error[ModelParser.InvalidBuildCondition]: The ‘post’ section can only contain build condition names with code blocks. Valid condition names are [always, changed, fixed, regression, aborted, success, unsuccessful, unstable, failure, notBuilt, cleanup]
