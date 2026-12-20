@@ -49,7 +49,10 @@ pub fn describe_metrics() {
         "Duration of gRPC calls, by method."
     );
     metrics::describe_gauge!(crate::METRIC_QUEUE_EVENTS, "Events in the queue.");
-    metrics::describe_gauge!(crate::METRIC_QUEUE_BYTES, "Payload bytes in the queue.");
+    metrics::describe_gauge!(
+        crate::METRIC_QUEUE_BYTES,
+        "Payload and kept header bytes in the queue."
+    );
     metrics::describe_counter!(
         crate::METRIC_DELIVERED,
         "Events sent to the subscriber, redeliveries included."

@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use common::{A, B, Flaky, get, post, post_github, push_body};
 use jr_events::{
-    EventQueue, Mode, Provider, QueueOptions, RateLimiter, Secret, WebhookConfig, WebhookState,
+    ConnectionLimits, EventQueue, Mode, Provider, QueueOptions, RateLimiter, Secret, WebhookConfig,
+    WebhookListener, WebhookState,
 };
 use tokio::io::AsyncWriteExt as _;
 
@@ -34,6 +35,7 @@ struct Setup {
     queue: QueueOptions,
     hook: WebhookConfig,
     rate: u32,
+    connections: ConnectionLimits,
 }
 
 async fn start(setup: Setup) -> Intake {
@@ -55,6 +57,7 @@ async fn start(setup: Setup) -> Intake {
         .merge(jr_events::status_router(queue.clone(), Mode::Observe));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    let listener = WebhookListener::new(listener, setup.connections);
     tokio::spawn(async move { axum::serve(listener, app).await });
     Intake {
         addr,
@@ -404,4 +407,166 @@ async fn events_native_push_fields_reach_the_subscriber() {
         seen,
         [RefChange::Created, RefChange::Updated, RefChange::Deleted]
     );
+}
+
+#[tokio::test]
+async fn a_sender_that_hangs_up_mid_write_never_blocks_delivery() {
+    // GitHub stops waiting after 10 s; a slow store can take longer. Hyper then drops the
+    // request; the event must still be stored completely, or delivery stops behind it.
+    let intake = start(Setup::default()).await;
+    intake.store.set_slow(true);
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    let sig = common::github_signature(SECRET, &body);
+    let mut gone = tokio::net::TcpStream::connect(intake.addr).await.unwrap();
+    gone.write_all(
+        format!(
+            "POST /webhook/github HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\
+             X-GitHub-Event: push\r\nX-GitHub-Delivery: d1\r\nX-Hub-Signature-256: {sig}\r\n\r\n",
+            body.len()
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    gone.write_all(&body).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(gone);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    intake.store.set_slow(false);
+
+    let resp = post_github(intake.addr, SECRET, "d2", &body).await;
+    assert_eq!(resp.status, 202, "{resp:?}");
+    let sub = intake.queue.subscribe();
+    for want in ["d1", "d2"] {
+        let ev = tokio::time::timeout(Duration::from_secs(5), sub.next(10))
+            .await
+            .expect("delivery is stuck behind the dropped webhook")
+            .unwrap()
+            .unwrap();
+        assert_eq!(ev.delivery_id, want);
+    }
+}
+
+#[tokio::test]
+async fn a_forwarded_webhook_coming_back_is_refused_as_a_loop() {
+    // With the plugin's path routed to jr-events, the adapter's forward of d1 comes back
+    // here. Accepted, it would be answered 200 "duplicate", and the adapter would acknowledge
+    // a webhook that never reached the plugin.
+    let intake = start(Setup::default()).await;
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    assert_eq!(
+        post_github(intake.addr, SECRET, "d1", &body).await.status,
+        202
+    );
+    let sig = common::github_signature(SECRET, &body);
+    let resp = post(
+        intake.addr,
+        "/webhook/github",
+        &[
+            ("X-GitHub-Event", "push"),
+            ("X-GitHub-Delivery", "d1"),
+            ("X-Hub-Signature-256", &sig),
+            ("X-Jr-Events-Forwarded", "1/1"),
+        ],
+        &body,
+    )
+    .await;
+    assert_eq!(resp.status, 421, "{resp:?}");
+    assert!(resp.body.contains("forwarding loop"), "{resp:?}");
+    assert_eq!(intake.queue.status().queued, 1);
+}
+
+#[tokio::test]
+async fn oversized_kept_headers_are_refused() {
+    // Headers are not signed: a replayed delivery could carry large copies of the kept ones,
+    // making a record larger than the gRPC message limit (it would block delivery) and
+    // filling the disk beyond `max_queued_bytes`.
+    let intake = start(Setup::default()).await;
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    let sig = common::github_signature(SECRET, &body);
+    let big = "x".repeat(jr_events::MAX_KEPT_HEADER_BYTES);
+    let resp = post(
+        intake.addr,
+        "/webhook/github",
+        &[
+            ("X-GitHub-Event", "push"),
+            ("X-GitHub-Delivery", "d1"),
+            ("X-Hub-Signature-256", &sig),
+            ("X-GitHub-Hook-ID", &big),
+        ],
+        &body,
+    )
+    .await;
+    assert_eq!(resp.status, 431, "{resp:?}");
+    assert_eq!(intake.queue.status().queued, 0);
+    // Headers that are not kept do not count.
+    let resp = post(
+        intake.addr,
+        "/webhook/github",
+        &[
+            ("X-GitHub-Event", "push"),
+            ("X-GitHub-Delivery", "d1"),
+            ("X-Hub-Signature-256", &sig),
+            ("X-Other", &big),
+        ],
+        &body,
+    )
+    .await;
+    assert_eq!(resp.status, 202, "{resp:?}");
+}
+
+#[tokio::test]
+async fn a_connection_that_never_finishes_its_request_is_closed() {
+    // Slow-loris: half a request line, then nothing. Without a limit the connection (and a
+    // file descriptor) stays open for ever.
+    let intake = start(Setup {
+        connections: ConnectionLimits {
+            max_read_time: Duration::from_millis(300),
+            ..ConnectionLimits::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    let mut slow = tokio::net::TcpStream::connect(intake.addr).await.unwrap();
+    slow.write_all(b"POST /webhook/github HTTP/1.1\r\nHost: loc")
+        .await
+        .unwrap();
+    let mut rest = Vec::new();
+    let closed = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::io::AsyncReadExt::read_to_end(&mut slow, &mut rest),
+    )
+    .await;
+    assert!(closed.is_ok(), "the connection was never closed");
+    // A webhook sent in time is unaffected.
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    assert_eq!(
+        post_github(intake.addr, SECRET, "d1", &body).await.status,
+        202
+    );
+}
+
+#[tokio::test]
+async fn connections_beyond_the_limit_wait_for_a_free_one() {
+    let intake = start(Setup {
+        connections: ConnectionLimits {
+            max_connections: 1,
+            ..ConnectionLimits::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    let idle = tokio::net::TcpStream::connect(intake.addr).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let body = push_body("o/r", "refs/heads/main", A, B);
+    let addr = intake.addr;
+    let waiting = tokio::spawn(async move { post_github(addr, SECRET, "d1", &body).await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished(), "a second connection was served");
+    drop(idle);
+    let resp = tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("the waiting connection was never served")
+        .unwrap();
+    assert_eq!(resp.status, 202);
 }

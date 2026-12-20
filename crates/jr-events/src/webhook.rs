@@ -6,6 +6,8 @@
 //! |---|---|---|
 //! | Service shutting down | | 503 |
 //! | Provider known and configured (has a secret) | unknown or not configured | 404 |
+//! | Not a request the adapter forwarded (`X-Jr-Events-Forwarded`) | forwarding loop | 421 |
+//! | Kept headers within [`MAX_KEPT_HEADER_BYTES`] | too large | 431 |
 //! | Free intake slot (`max_concurrent_webhooks`) | all busy | 503 |
 //! | Body read within `webhook_read_timeout`, at most `max_payload_bytes` | too slow / too large | 408 / 413 |
 //! | Event type header present | missing | 400 |
@@ -28,20 +30,25 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use jr_proto::events::v1 as pb;
 use jr_storage::BlobStore;
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 
 use crate::{
-    EventQueue, EventsError, IncomingEvent, Normalized, Provider, PushOutcome, RateLimiter, Secret,
+    EventQueue, EventsError, IncomingEvent, MAX_KEPT_HEADER_BYTES, Normalized, Provider,
+    PushOutcome, RateLimiter, Secret,
 };
 
 /// Counter: webhooks received, labels `provider` and `outcome` (`accepted`, `coalesced`,
-/// `duplicate`, `not_configured`, `busy`, `timeout`, `too_large`, `bad_request`,
-/// `bad_signature`, `rate_limited`, `queue_full`, `unavailable`).
+/// `duplicate`, `not_configured`, `loop`, `headers_too_large`, `busy`, `timeout`, `too_large`,
+/// `bad_request`, `bad_signature`, `rate_limited`, `queue_full`, `unavailable`).
 pub const METRIC_WEBHOOKS: &str = "jr_events_webhooks_total";
 /// Histogram: time from request to answer for webhooks, label `provider`.
 pub const METRIC_WEBHOOK_SECONDS: &str = "jr_events_webhook_duration_seconds";
+
+/// Header the Java adapter adds to every webhook it forwards to an SCM plugin endpoint.
+const FORWARDED_HEADER: &str = "x-jr-events-forwarded";
 
 /// Seconds a sender is asked to wait when the queue is full or the service is busy.
 const RETRY_AFTER_BUSY_SECS: u64 = 30;
@@ -254,6 +261,10 @@ async fn handle<S: BlobStore>(
             plain(StatusCode::NOT_FOUND, "no such webhook endpoint"),
         );
     };
+    let kept = match kept_headers(provider, &headers) {
+        Ok(kept) => kept,
+        Err(rejected) => return rejected,
+    };
     let Ok(_permit) = Arc::clone(&st.permits).try_acquire_owned() else {
         return ("busy", busy("too many webhooks in progress"));
     };
@@ -309,7 +320,7 @@ async fn handle<S: BlobStore>(
     let event = IncomingEvent {
         provider,
         delivery_id: provider.delivery_id(&headers),
-        headers: provider.kept(&headers),
+        headers: kept,
         event_type,
         normalized,
         payload: body,
@@ -325,6 +336,41 @@ async fn handle<S: BlobStore>(
             ("unavailable", busy("storage unavailable"))
         }
     }
+}
+
+/// The headers to keep with the event, or the rejection: a request the adapter forwarded
+/// (a forwarding loop), or kept headers over [`MAX_KEPT_HEADER_BYTES`].
+fn kept_headers(
+    provider: Provider,
+    headers: &HeaderMap,
+) -> Result<Vec<pb::Header>, (&'static str, Response)> {
+    if headers.contains_key(FORWARDED_HEADER) {
+        // The adapter's forward came back here (the ingress routes the plugin's path to
+        // jr-events, or the forward base URL points at it). Accepting it would answer 200
+        // "duplicate" and the adapter would acknowledge a webhook no plugin ever received.
+        return Err((
+            "loop",
+            plain(
+                StatusCode::MISDIRECTED_REQUEST,
+                "forwarding loop: this webhook was forwarded by the jr-events adapter; \
+                 point its forward base URL at Jenkins, not at jr-events",
+            ),
+        ));
+    }
+    let kept = provider.kept(headers);
+    let kept_bytes = kept.iter().fold(0usize, |n, h| {
+        n.saturating_add(h.name.len()).saturating_add(h.value.len())
+    });
+    if kept_bytes > MAX_KEPT_HEADER_BYTES {
+        return Err((
+            "headers_too_large",
+            plain(
+                StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
+                "webhook headers too large",
+            ),
+        ));
+    }
+    Ok(kept)
 }
 
 fn is_length_limit(err: &axum::Error) -> bool {

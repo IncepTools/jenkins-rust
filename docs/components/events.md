@@ -84,6 +84,8 @@ are **not yet checked against recorded deliveries** from every provider.
 |---|---|
 | Service not shutting down | 503 |
 | Provider known and configured | 404 |
+| Not a webhook the adapter forwarded (`X-Jr-Events-Forwarded`): a forwarding loop | 421 |
+| Kept headers at most 16 KiB (`MAX_KEPT_HEADER_BYTES`) | 431 |
 | Free intake slot (`max_concurrent_webhooks`) | 503 + `Retry-After` |
 | Body within `max_payload_bytes` (25 MiB) and `webhook_read_timeout_secs` | 413 / 408 |
 | Event type header present | 400 |
@@ -94,6 +96,12 @@ are **not yet checked against recorded deliveries** from every provider.
 
 Signature checks and JSON parsing run on `spawn_blocking`. Every outcome is counted in
 `jr_events_webhooks_total{provider,outcome}`, so no webhook is dropped silently.
+
+Connections to the webhook port are bounded before any request is read: at most
+`max_webhook_connections` (1,024) are open, and further ones wait in the listen backlog; a
+connection can be read from for `webhook_connection_timeout_secs` (60 s) after it was accepted,
+so its request's headers and body must arrive within that time. A webhook whose sender hangs up
+while it is being stored is still stored completely (the write runs on its own task).
 
 ### Normalisation
 
@@ -136,8 +144,8 @@ type, at intake: events queued by an older jr-events carry neither, and a factor
   written, so a slow write is never overtaken.
 - **At least once:** events stay until acknowledged. Unacknowledged events are sent again when
   the subscriber changes or the service restarts (`delivery_attempt` counts redeliveries).
-- **Bounded:** `max_queued_events` (100,000) and `max_queued_bytes` (4 GiB). A full queue
-  answers 503 and stores nothing.
+- **Bounded:** `max_queued_events` (100,000) and `max_queued_bytes` (4 GiB of payload and kept
+  header bytes). A full queue answers 503 and stores nothing.
 - **De-duplication:** a delivery id seen within `dedupe_window_secs` (300 s) is answered 200
   and not stored. The seen-id set is in memory only (bounded by `max_dedupe_entries`).
 - **Coalescing (off by default, `coalesce_window_secs = 0`):** a push that updates the same
@@ -191,7 +199,8 @@ record format pin and the Native fields keeping format 1, error mapping, config 
 integration tests: `tests/queue.rs` (order, in-flight limit, redelivery,
 takeover, de-duplication, coalescing, limits, restart recovery, corrupt records, storage
 failures and timeouts, shutdown), `tests/webhook.rs` (real HTTP: every status code above,
-byte-exact payloads, token never stored, and `events_native_push_fields_reach_the_subscriber` for
+byte-exact payloads, token never stored, connection limits, a sender hanging up mid-write, and
+`events_native_push_fields_reach_the_subscriber` for
 the `events-native-push` golden case), `tests/grpc.rs` (real gRPC: subscribe, ack, status,
 takeover, errors, shutdown, health, version, storage probe) and `tests/binary.rs` (the real
 binary: start, signed webhook in, event out over gRPC, `SIGTERM` with an open stream, bad
@@ -202,8 +211,9 @@ configs refused).
 - Single replica per data directory: the queue is local to one process. Several replicas need
   a shared queue (the PostgreSQL option in the design); not built.
 - The de-duplication set is lost on restart.
-- Only the body read has a timeout on the webhook port; slow request headers are left to the
-  ingress in front of it.
+- The connection limits of the webhook port are per process, not per sender: one sender can
+  still take every connection slot for `webhook_connection_timeout_secs` at a time. Limits per
+  source address belong in the ingress in front of it.
 - No replay-after-outage policy yet (see Open questions).
 
 ## Adapter
@@ -259,6 +269,12 @@ Not acknowledging a failed event and reopening the stream keeps queue order: jr-
 unacknowledged events again, oldest first. Delivery is **at least once**: if an Ack is lost, the
 endpoint gets the webhook twice (most SCM plugins only schedule indexing or polling, which is
 idempotent; this is not verified for every plugin).
+
+A forward must reach the plugin, not jr-events. If the forward base URL (or the Jenkins URL, its
+default) leads back to jr-events, for example through an ingress that routes the plugin's path
+there, jr-events refuses the forward with 421 (forwarding loop). That counts as a mismatch, so
+the adapter rolls back one stage at once. Without that check jr-events would answer 200
+"duplicate" and the adapter would acknowledge a webhook no plugin received.
 
 **Disable the stock webhooks before `DELIVER`.** If a provider still calls the controller's
 endpoint directly, every push is handled twice. The adapter counts direct deliveries to the

@@ -558,3 +558,69 @@ async fn options_are_exposed_normalised() {
     assert!(format!("{q:?}").contains("EventQueue"));
     assert!(format!("{:?}", q.subscribe()).contains("Subscription"));
 }
+
+#[tokio::test]
+async fn a_push_cancelled_mid_write_never_blocks_the_queue() {
+    // The HTTP client of a webhook went away while its record was being written (GitHub gives
+    // up after 10 s; storage may take up to `storage_timeout`), so the request future was
+    // dropped. The write must still finish, or delivery stops at that event for good.
+    let store = Flaky::default();
+    let q = EventQueue::open(store.clone(), opts()).await.unwrap();
+    store.set_slow(true);
+    let dropped = tokio::time::timeout(
+        Duration::from_millis(100),
+        q.push(push("d1", "o/r", "refs/heads/main", A, B)),
+    )
+    .await;
+    assert!(dropped.is_err(), "the push should still be writing");
+    store.set_slow(false);
+    assert_eq!(
+        q.push(push("d2", "o/r", "refs/heads/dev", A, B))
+            .await
+            .unwrap(),
+        PushOutcome::Enqueued(2)
+    );
+
+    let sub = q.subscribe();
+    for want in ["d1", "d2"] {
+        let ev = tokio::time::timeout(Duration::from_secs(5), sub.next(10))
+            .await
+            .expect("delivery is stuck behind the cancelled push")
+            .unwrap()
+            .unwrap();
+        assert_eq!(ev.delivery_id, want);
+    }
+}
+
+#[tokio::test]
+async fn kept_headers_count_against_the_byte_limit() {
+    let q = memory(QueueOptions {
+        max_bytes: 1000,
+        ..opts()
+    })
+    .await;
+    let mut ev = push("d1", "o/r", "refs/heads/main", A, B);
+    let payload = len(&ev.payload);
+    ev.headers = vec![pb::Header {
+        name: "x-github-hook-id".into(),
+        value: "x".repeat(1000),
+    }];
+    assert!(payload < 1000);
+    assert!(matches!(
+        q.push(ev).await,
+        Err(EventsError::QueueFull { .. })
+    ));
+    assert_eq!(q.status().queued, 0);
+
+    let mut ev = push("d2", "o/r", "refs/heads/main", A, B);
+    ev.headers = vec![pb::Header {
+        name: "x-github-hook-id".into(),
+        value: "7".into(),
+    }];
+    q.push(ev).await.unwrap();
+    assert_eq!(q.status().bytes, payload + 17);
+}
+
+fn len(b: &[u8]) -> u64 {
+    u64::try_from(b.len()).unwrap()
+}

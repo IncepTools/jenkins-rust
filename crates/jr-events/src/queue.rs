@@ -16,8 +16,8 @@
 //!   record is still being written, so a slow write never lets a later event overtake it.
 //! - **At least once.** An event stays queued until acknowledged. Events sent but not
 //!   acknowledged are sent again when the subscriber changes or the service restarts.
-//! - **Bounded (R4).** At most `max_events` events and `max_bytes` payload bytes; beyond that
-//!   [`EventQueue::push`] fails with [`EventsError::QueueFull`] and nothing is stored.
+//! - **Bounded (R4).** At most `max_events` events and `max_bytes` payload and kept header
+//!   bytes; beyond that [`EventQueue::push`] fails with [`EventsError::QueueFull`] and nothing is stored.
 //! - **De-duplication.** A delivery id seen within `dedupe_window` is answered as a duplicate
 //!   and not stored again (providers resend a delivery when they did not get an answer in time).
 //!   The set of seen ids lives in memory only and is bounded by `max_dedupe_entries`.
@@ -47,7 +47,7 @@ const SEQ_DIGITS: usize = 20;
 
 /// Gauge: events in the queue.
 pub const METRIC_QUEUE_EVENTS: &str = "jr_events_queue_events";
-/// Gauge: payload bytes in the queue.
+/// Gauge: payload and kept header bytes in the queue.
 pub const METRIC_QUEUE_BYTES: &str = "jr_events_queue_bytes";
 /// Counter: events sent to a subscriber (redeliveries included).
 pub const METRIC_DELIVERED: &str = "jr_events_delivered_total";
@@ -61,7 +61,7 @@ pub const METRIC_CORRUPT: &str = "jr_events_corrupt_records_total";
 pub struct QueueOptions {
     /// Most events queued at once.
     pub max_events: usize,
-    /// Most payload bytes queued at once.
+    /// Most payload and kept header bytes queued at once.
     pub max_bytes: u64,
     /// How long a delivery id is remembered for de-duplication. Zero turns it off.
     pub dedupe_window: Duration,
@@ -379,7 +379,7 @@ impl<S: BlobStore> EventQueue<S> {
                     continue;
                 }
             };
-            let size = len_u64(event.payload.len());
+            let size = stored_bytes(&event.payload, &event.headers);
             bytes = bytes.saturating_add(size);
             entries.insert(
                 seq,
@@ -417,6 +417,9 @@ impl<S: BlobStore> EventQueue<S> {
     /// Stores `event` (or merges it, or recognises it as a duplicate). Returns after the record
     /// is durably stored.
     ///
+    /// Cancellation safe: once a slot is reserved, the write finishes and the slot is settled
+    /// even if this future is dropped.
+    ///
     /// # Errors
     ///
     /// [`EventsError::QueueFull`] when a limit is reached; storage errors and timeouts (nothing
@@ -424,7 +427,7 @@ impl<S: BlobStore> EventQueue<S> {
     pub async fn push(&self, event: IncomingEvent) -> Result<PushOutcome, EventsError> {
         let now = Instant::now();
         let received = unix_millis();
-        let size = len_u64(event.payload.len());
+        let size = stored_bytes(&event.payload, &event.headers);
         let opts = &self.inner.opts;
         let dedupe_key = (!event.delivery_id.is_empty() && !opts.dedupe_window.is_zero())
             .then(|| (event.provider, event.delivery_id.clone()));
@@ -469,6 +472,36 @@ impl<S: BlobStore> EventQueue<S> {
             ref_change: ref_change_to_proto(event.normalized.ref_change).into(),
             repository_urls: event.normalized.repository_urls,
         };
+        // The write and its bookkeeping run on their own task: if the caller is dropped (the
+        // webhook's sender hung up, and hyper dropped the request), the slot reserved above
+        // must still be settled, or delivery stops at this sequence until a restart.
+        let queue = self.clone();
+        let task = tokio::spawn(async move {
+            queue
+                .write(seq, merged, coalesced, received, dedupe_key, record)
+                .await
+        });
+        match task.await {
+            Ok(result) => result,
+            // Only at runtime shutdown (the task never panics): the outcome is unknown.
+            Err(join) => Err(EventsError::Storage(StorageError::Backend {
+                op: "put",
+                key: format!("sequence {seq}"),
+                source: Box::new(join),
+            })),
+        }
+    }
+
+    /// Stores the record of a reserved slot and settles the slot: success or failure.
+    async fn write(
+        &self,
+        seq: u64,
+        merged: bool,
+        coalesced: u32,
+        received: i64,
+        dedupe_key: Option<DeliveryKey>,
+        record: pb::Event,
+    ) -> Result<PushOutcome, EventsError> {
         let result = match seq_key(seq) {
             Ok(key) => {
                 self.timed("put", self.inner.store.put(&key, encode_record(&record)))
@@ -815,6 +848,15 @@ fn seq_from_key(key: &Key) -> Option<u64> {
         return None;
     }
     name.parse().ok().filter(|s| *s > 0)
+}
+
+/// What an event counts against `max_bytes`: its payload and the headers kept with it, which
+/// are as much the sender's choice as the payload.
+fn stored_bytes(payload: &[u8], headers: &[pb::Header]) -> u64 {
+    headers.iter().fold(len_u64(payload.len()), |n, h| {
+        n.saturating_add(len_u64(h.name.len()))
+            .saturating_add(len_u64(h.value.len()))
+    })
 }
 
 fn len_u64(n: usize) -> u64 {

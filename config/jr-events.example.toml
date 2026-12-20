@@ -16,10 +16,12 @@ mode = "observe"
 max_payload_bytes = 26214400      # largest webhook body (25 MiB, GitHub's cap)
 webhook_read_timeout_secs = 30    # time to receive a webhook body
 max_concurrent_webhooks = 256     # webhooks processed at once; more get 503
+max_webhook_connections = 1024    # connections open at once; more wait in the listen backlog
+webhook_connection_timeout_secs = 60  # a connection's request must arrive within this; then it closes
 
 # Queue limits. A full queue answers 503 with Retry-After, and nothing is stored.
 max_queued_events = 100000
-max_queued_bytes = 4294967296     # payload bytes (4 GiB)
+max_queued_bytes = 4294967296     # payload and kept header bytes (4 GiB)
 dedupe_window_secs = 300          # repeated delivery ids within this window are answered 200 and not queued (0 = off)
 max_dedupe_entries = 100000       # delivery ids remembered (in memory only)
 coalesce_window_secs = 0          # merge pushes to the same repository and ref within this window (0 = off)

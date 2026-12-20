@@ -19,6 +19,7 @@ mod error;
 mod grpc;
 mod health;
 mod limiter;
+mod listener;
 mod normalize;
 mod provider;
 mod queue;
@@ -35,8 +36,9 @@ pub use health::{
     API_PACKAGES, EVENT_SERVICE_NAME, InfoServiceImpl, ServingState, info, run_storage_probe,
 };
 pub use limiter::RateLimiter;
+pub use listener::{ConnectionLimits, LimitedStream, WebhookListener};
 pub use normalize::{MAX_REPOSITORY_URLS, Normalized, RefChange};
-pub use provider::{PROVIDERS, Provider, Secret, SignatureError};
+pub use provider::{MAX_KEPT_HEADER_BYTES, PROVIDERS, Provider, Secret, SignatureError};
 pub use queue::{
     EventQueue, IncomingEvent, METRIC_ACKED, METRIC_CORRUPT, METRIC_DELIVERED, METRIC_QUEUE_BYTES,
     METRIC_QUEUE_EVENTS, PushOutcome, QueueOptions, QueueStatus, Subscription,

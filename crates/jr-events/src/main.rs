@@ -14,8 +14,9 @@ use anyhow::Context as _;
 use clap::Parser;
 use jr_common::{LogFormat, Readiness, TelemetryConfig};
 use jr_events::{
-    ClientAuth, EventQueue, EventServiceConfig, EventsService, Mode, Provider, QueueOptions,
-    RateLimiter, Secret, ServeOptions, ServingState, TlsConfig, WebhookConfig, WebhookState,
+    ClientAuth, ConnectionLimits, EventQueue, EventServiceConfig, EventsService, Mode, Provider,
+    QueueOptions, RateLimiter, Secret, ServeOptions, ServingState, TlsConfig, WebhookConfig,
+    WebhookListener, WebhookState,
 };
 use jr_storage::LocalFsStore;
 use serde::Deserialize;
@@ -105,9 +106,13 @@ struct Config {
     webhook_read_timeout_secs: u64,
     /// Most webhooks processed at once.
     max_concurrent_webhooks: usize,
+    /// Most connections open on the webhook port.
+    max_webhook_connections: usize,
+    /// How long after it was accepted a webhook connection can still be read from.
+    webhook_connection_timeout_secs: u64,
     /// Most events queued.
     max_queued_events: usize,
-    /// Most payload bytes queued.
+    /// Most payload and kept header bytes queued.
     max_queued_bytes: u64,
     /// How long a delivery id is remembered; 0 turns de-duplication off.
     dedupe_window_secs: u64,
@@ -144,6 +149,7 @@ impl Default for Config {
         let queue = QueueOptions::default();
         let api = EventServiceConfig::default();
         let hook = WebhookConfig::default();
+        let conn = ConnectionLimits::default();
         Self {
             listen: SocketAddr::from(([127, 0, 0, 1], 7440)),
             grpc_listen: SocketAddr::from(([127, 0, 0, 1], 7441)),
@@ -154,6 +160,8 @@ impl Default for Config {
             max_payload_bytes: hook.max_payload_bytes,
             webhook_read_timeout_secs: hook.read_timeout.as_secs(),
             max_concurrent_webhooks: hook.max_concurrent,
+            max_webhook_connections: conn.max_connections,
+            webhook_connection_timeout_secs: conn.max_read_time.as_secs(),
             max_queued_events: queue.max_events,
             max_queued_bytes: queue.max_bytes,
             dedupe_window_secs: queue.dedupe_window.as_secs(),
@@ -194,6 +202,13 @@ impl Config {
             max_payload_bytes: self.max_payload_bytes,
             max_concurrent_streams: self.grpc_max_concurrent_streams,
             observe_only: self.mode == Mode::Observe,
+        }
+    }
+
+    fn connections(&self) -> ConnectionLimits {
+        ConnectionLimits {
+            max_connections: self.max_webhook_connections,
+            max_read_time: Duration::from_secs(self.webhook_connection_timeout_secs),
         }
     }
 
@@ -242,7 +257,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(jr_events::status_router(queue.clone(), cfg.mode));
     let intake = jr_events::webhook_router(hooks.clone());
     let http_listener = bind(cfg.listen).await?;
-    let webhook_listener = bind(cfg.webhook_listen).await?;
+    let webhook_listener = WebhookListener::new(bind(cfg.webhook_listen).await?, cfg.connections());
     let grpc_listener = bind(cfg.grpc_listen).await?;
 
     // One signal stops every server.
@@ -378,6 +393,7 @@ mod tests {
         assert_eq!(example.queue(), QueueOptions::default());
         assert_eq!(example.api(), EventServiceConfig::default());
         assert_eq!(example.webhook(), WebhookConfig::default());
+        assert_eq!(example.connections(), ConnectionLimits::default());
     }
 
     #[test]

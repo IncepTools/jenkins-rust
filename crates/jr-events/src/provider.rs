@@ -36,6 +36,11 @@ pub enum Provider {
     Bitbucket,
 }
 
+/// Most bytes (names and values) of the headers kept with one event. Providers send well
+/// under 1 KiB; the limit keeps an event's stored size, and its gRPC message, bounded by the
+/// payload limit plus a small constant (R4).
+pub const MAX_KEPT_HEADER_BYTES: usize = 16 * 1024;
+
 /// Every provider, in a fixed order.
 pub const PROVIDERS: [Provider; 4] = [
     Provider::GitHub,
