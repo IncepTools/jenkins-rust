@@ -15,7 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-${{ github.ref }}
+  # The event is part of the group so a push to main never cancels a nightly or manual run.
+  group: rust-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
