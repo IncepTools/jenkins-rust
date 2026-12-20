@@ -350,8 +350,14 @@ comparison thread with a queue of 100 (a comparison that cannot be queued is cou
   remembers it, so reads and deletes still find them. A new job with the old name starts each
   build from an empty copy.
 - When the stock archive hides symbolic links inside the archive (`NOFOLLOW_LINKS`
-  options in `DirectoryBrowserSupport`), the stage 3 view shows the linked content instead; the
-  golden case `artifact-symlinks` is the place to check it (expected from the code; not tested).
+  options in `DirectoryBrowserSupport`), the stage 3 view shows the linked content instead.
+  Confirmed by `jr-diff` (golden case `artifact-symlinks`): stock answers 404, stage 3 answers
+  200. The stage 3 artifact list also leaves out links that dangle or leave the archive, which
+  stock lists.
+- Zip downloads (`*zip*`) in stage 3 differ from stock: `RustVirtualFile` does not override
+  `VirtualFile.zip`, so entries come in a different order, carry no Unix mode, and include links
+  stock leaves out. Contents and times are equal. Found by `jr-diff`; details in
+  [tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md#results-of-the-first-run-2026-12-20).
 
 ## Why a Rust service and not just `artifact-manager-s3`?
 

@@ -487,6 +487,12 @@ force; its **Reset after review** button (POST, Administer permission) clears bo
 new window. The rollback survives a restart; the counters do not.
 
 **Retention.** When Jenkins deletes a build, the adapter calls `Delete` in the background.
+Deleting a whole job does not: core removes the job directory without calling
+`RunListener.onDeleted` for its builds (`AbstractItem.performDelete`), so jr-logd keeps those
+logs. A new job with the same name then cannot copy its builds (`Open` answers "log is closed")
+and they are always read from the stock file. Found by the equivalence run
+([tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md#results-of-the-first-run-2026-12-20));
+not fixed yet.
 
 **Not done yet:** agents writing directly to jr-logd (all bytes go through the controller today);
 `Tail` for the progressive console; trace context on console reads of finished builds; the
