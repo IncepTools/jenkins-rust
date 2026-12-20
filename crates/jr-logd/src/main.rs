@@ -13,8 +13,8 @@ use anyhow::Context as _;
 use clap::Parser;
 use jr_common::{LogFormat, Readiness, TelemetryConfig};
 use jr_logd::{
-    LogServiceConfig, LogStore, LogStoreOptions, LogdService, ServeOptions, ServingState,
-    TlsConfig, TokenKey,
+    ClientAuth, LogServiceConfig, LogStore, LogStoreOptions, LogdService, ServeOptions,
+    ServingState, TlsConfig, TokenKey,
 };
 use jr_storage::LocalFsStore;
 use serde::Deserialize;
@@ -180,7 +180,13 @@ async fn main() -> anyhow::Result<()> {
              Anyone who can reach this port can read and delete logs. Configure [tls]."
         ),
         None => tracing::info!("gRPC is plaintext on a loopback address"),
-        Some(t) => tracing::info!(client_auth = ?t.client_auth(), "gRPC uses TLS"),
+        Some(t) => {
+            if let Some(warning) = tls_warning(t.client_auth()) {
+                tracing::warn!(client_auth = ?t.client_auth(), "{warning}");
+            } else {
+                tracing::info!(client_auth = ?t.client_auth(), "gRPC uses TLS");
+            }
+        }
     }
     let key = load_token_key(cfg.token_key_file.as_deref())?;
     let store = LocalFsStore::open(&cfg.data_dir)
@@ -273,8 +279,31 @@ async fn stopped(mut rx: watch::Receiver<bool>) {
     let _ = rx.wait_for(|stop| *stop).await;
 }
 
+/// The startup warning for a TLS mode that lets any client in, or `None`.
+///
+/// Without `client_ca_file`, TLS only encrypts: every caller that reaches the port can mint
+/// write tokens, read and delete logs. That is a documented mode, but it must not start
+/// quietly, as plaintext on a non-loopback address does not.
+fn tls_warning(client_auth: ClientAuth) -> Option<&'static str> {
+    match client_auth {
+        ClientAuth::None => Some(
+            "gRPC uses TLS without client certificates: any client that reaches this port can \
+             get write tokens, read and delete logs. Set [tls] client_ca_file for mutual TLS.",
+        ),
+        ClientAuth::Required | ClientAuth::ControlPlane => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tls_without_client_certificates_warns() {
+        use super::{ClientAuth, tls_warning};
+        assert!(tls_warning(ClientAuth::None).is_some_and(|w| w.contains("client_ca_file")));
+        assert_eq!(tls_warning(ClientAuth::Required), None);
+        assert_eq!(tls_warning(ClientAuth::ControlPlane), None);
+    }
+
     use super::*;
 
     fn parse(text: &str) -> Config {

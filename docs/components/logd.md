@@ -204,7 +204,7 @@ health and metrics, no log data, and stays plaintext.
 | Config | Behaviour |
 |---|---|
 | no `cert_file` (default) | Plaintext. Allowed on a loopback address. On any other address the service refuses to start unless `allow_plaintext = true`, and then logs a loud `INSECURE` warning |
-| `cert_file` + `key_file` | Server-only TLS |
+| `cert_file` + `key_file` | Server-only TLS. The service logs a startup warning: any client that reaches the port can get write tokens, read and delete logs |
 | + `client_ca_file` | Mutual TLS: the handshake requires a client certificate signed by that CA |
 | + `append_without_client_cert = true` | Mutual TLS for the control plane only. `Append` also accepts clients without a certificate, because agents prove themselves with the write token. Every other call without a verified certificate gets `UNAUTHENTICATED` |
 
