@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: images-${{ github.ref }}
+  group: images-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
