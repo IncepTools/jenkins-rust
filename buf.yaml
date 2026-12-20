@@ -1,0 +1,16 @@
+# buf module for the Java<->Rust contracts. CI runs `buf lint` and `buf breaking` against main
+# (docs/03-architecture.md §3.4: backwards compatible within a major version).
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+  ignore_only:
+    # Subscribe streams `Event`, which reads better than `SubscribeResponse` and is already the
+    # generated type in jr-events and its adapter. Renaming it would break both for a style rule.
+    RPC_RESPONSE_STANDARD_NAME:
+      - proto/jr/events/v1/events.proto
+breaking:
+  use:
+    - FILE
