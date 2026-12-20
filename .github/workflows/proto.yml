@@ -1,0 +1,36 @@
+name: Protos
+
+# buf lint and buf breaking for the Java<->Rust contracts (docs/03-architecture.md §3.4).
+# Breaking changes are checked against main: within v1, add fields, never renumber or remove them.
+on:
+  push:
+    branches: [main]
+    paths: ["proto/**", "buf.yaml", ".github/workflows/proto.yml"]
+  pull_request:
+    paths: ["proto/**", "buf.yaml", ".github/workflows/proto.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proto-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  buf:
+    name: buf lint and breaking
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: bufbuild/buf-action@v1
+        with:
+          version: 1.75.0
+          setup_only: true
+      - run: buf lint
+      # Against the checkout's own history (the repo is private, so no unauthenticated clone).
+      # subdir=proto, not the module config: main may predate buf.yaml, and the file paths
+      # must match on both sides.
+      - if: github.event_name == 'pull_request'
+        run: buf breaking --against ".git#ref=refs/remotes/origin/${{ github.base_ref }},subdir=proto"

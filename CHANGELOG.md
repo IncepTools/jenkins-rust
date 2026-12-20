@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (CI)
+
+- Nightly fuzz jobs build for `x86_64-unknown-linux-gnu`. The prebuilt `cargo-fuzz` is a musl
+  binary and defaulted to the musl target, where AddressSanitizer cannot link.
+- `TlsTest` connects to `127.0.0.1`, the address its fake server binds, instead of `localhost`,
+  which CI runners resolve to `::1` first.
+- Dependabot no longer bumps `dtolnay/rust-toolchain`; its `@1.85` ref is the MSRV pin.
+
+### Added (CI)
+
+- `buf lint` and `buf breaking` (against the pull request's base branch) for `proto/`, with a
+  root `buf.yaml`.
+
 ### Added
 
 - Project README, vision, and constraints: why the project replaces Jenkins subsystems

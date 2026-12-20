@@ -1,6 +1,6 @@
 # 15. Project status
 
-Status: **Living document** · Last updated: 2026-12-17 · Covers the work up to and including
+Status: **Living document** · Last updated: 2026-12-20 · Covers the work up to and including
 the `jr-events` service, the `jr-common-adapter` library, and the Java adapters for
 `jr-artifacts`, `jr-fingerprints` and `jr-events`
 
@@ -23,8 +23,8 @@ after a go/no-go decision)
 | | Value |
 |---|---|
 | Modules and deliverables needed end to end (Phases 0–2 and both parallel tracks), one per row in §15.2 | **31** |
-| ✅ Done | 8 |
-| 🟡 In progress | 8 (the four Phase 1 components count here until benchmark, PCT and ATH sign-off) |
+| ✅ Done | 9 |
+| 🟡 In progress | 7 (the four Phase 1 components count here until benchmark, PCT and ATH sign-off) |
 | 📄 Design doc only | 7 |
 | ❌ Not started | 8 |
 | **Overall end-to-end migration (estimate)** | **~30%** |
@@ -57,7 +57,7 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | `jr-proto` (Rust) | ✅ | 100% | `info`, `logd`, `artifacts`, `fingerprints` and `events` protos; each new component adds its own |
 | `jr-storage` (Rust) | ✅ | 100% | Memory, local disk, and S3/GCS/Azure behind the `object-store` feature |
 | `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base); all four adapters depend on it; 9 tests |
-| CI pipeline | 🟡 | 85% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing and Maven are in place; `buf lint` and `buf breaking` are missing |
+| CI pipeline | ✅ | 100% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing, Maven, and `buf lint` and `buf breaking` (`.github/workflows/proto.yml`) |
 | Docker Compose test stack | 🟡 | 40% | Runs `jr-logd`; no Jenkins controller wired in yet |
 | `jr-diff` equivalence tool and golden corpus | 🟡 | 20% | 14 golden cases in `tests/golden/corpus.toml`; the `jr-diff` tool is a README only |
 
@@ -163,6 +163,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | `cargo audit` | ⚠️ Passes with 2 warnings: `chrono` and `humantime` are unmaintained (via `object_store`, only with the `object-store` feature) |
 | `./mvnw verify` with SpotBugs (five modules) | ✅ 113 passing, 0 failing, 0 bugs |
 | Upstream test manifest | ✅ 26 of 26 found |
+| `buf lint` and `buf breaking` against `main` | ✅ (one recorded exception in `buf.yaml`: `Subscribe` returns `Event`) |
 | Markdown lint and link check | Links and anchors ✅ (offline check); markdownlint not run this round |
 
 ## 15.5 Next steps

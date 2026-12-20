@@ -103,7 +103,9 @@ jobs:
         with:
           workspaces: fuzz
       # 60 s per target, bounded memory; a crash fails the job and uploads the reproducer.
-      - run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=60 -rss_limit_mb=2048
+      # --target is explicit: cargo-fuzz defaults to the triple it was built for, and the
+      # prebuilt binary is musl, where AddressSanitizer cannot link (static libc).
+      - run: cargo +nightly fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} -- -max_total_time=60 -rss_limit_mb=2048
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

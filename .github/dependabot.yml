@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: weekly
     labels: ["dependencies", "ci"]
+    ignore:
+      # Its ref is the toolchain, not an action version: @1.85 is the MSRV pin in rust.yml,
+      # and bumping it would silently raise the minimum supported Rust version.
+      - dependency-name: dtolnay/rust-toolchain
   - package-ecosystem: gitsubmodule
     directory: /
     schedule:
