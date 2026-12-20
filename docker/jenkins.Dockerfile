@@ -9,7 +9,7 @@
 # Declared before the first FROM so the runtime stage's FROM can use it.
 ARG JENKINS_VERSION=2.580.3
 
-FROM maven:3.9-eclipse-temurin-21 AS adapters
+FROM maven:3.10.2-eclipse-temurin-27 AS adapters
 WORKDIR /src
 COPY proto ./proto
 COPY java-adapters ./java-adapters
