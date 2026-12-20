@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (equivalence)
+
+- `jr-diff` (`tools/diff`) runs a scenario against a stock and a migrated controller and reports
+  every difference: status or exit code, named headers, and body or CLI output compared as bytes,
+  SHA-256, JSON, or normalised text. Volatile values are hidden only by a reviewed per-scenario
+  list. `jr-diff check` validates scenarios against the golden corpus. It takes two URLs; starting
+  controllers from a snapshot waits for the microVM runner.
+
 ### Fixed (CI)
 
 - Nightly fuzz jobs build for `x86_64-unknown-linux-gnu`. The prebuilt `cargo-fuzz` is a musl

@@ -59,7 +59,7 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base); all four adapters depend on it; 9 tests |
 | CI pipeline | ✅ | 100% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing, Maven, and `buf lint` and `buf breaking` (`.github/workflows/proto.yml`) |
 | Docker Compose test stack | ✅ | 100% | All four services, plus a Jenkins test controller with the adapters in their first stage (`make up-jenkins`); a build's log, artifact and fingerprint reach the services |
-| `jr-diff` equivalence tool and golden corpus | 🟡 | 20% | 14 golden cases in `tests/golden/corpus.toml`; the `jr-diff` tool is a README only |
+| `jr-diff` equivalence tool and golden corpus | 🟡 | 60% | `tools/diff`: compares two controllers over HTTP and CLI, with reviewed normalisation (53 tests). 14 golden cases in `tests/golden/corpus.toml`, but the golden jobs and the microVM snapshot runner are not built yet; one scenario so far |
 
 ### Phase 1: services on existing extension points
 
