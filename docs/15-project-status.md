@@ -211,6 +211,8 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 18a | Health names registered as NOT_SERVING before the port opens (all four services) | ✅ Done |
 | 18 | Automatic rollback on error rate, latency and version mismatch ([§10.3](10-migration-plan.md)) | ✅ Done (all four adapters; latency budget is the §10.7 5 ms estimate until Phase 0 measures one) |
 | 19 | `jr-jenkinsfile` milestone 1 | ✅ Done (434 Rust tests pass; coverage 90.95%) |
+| 20 | Security reviews: jr-artifacts and jr-fingerprints | ✅ Done (2 fixed, open items in the component docs); jr-events after Native mode |
+| 21 | `jr-events` Native mode | In progress |
 
 ## 15.6 How to refresh this page
 

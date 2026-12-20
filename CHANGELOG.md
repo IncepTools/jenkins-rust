@@ -35,6 +35,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed (Rust)
 
+- Security reviews of jr-artifacts and jr-fingerprints (service and adapter), recorded in their
+  component docs. Fixed: stage 3 could serve a renamed job's build with another job's artifacts
+  (now served from stock); jr-artifacts `Upload` let clients without a token hold every upload
+  permit (token now checked first).
+- jr-artifacts and jr-logd warn at startup when TLS has no client CA, as jr-fingerprints and
+  jr-events already did.
 - `jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events`: gRPC health registers the
   overall status and the service name as `NOT_SERVING` at start-up. Before the first storage
   check, `Check` answered `NOT_FOUND` ("service not registered") for the service name, which
