@@ -130,16 +130,36 @@ impl HttpResponse {
 
 /// Sends raw `head` (request line and headers, without the final blank line) and `body`;
 /// reads the response until the server closes the connection.
+///
+/// A server that refuses a request early (413, 400) answers and closes without reading the
+/// rest of the body. The unread bytes make the kernel reset the connection, so the body write
+/// or the final read can fail after the response has arrived. That is fine as long as a
+/// response was received; an empty one still fails the test.
 pub async fn raw_request(addr: SocketAddr, head: &str, body: &[u8]) -> HttpResponse {
     let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
     stream
         .write_all(format!("{head}\r\nConnection: close\r\n\r\n").as_bytes())
         .await
         .unwrap();
-    stream.write_all(body).await.unwrap();
+    if let Err(e) = stream.write_all(body).await {
+        assert!(is_reset(&e), "writing the body: {e}");
+    }
     let mut response = Vec::new();
-    stream.read_to_end(&mut response).await.unwrap();
+    if let Err(e) = stream.read_to_end(&mut response).await {
+        assert!(
+            is_reset(&e) && !response.is_empty(),
+            "reading the response ({} bytes so far): {e}",
+            response.len()
+        );
+    }
     parse(&response)
+}
+
+fn is_reset(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+    )
 }
 
 pub fn parse(response: &[u8]) -> HttpResponse {
