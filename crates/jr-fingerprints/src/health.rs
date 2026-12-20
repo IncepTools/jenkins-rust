@@ -11,7 +11,7 @@ use std::time::Duration;
 use jr_common::Readiness;
 use jr_proto::common::v1 as info_pb;
 use jr_storage::BlobStore;
-use tokio::sync::watch;
+use tokio::sync::{Mutex, watch};
 use tonic::{Request, Response, Status};
 use tonic_health::ServingStatus;
 use tonic_health::pb::health_server::HealthServer;
@@ -32,17 +32,26 @@ pub struct ServingState {
     readiness: Readiness,
     reporter: HealthReporter,
     stopping: Arc<AtomicBool>,
+    /// Held for each whole update, so the three statuses change together and a storage
+    /// check that started before shutdown can't report serving after it.
+    update: Arc<Mutex<()>>,
 }
 
 impl ServingState {
     /// Creates the state, starting as *not serving* until the first storage check.
-    pub fn new(readiness: Readiness) -> Self {
-        readiness.set(false);
-        Self {
+    ///
+    /// Both health names (`""` and [`FINGERPRINT_SERVICE_NAME`]) are registered as `NOT_SERVING` before
+    /// this returns, so a health check never gets `NOT_FOUND` ("service not registered"),
+    /// however early it arrives.
+    pub async fn new(readiness: Readiness) -> Self {
+        let state = Self {
             readiness,
             reporter: HealthReporter::new(),
             stopping: Arc::new(AtomicBool::new(false)),
-        }
+            update: Arc::new(Mutex::new(())),
+        };
+        state.publish(false).await;
+        state
     }
 
     /// The gRPC health service backed by this state.
@@ -52,7 +61,13 @@ impl ServingState {
 
     /// Reports whether storage is reachable. Ignored (stays not serving) once shutdown began.
     pub async fn set_ready(&self, ok: bool) {
+        let _update = self.update.lock().await;
         let ok = ok && !self.is_stopping();
+        self.publish(ok).await;
+    }
+
+    /// Sets `/readyz` and both gRPC health names to `ok`. Callers hold `update`.
+    async fn publish(&self, ok: bool) {
         self.readiness.set(ok);
         let status = if ok {
             ServingStatus::Serving
@@ -136,5 +151,66 @@ impl info_pb::info_service_server::InfoService for InfoServiceImpl {
         _request: Request<info_pb::GetInfoRequest>,
     ) -> Result<Response<info_pb::GetInfoResponse>, Status> {
         Ok(Response::new(info()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tonic_health::pb::HealthCheckRequest;
+    use tonic_health::pb::health_server::Health;
+
+    use super::*;
+
+    async fn grpc_status(state: &ServingState, service: &str) -> Result<i32, Status> {
+        HealthService::from_health_reporter(state.reporter.clone())
+            .check(Request::new(HealthCheckRequest {
+                service: service.into(),
+            }))
+            .await
+            .map(|resp| resp.into_inner().status)
+    }
+
+    /// A health check that arrives before the first storage check used to get `NOT_FOUND`
+    /// ("service not registered") for the service name and `SERVING` for `""`.
+    #[tokio::test]
+    async fn both_names_report_not_serving_before_the_first_storage_check() {
+        let readiness = Readiness::new();
+        readiness.set(true);
+        let state = ServingState::new(readiness.clone()).await;
+        for name in ["", FINGERPRINT_SERVICE_NAME] {
+            let status = grpc_status(&state, name).await.expect("name is registered");
+            assert_eq!(status, ServingStatus::NotServing as i32, "{name:?}");
+        }
+        assert!(!readiness.is_ready());
+    }
+
+    /// A storage result that was in flight when shutdown began must not land after it.
+    /// A stress check of the invariant `update` enforces: the unlocked window was a few
+    /// instructions wide, so this rarely failed without the lock.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn shutdown_wins_over_storage_results_in_flight() {
+        for _ in 0..50 {
+            let state = ServingState::new(Readiness::new()).await;
+            let probes: Vec<_> = (0..4)
+                .map(|_| {
+                    let state = state.clone();
+                    tokio::spawn(async move {
+                        for _ in 0..20 {
+                            state.set_ready(true).await;
+                        }
+                    })
+                })
+                .collect();
+            tokio::task::yield_now().await;
+            state.begin_shutdown().await;
+            for probe in probes {
+                probe.await.expect("probe task");
+            }
+            for name in ["", FINGERPRINT_SERVICE_NAME] {
+                let status = grpc_status(&state, name).await.expect("name is registered");
+                assert_eq!(status, ServingStatus::NotServing as i32, "{name:?}");
+            }
+            assert!(!state.is_ready());
+        }
     }
 }

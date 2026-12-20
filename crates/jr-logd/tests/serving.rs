@@ -81,7 +81,7 @@ async fn start() -> Running {
         TokenKey::new(&[1; 32]).unwrap(),
     );
     let readiness = Readiness::new();
-    let state = ServingState::new(readiness.clone());
+    let state = ServingState::new(readiness.clone()).await;
     let (stop_tx, stop_rx) = watch::channel(false);
     tokio::spawn(jr_logd::run_storage_probe(
         logs,

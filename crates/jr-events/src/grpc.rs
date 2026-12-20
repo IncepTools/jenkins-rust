@@ -187,7 +187,7 @@ pub async fn serve<S: BlobStore>(
     let health = if let Some(state) = options.health {
         state
     } else {
-        let state = ServingState::new(jr_common::Readiness::new());
+        let state = ServingState::new(jr_common::Readiness::new()).await;
         state.set_ready(true).await;
         state
     };

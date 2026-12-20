@@ -251,7 +251,7 @@ async fn health_info_and_storage_probe() {
 
     // The probe follows storage, and stops when asked.
     let readiness = Readiness::new();
-    let state = jr_events::ServingState::new(readiness.clone());
+    let state = jr_events::ServingState::new(readiness.clone()).await;
     let (stop_tx, stop_rx) = watch::channel(false);
     let probe = tokio::spawn(jr_events::run_storage_probe(
         run.queue.clone(),

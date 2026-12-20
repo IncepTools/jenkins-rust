@@ -18,6 +18,14 @@ All notable changes to this project are documented here. The format follows
   logd, artifacts and fingerprints at PRIMARY and events at DELIVER. 8 of 12 scenarios are equal.
 - jr-diff steps can send a `Range` request header.
 
+### Fixed (Rust)
+
+- `jr-logd`, `jr-artifacts`, `jr-fingerprints` and `jr-events`: gRPC health registers the
+  overall status and the service name as `NOT_SERVING` at start-up. Before the first storage
+  check, `Check` answered `NOT_FOUND` ("service not registered") for the service name, which
+  the adapter reported as an incompatible service, and `SERVING` for `""`. A storage check that
+  was in flight when shutdown began can no longer report `SERVING` after it.
+
 ### Found (open)
 
 - jr-artifacts stage 3: zip downloads differ from stock (entry order, no Unix mode, symlinks

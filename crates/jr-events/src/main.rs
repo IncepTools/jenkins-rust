@@ -236,7 +236,7 @@ async fn main() -> anyhow::Result<()> {
     );
 
     let readiness = Readiness::new();
-    let state = ServingState::new(readiness.clone());
+    let state = ServingState::new(readiness.clone()).await;
     let admin = jr_common::health_router(readiness.clone())
         .merge(metrics.router())
         .merge(jr_events::status_router(queue.clone(), cfg.mode));

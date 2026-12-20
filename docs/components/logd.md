@@ -274,7 +274,11 @@ The gRPC port also serves:
 - `grpc.health.v1.Health`, the standard service. grpc-java's health client and Kubernetes
   gRPC probes use it as is. The overall status (`""`) and `jr.logd.v1.LogService` are
   `SERVING` only while storage answers and the service is not shutting down. HTTP `/readyz`
-  follows the same state. A probe checks storage every `health_check_interval_secs`.
+  follows the same state. A probe checks storage every `health_check_interval_secs`. Both
+  names are registered as `NOT_SERVING` before the port opens, so `Check` never answers
+  `NOT_FOUND` during start-up, which the adapter would report as an incompatible service. A
+  storage check still in flight when shutdown begins cannot turn the state back to `SERVING`.
+  `jr-artifacts`, `jr-fingerprints` and `jr-events` behave the same way.
 - `jr.common.v1.InfoService/GetInfo` ([`proto/jr/common/v1/info.proto`](https://github.com/IncepTools/jenkins-rust/blob/main/proto/jr/common/v1/info.proto)):
   service name, crate version, git commit and the API packages served. The adapter uses it for
   its minimum-version check. The commit comes from `git` at build time, or from the

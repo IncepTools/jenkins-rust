@@ -196,7 +196,7 @@ async fn main() -> anyhow::Result<()> {
     let service = LogdService::new(logs.clone(), cfg.api(), key);
 
     let readiness = Readiness::new();
-    let state = ServingState::new(readiness.clone());
+    let state = ServingState::new(readiness.clone()).await;
     let app = jr_common::health_router(readiness.clone()).merge(metrics.router());
     let http_listener = tokio::net::TcpListener::bind(cfg.listen)
         .await
