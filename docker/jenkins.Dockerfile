@@ -2,8 +2,9 @@
 # repository, configured by JCasC (docker/jenkins/casc.yaml). For local testing only.
 # Build:  docker compose --profile jenkins build jenkins
 #
-# Two images come from this file. The `stock` stage is the same controller without the adapter
-# plugins: the reference side of the equivalence profile (tests/equivalence/README.md). The last
+# Three images come from this file. The `stock` stage is the same controller without the adapter
+# plugins: the reference side of the equivalence profile (tests/equivalence/README.md). The
+# `validator` stage adds the Declarative Pipeline plugin, for comparing jr-jenkinsfile. The last
 # stage adds the adapters and is the default build target; new stages go above it.
 #
 # Stage 1 builds the adapters with JDK 21 (the host may have an older JDK). Tests are skipped
@@ -39,6 +40,14 @@ USER jenkins
 COPY docker/jenkins/plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
 ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false"
+
+# Reference validator for jr-jenkinsfile (compose profile "jenkinsfile"): the stock controller
+# plus the Declarative Pipeline plugin, whose /pipeline-model-converter/validate endpoint is the
+# linter jr-jenkinsfile is compared with, and a few popular step-providing plugins so the
+# exported step catalogue covers them (docs/components/jenkinsfile.md, "Correctness check").
+FROM stock AS validator
+COPY docker/jenkins/jenkinsfile/plugins.txt /usr/share/jenkins/ref/validator-plugins.txt
+RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/validator-plugins.txt
 
 # The test controller: the stock stage plus the four adapter plugins and their JCasC.
 FROM stock

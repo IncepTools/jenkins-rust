@@ -14,13 +14,13 @@ PKG := $(if $(CRATE),-p $(CRATE),--workspace)
 FEATURES ?= --all-features
 CARGO ?= cargo
 
-.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker docker-logd up up-jenkins up-equivalence equivalence scan clean
+.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker docker-logd up up-jenkins up-equivalence equivalence up-validator jenkinsfile-validate scan clean
 
 help:
 	@sed -n '1,8p' Makefile
 	@echo
 	@echo "Setup:   make setup (dry run: scripts/setup.sh) | make doctor | make hooks"
-	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make run-events | make docker SERVICE=<name> | make up | make up-jenkins | make equivalence"
+	@echo "Run:     make run-logd | make run-artifacts | make run-fingerprints | make run-events | make docker SERVICE=<name> | make up | make up-jenkins | make equivalence | make jenkinsfile-validate"
 
 setup:
 	scripts/setup.sh --yes
@@ -134,6 +134,24 @@ equivalence: up-equivalence
 	    --left $(EQ_STOCK) --right $(EQ_MIGRATED) --out $(EQ_OUT)/$$n.json $$s; \
 	  rc=$$?; summary="$$summary $$n=$$rc"; if [ $$status -eq 0 ]; then status=$$rc; fi; \
 	done; echo "jr-diff status per scenario:$$summary"; exit $$status
+
+# The jr-jenkinsfile reference validator (compose profile "jenkinsfile"): the stock controller
+# plus the Declarative Pipeline plugin, on $(JF_URL). jenkinsfile-validate compares
+# jr-jenkinsfile with its /pipeline-model-converter validator over the corpus and re-records
+# the verdicts that crates/jr-jenkinsfile/tests/controller.rs replays offline. JF_EXTRA= adds
+# files or directories to compare (not recorded). docs/components/jenkinsfile.md explains it.
+JF_URL ?= http://127.0.0.1:18082
+JF_CORPUS := crates/jr-jenkinsfile/tests/corpus
+JF_EXTRA ?=
+up-validator:
+	@test -s .env.jenkins-admin-password || (umask 077; openssl rand -base64 24 | tr -d '\n' > .env.jenkins-admin-password)
+	docker compose --profile jenkinsfile up --build -d jenkins-validator
+
+jenkinsfile-validate: up-validator
+	$(CARGO) build -q -p jr-jenkinsfile --locked
+	python3 tests/jenkinsfile/compare.py --url $(JF_URL) --relative-to $(JF_CORPUS) \
+	  --record $(JF_CORPUS)/controller-verdicts.json $(JF_CORPUS)/valid $(JF_CORPUS)/invalid $(JF_CORPUS)/catalog
+	$(if $(JF_EXTRA),python3 tests/jenkinsfile/compare.py --url $(JF_URL) --out target/jenkinsfile-compare/extra $(JF_EXTRA))
 
 # Scan the local images (make up-jenkins builds them) the way CI does: HIGH and CRITICAL with a
 # fix available, minus the reviewed entries in .trivyignore. Runs Trivy in a container.

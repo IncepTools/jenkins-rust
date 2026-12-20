@@ -1,0 +1,21 @@
+# Installed on top of the stock controller for the `validator` image (docker/jenkins.Dockerfile,
+# compose profile "jenkinsfile"). Used only to compare jr-jenkinsfile with the stock Declarative
+# linter and to export the built-in step catalogue (docs/components/jenkinsfile.md).
+#
+# The Declarative Pipeline plugin, pinned to the version the milestone 2 comparison ran against
+# (milestone 1 read the jars of 2.2293.v6e7193cec599). Dependencies: jenkins-plugin-cli.
+pipeline-model-definition:2.2296.vdf475b_647b_d8
+# Popular plugins that add Pipeline steps, agent types or options, so the exported catalogue
+# knows them. Unpinned: jenkins-plugin-cli picks the latest version for this Jenkins.
+docker-workflow
+git
+junit
+lockable-resources
+pipeline-build-step
+pipeline-input-step
+pipeline-milestone-step
+pipeline-stage-step
+pipeline-utility-steps
+ssh-agent
+timestamper
+ws-cleanup

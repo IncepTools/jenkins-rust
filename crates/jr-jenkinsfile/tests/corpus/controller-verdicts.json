@@ -1,0 +1,386 @@
+{
+  "comment": "Written by tests/jenkinsfile/compare.py --record; replayed by tests/controller.rs.",
+  "controller": {
+    "jenkins": "2.580.3",
+    "pipeline-model-definition": "2.2296.vdf475b_647b_d8"
+  },
+  "cases": {
+    "valid/agent-variants.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Invalid agent type \"kubernetes\" specified. Must be one of [any, docker, dockerfile, label, none] @ line 25, column 17."
+      ]
+    },
+    "valid/all-sections.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Tool type \"maven\" does not have an install of \"maven-3\" configured - did you mean \"null\"? @ line 10, column 15."
+      ]
+    },
+    "valid/allman-style.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/crlf-and-bom.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": true,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/library-and-functions.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/library-var.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/matrix.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/minimal.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/nested-stages.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/parallel.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/scripted.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": true,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/steps-and-parameters.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/strings.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "valid/when-and-matrix.Jenkinsfile": {
+      "valid": true,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": []
+    },
+    "invalid/agent.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Not a valid section definition: \"agent label 'linux'\". Some extra configuration is required. @ line 2, column 5.",
+        "Only one agent type is allowed per agent section @ line 5, column 13.",
+        "Expected an agent @ line 12, column 13.",
+        "Not a valid stage section definition: \"agent\". Some extra configuration is required. @ line 15, column 9.",
+        "Missing required section \"agent\" @ line 1, column 1.",
+        "No agent type specified. Must be one of [any, docker, dockerfile, label, none] @ line 5, column 13.",
+        "No agent type specified. Must be one of [any, docker, dockerfile, label, none] @ line 12, column 13."
+      ]
+    },
+    "invalid/deep-parallel.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "\"matrix\" or \"parallel\" cannot be nested inside another \"matrix\" or \"parallel\". @ line 10, column 29."
+      ]
+    },
+    "invalid/directives.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Expected a \"lib(...)\" but got 'not a lib call' @ line 4, column 5.",
+        "Options definitions cannot have blocks @ line 11, column 9.",
+        "Triggers cannot be defined as maps @ line 14, column 9.",
+        "Method call arguments @ line 15, column 14.",
+        "Expected to find ‘someTool \"someVersion\"’ @ line 20, column 5.",
+        "Multiple occurrences of the message section @ line 25, column 13.",
+        "post can not be empty @ line 34, column 5.",
+        "No tools specified @ line 20, column 5.",
+        "Duplicate option name: \"timestamps\" @ line 8, column 5.",
+        "Cannot mix named and unnamed arguments @ line 18, column 9."
+      ]
+    },
+    "invalid/duplicate-named-argument.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Duplicate named parameter 'message' found. at line: 7 column: 22. File: WorkflowScript @ line 7, column 22."
+      ]
+    },
+    "invalid/duplicate-sections.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Multiple occurrences of the agent section @ line 3, column 5.",
+        "Multiple occurrences of the steps section @ line 5, column 9.",
+        "Multiple occurrences of the stages section @ line 10, column 5."
+      ]
+    },
+    "invalid/duplicate-stage-names.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Duplicate stage name: \"Build\" @ line 3, column 5."
+      ]
+    },
+    "invalid/empty-sections.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Empty when closure, remove the property or add some content. @ line 10, column 13.",
+        "No steps specified for branch @ line 11, column 19.",
+        "No stages specified @ line 14, column 13.",
+        "No stages specified @ line 14, column 13.",
+        "No tools specified @ line 7, column 5.",
+        "options can not be empty @ line 3, column 5.",
+        "parameters can not be empty @ line 5, column 5.",
+        "triggers can not be empty @ line 4, column 5.",
+        "libraries can not be empty @ line 6, column 5."
+      ]
+    },
+    "invalid/environment.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Duplicate environment variable name: \"GOOD\" @ line 5, column 9.",
+        "\"echo 'not an assignment'\" is not a valid environment expression. Use \"key = value\" pairs with valid Java/shell keys. @ line 7, column 9.",
+        "Expected name=value pairs @ line 3, column 5.",
+        "No variables specified for environment @ line 11, column 13.",
+        "\"$DOLLAR\" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only l..."
+      ]
+    },
+    "invalid/input-and-matrix.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Not a valid field for input: \"timeout\" @ line 7, column 17.",
+        "Undefined section \"parallel\" @ line 15, column 17.",
+        "No message specified for input @ line 5, column 13.",
+        "Missing required section \"stages\" @ line 12, column 13.",
+        "No axis directives specified @ line 13, column 17.",
+        "No exclude directives specified @ line 14, column 17.",
+        "\"matrix\" or \"parallel\" cannot be nested inside another \"matrix\" or \"parallel\". @ line 28, column 25."
+      ]
+    },
+    "invalid/matrix-axes.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Expected string literal @ line 24, column 30.",
+        "Exclude axis must contain either \"values\" or \"notValues\" @ line 34, column 29.",
+        "Duplicate axis name: \"OS\" @ line 9, column 30.",
+        "Duplicate axis value: \"linux\" @ line 10, column 32.",
+        "\"HY-PHEN\" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only l...",
+        "Missing required section \"name\" @ line 20, column 21.",
+        "\"\" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only letters,...",
+        "No axis directives specified @ line 29, column 21."
+      ]
+    },
+    "invalid/missing-required-sections.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Missing required section \"stages\" @ line 1, column 1.",
+        "Missing required section \"agent\" @ line 1, column 1."
+      ]
+    },
+    "invalid/nested-parallel.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Tool type \"maven\" does not have an install of \"m3\" configured - did you mean \"null\"? @ line 6, column 27.",
+        "\"agent\" is not allowed in stage \"Outer\" as it contains parallel or matrix stages @ line 5, column 13.",
+        "\"tools\" is not allowed in stage \"Outer\" as it contains parallel or matrix stages @ line 6, column 13.",
+        "\"matrix\" or \"parallel\" cannot be nested inside another \"matrix\" or \"parallel\". @ line 9, column 21."
+      ]
+    },
+    "invalid/nested-pipeline.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": true,
+      "messages": [
+        "HTTP 500 from the validator"
+      ]
+    },
+    "invalid/pipeline-without-block.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": true,
+      "controller_error": false,
+      "messages": []
+    },
+    "invalid/post-conditions.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "The ‘post’ section can only contain build condition names with code blocks. Valid condition names are [always, changed, fixed, regression, aborted, success, ...",
+        "The ‘post’ section can only contain build condition names with code blocks. Valid condition names are [always, changed, fixed, regression, aborted, success, ...",
+        "Duplicate build condition name: \"always\" @ line 6, column 5.",
+        "Invalid condition \"sometimes\" - valid conditions are [always, changed, fixed, regression, aborted, success, unsuccessful, unstable, failure, notBuilt, cleanu...",
+        "No steps specified for branch @ line 11, column 17."
+      ]
+    },
+    "invalid/section-without-block.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Not a valid section definition: \"stages\". Some extra configuration is required. @ line 3, column 5.",
+        "Expected a block for environment @ line 4, column 5.",
+        "Missing required section \"stages\" @ line 1, column 1.",
+        "No variables specified for environment @ line 4, column 5."
+      ]
+    },
+    "invalid/stage-content.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Unknown stage section \"sh\". Starting with version 0.5, steps in a stage must be in a ‘steps’ block. @ line 13, column 9.",
+        "Expected a stage @ line 17, column 9.",
+        "Expected string literal @ line 18, column 15.",
+        "Stage does not have a block @ line 18, column 9.",
+        "Expected a stage @ line 21, column 9.",
+        "Expected one of \"steps\", \"stages\", or \"parallel\" for stage \"Nothing\" @ line 4, column 9.",
+        "Only one of \"matrix\", \"parallel\", \"stages\", or \"steps\" allowed for stage \"Too much\" @ line 7, column 9.",
+        "Expected one of \"steps\", \"stages\", or \"parallel\" for stage \"error\" @ line 18, column 9."
+      ]
+    },
+    "invalid/step-arguments.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Expected closure or failFast @ line 22, column 43.",
+        "Expected a boolean with failFast @ line 22, column 63.",
+        "Arguments to \"sh\" must be explicitly named. @ line 7, column 17.",
+        "Step does not take a single required parameter - use named parameters instead @ line 8, column 17.",
+        "Invalid parameter \"foo\", did you mean \"message\"? @ line 9, column 22.",
+        "Missing required parameter: \"script\" @ line 10, column 17.",
+        "Invalid step \"stage\" used - not allowed in this context - The stage step cannot be used in Declarative Pipelines @ line 11, column 17.",
+        "Invalid step \"properties\" used - not allowed in this context - The properties step cannot be used in Declarative Pipelines @ line 14, column 17.",
+        "Invalid step \"parallel\" used - not allowed in this context - The parallel step can only be used as the only top-level step in a stages step block @ line 16, ..."
+      ]
+    },
+    "invalid/steps-content.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Expected a step @ line 6, column 17.",
+        "Expected a step @ line 7, column 17.",
+        "Expected a step @ line 8, column 17.",
+        "Expected a step @ line 11, column 17.",
+        "Expected a symbol @ line 12, column 17.",
+        "Expected a step @ line 13, column 17.",
+        "Expected a step @ line 15, column 21.",
+        "Missing required parameter: \"message\" @ line 12, column 17."
+      ]
+    },
+    "invalid/syntax-stray.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "unexpected char: '#' @ line 2, column 14."
+      ]
+    },
+    "invalid/syntax-strings.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "expecting ''', found '\\n' @ line 2, column 23."
+      ]
+    },
+    "invalid/syntax-unclosed.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "unexpected token: } @ line 7, column 13."
+      ]
+    },
+    "invalid/unknown-and-renamed-sections.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Undefined section \"stage\" @ line 3, column 5.",
+        "The ‘properties’ section has been renamed as of version 0.8. Use ‘options’ instead. @ line 6, column 5.",
+        "The ‘jobProperties’ section has been renamed as of version 0.7. Use ‘properties’ instead. @ line 9, column 5.",
+        "The ‘notifications’ section has been removed as of version 0.6. Use ‘post’ for all post-build actions. @ line 10, column 5.",
+        "The ‘postBuild’ section has been renamed as of version 0.6. Use ‘post’ for all post-build actions. @ line 11, column 5.",
+        "The 'wrappers' section has been removed as of version 0.8. Use 'options' instead. @ line 12, column 5.",
+        "Not a valid section definition: \"def x = 1\". Some extra configuration is required. @ line 16, column 5."
+      ]
+    },
+    "invalid/when-nesting.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Nested when condition \"allOf\" requires at least one child condition. @ line 7, column 17.",
+        "Nested when condition \"not\" requires exactly 1 child condition(s). @ line 8, column 17.",
+        "No additional arguments are allowed for children when condition \"anyOf\". @ line 12, column 17.",
+        "No children when conditions are allowed for when condition \"branch\". @ line 15, column 17."
+      ]
+    },
+    "catalog/unknown-names.Jenkinsfile": {
+      "valid": false,
+      "not_declarative": false,
+      "controller_error": false,
+      "messages": [
+        "Invalid config option \"noSuchConfig\" for agent type \"docker\". Valid config options are [image, alwaysPull, args, containerPerStageRoot, customWorkspace, labe...",
+        "Unknown conditional noSuchCondition. Valid conditionals are: allOf, anyOf, branch, buildingTag, changeRequest, changelog, changeset, environment, equals, exp...",
+        "Invalid option type \"buildDiscarder\". Valid option types: [catchError, checkoutToSubdirectory, lock, retry, script, skipDefaultCheckout, timeout, timestamps,...",
+        "Invalid agent type \"kubernetes\" specified. Must be one of [any, docker, dockerfile, label, none] @ line 5, column 9.",
+        "Invalid tool type \"noSuchTool\". Valid tool types: [dockerTool, org.jenkinsci.plugins.docker.commons.tools.DockerTool, git, hudson.plugins.git.GitTool, jdk, h...",
+        "Invalid option type \"noSuchOption\". Valid option types: [buildDiscarder, catchError, checkoutToSubdirectory, disableConcurrentBuilds, disableRestartFromStage...",
+        "Invalid parameter type \"noSuchParam\". Valid parameter types: [booleanParam, choice, credentials, file, text, password, run, string] @ line 16, column 9.",
+        "Invalid trigger type \"noSuchTrigger\". Valid trigger types: [upstream, cron, pollSCM] @ line 13, column 9."
+      ]
+    }
+  }
+}

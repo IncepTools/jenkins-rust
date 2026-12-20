@@ -2,6 +2,8 @@
 # With a Jenkins test controller wired to them: make up-jenkins (profile "jenkins").
 # Stock and migrated controllers side by side for jr-diff: make equivalence (profile
 # "equivalence", tests/equivalence/README.md); stock on 127.0.0.1:18080, migrated on :18081.
+# The jr-jenkinsfile reference validator: make jenkinsfile-validate (profile "jenkinsfile"),
+# on 127.0.0.1:18082.
 # Health and metrics (HTTP)          gRPC API
 #   jr-logd          127.0.0.1:7410  127.0.0.1:7411
 #   jr-artifacts     127.0.0.1:7420  127.0.0.1:7421
@@ -159,6 +161,26 @@ services:
     depends_on: [eq-jr-logd, eq-jr-artifacts, eq-jr-fingerprints, eq-jr-events]
     restart: unless-stopped
 
+  # Reference validator for jr-jenkinsfile (profile "jenkinsfile"): the stock controller plus
+  # the Declarative Pipeline plugin. Compare with: make jenkinsfile-validate. It never runs a
+  # build. docs/components/jenkinsfile.md, "Correctness check".
+  jenkins-validator:
+    profiles: ["jenkinsfile"]
+    build:
+      context: .
+      dockerfile: docker/jenkins.Dockerfile
+      target: validator
+    image: jr-jenkins-validator:dev
+    ports: ["127.0.0.1:18082:8080"]
+    volumes:
+      - "jenkins-validator-home:/var/jenkins_home"
+      - "./docker/jenkins/jenkinsfile:/var/jenkins_casc:ro"
+    environment:
+      CASC_JENKINS_CONFIG: "/var/jenkins_casc/validator.yaml"
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=false -Xmx512m"
+    secrets: ["jenkins-admin-password"]
+    restart: unless-stopped
+
 secrets:
   jenkins-admin-password:
     file: ./.env.jenkins-admin-password # git-ignored (.env.*); written by make up-jenkins
@@ -175,3 +197,4 @@ volumes:
   eq-jr-events-data:
   jenkins-stock-home:
   jenkins-migrated-home:
+  jenkins-validator-home:
