@@ -32,14 +32,32 @@ All notable changes to this project are documented here. The format follows
   the adapter plugins built from this repository, configured by JCasC with every adapter at its
   first migration stage.
 
-### Found (open)
+### Fixed (Java adapters)
 
-- The adapters fail on a controller that has the OpenTelemetry plugin: its `opentelemetry-api`
-  bundles an older `protobuf-java` that Jenkins loads first. See the project status page.
+- The adapters work on a controller that has the OpenTelemetry plugin. Its `opentelemetry-api`
+  bundles `protobuf-java` 4.31.1, which Jenkins loaded ahead of ours, so the generated classes
+  threw `ProtobufRuntimeVersionException`. gRPC and protobuf now live, relocated, in one
+  `jr-grpc` jar bundled by `jr-common-adapter` ([ADR-0006](docs/adr/0006-relocate-protobuf-and-grpc-in-adapters.md)).
+  `OpenTelemetryCoexistenceTest` covers it, and the compose controller installs OpenTelemetry again.
+- Local-disk storage tests pass on case-insensitive filesystems (macOS); `LocalFsStore` documents
+  that it needs a case-sensitive one.
+
+### Security (container images)
+
+- Service images run on `distroless/cc-debian13`, pinned by digest, and build on `rust:1-trixie`.
+  `cc-debian12` still shipped unpatched `libc6` (CVE-2026-136270) and `libssl3`
+  (CVE-2026-84782).
+- The Jenkins test-controller image applies the available Debian security updates on top of the
+  upstream base and drops the unused `git-lfs` binary, along with the Go library CVEs it carried.
+- `make scan` and the `Container images` workflow scan with Trivy. Service images fail on any
+  fixable HIGH or CRITICAL finding; reviewed exceptions are in `.trivyignore` (CVE-2025-66021 in
+  `antisamy-markup-formatter`: the plugin's policy does not allow the vulnerable tags, and no
+  fixed release exists). Dependabot now watches the base images.
 
 ### Fixed (local stack)
 
 - Images build again: the `bench/` workspace members were excluded from the Docker build context.
+- Images build with the `tools/diff` workspace member in the build context.
 - Service images create their data directory owned by the non-root user, so a new named volume
   is writable.
 

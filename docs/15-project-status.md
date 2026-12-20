@@ -56,8 +56,8 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | `jr-common` (Rust) | ✅ | 100% | Config, health, metrics, telemetry, shutdown |
 | `jr-proto` (Rust) | ✅ | 100% | `info`, `logd`, `artifacts`, `fingerprints` and `events` protos; each new component adds its own |
 | `jr-storage` (Rust) | ✅ | 100% | Memory, local disk, and S3/GCS/Azure behind the `object-store` feature |
-| `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base); all four adapters depend on it; 9 tests |
-| CI pipeline | ✅ | 100% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing, Maven, and `buf lint` and `buf breaking` (`.github/workflows/proto.yml`) |
+| `jr-common-adapter` (Java) | ✅ | 100% | Library plugin (gRPC channel, TLS/mTLS, health, tracing, rollback, admin-monitor base) that bundles the relocated gRPC and protobuf from `jr-grpc` ([ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md)); all four adapters depend on it; 10 tests |
+| CI pipeline | ✅ | 100% | fmt, clippy, tests, cargo deny, cargo audit, scheduled fuzzing, Maven, `buf lint` and `buf breaking` (`.github/workflows/proto.yml`), and a Trivy scan of the container images (`.github/workflows/images.yml`) |
 | Docker Compose test stack | ✅ | 100% | All four services, plus a Jenkins test controller with the adapters in their first stage (`make up-jenkins`); a build's log, artifact and fingerprint reach the services |
 | `jr-diff` equivalence tool and golden corpus | 🟡 | 60% | `tools/diff`: compares two controllers over HTTP and CLI, with reviewed normalisation (53 tests). 14 golden cases in `tests/golden/corpus.toml`, but the golden jobs and the microVM snapshot runner are not built yet; one scenario so far |
 
@@ -172,7 +172,6 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 
 | Decision | Where |
 |---|---|
-| **Bug, found with the compose controller:** with the OpenTelemetry plugin installed, every adapter fails. `opentelemetry-api` bundles `protobuf-java` 4.31.1; Jenkins loads a dependency's classes before the plugin's own, and the generated classes (gencode 4.37.0) refuse an older runtime (`ProtobufRuntimeVersionException`). The Maven tests use one flat classpath, so they pass. Proposed fix: relocate protobuf and gRPC inside the adapters; plugin-first class loading would not help the dependent adapters (core's lookup order) | [ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md) (Proposed) |
 | Phase 0 preset sizes: M is about 10 TiB and L about 1 PiB as written | [Benchmarking §6.2](06-benchmarking.md), `bench/README.md` |
 | Network access for the plugin ranking, profiling and baseline run | `bench/README.md` |
 | OpenTelemetry plugin exception: the adapter stays active while the plugin's log export is off | [logd.md](components/logd.md) |
@@ -205,7 +204,8 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 11 | Garbage collection of uncommitted artifact uploads; faster prefix listing in `jr-storage` | ✅ Done |
 | 12 | CI green again; `buf lint` and `buf breaking` in CI | ✅ Done |
 | 13 | Compose stack: all four services and a Jenkins test controller | ✅ Done |
-| 14 | Fix the protobuf conflict with the OpenTelemetry plugin | [ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md) proposed; implement once accepted |
+| 14 | Fix the protobuf conflict with the OpenTelemetry plugin | ✅ Done ([ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md): relocated gRPC and protobuf in `jr-grpc`) |
+| 15 | `jr-diff` equivalence checker | ✅ Done (`tools/diff`; golden jobs and the microVM runner still to build) |
 
 ## 15.6 How to refresh this page
 
