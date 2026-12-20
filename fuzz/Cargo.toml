@@ -6,7 +6,8 @@
 #
 #     cargo +nightly fuzz run <target> -- -max_total_time=60
 #
-# Targets: token_verify, manifest_parse, build_ref, append_request, jenkinsfile_check.
+# Targets: token_verify, manifest_parse, build_ref, append_request, jenkinsfile_check,
+# webhook_verify.
 [package]
 name = "jr-fuzz"
 version = "0.0.0"
@@ -19,12 +20,16 @@ cargo-fuzz = true
 
 [dependencies]
 bytes = "1"
+hmac = "0.12"
+http = "1"
+jr-events = { path = "../crates/jr-events" }
 jr-jenkinsfile = { path = "../crates/jr-jenkinsfile" }
 jr-logd = { path = "../crates/jr-logd" }
 jr-proto = { path = "../crates/jr-proto" }
 jr-storage = { path = "../crates/jr-storage" }
 libfuzzer-sys = "0.4"
 prost = "0.14"
+sha2 = "0.10"
 serde_json = "1"
 tokio = { version = "1", features = ["rt"] }
 
@@ -61,6 +66,13 @@ bench = false
 [[bin]]
 name = "jenkinsfile_check"
 path = "fuzz_targets/jenkinsfile_check.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "webhook_verify"
+path = "fuzz_targets/webhook_verify.rs"
 test = false
 doc = false
 bench = false

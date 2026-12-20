@@ -852,10 +852,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "jr-events"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "bytes",
+ "clap",
+ "hmac",
+ "jr-common",
+ "jr-proto",
+ "jr-storage",
+ "metrics",
+ "prost",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-health",
+ "tracing",
+]
+
+[[package]]
 name = "jr-fuzz"
 version = "0.0.0"
 dependencies = [
  "bytes",
+ "hmac",
+ "http",
+ "jr-events",
  "jr-jenkinsfile",
  "jr-logd",
  "jr-proto",
@@ -863,6 +892,7 @@ dependencies = [
  "libfuzzer-sys",
  "prost",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 
