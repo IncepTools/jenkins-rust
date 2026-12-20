@@ -70,7 +70,8 @@ final class StockWebhookFilter implements Filter {
                 return;
             }
             stats.stockArrivals.incrementAndGet();
-            if (cfg.getEffectiveMode() == Mode.DELIVER && stats.forwarded.get() > 0) {
+            if (cfg.getEffectiveMode() != Mode.OBSERVE
+                    && (stats.forwarded.get() > 0 || stats.nativeFired.get() > 0)) {
                 stats.stockArrivalsWhileDelivering.incrementAndGet();
             }
             String id = "";

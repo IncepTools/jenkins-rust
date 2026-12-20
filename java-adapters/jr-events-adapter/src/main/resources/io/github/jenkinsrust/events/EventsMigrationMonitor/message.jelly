@@ -12,7 +12,11 @@
     </j:if>
     <j:if test="${it.configuration.rolledBackTo != null}">
       <p>${it.configuration.rollbackReason}. Effective mode is now ${it.configuration.effectiveMode}
-        (configured: ${it.configuration.mode}). Webhooks meant for delivery stay queued in jr-events.</p>
+        (configured: ${it.configuration.mode}).
+        <j:choose>
+          <j:when test="${it.configuration.effectiveMode.name() == 'OBSERVE'}">Webhooks meant for delivery stay queued in jr-events.</j:when>
+          <j:otherwise>Webhooks are forwarded to the SCM plugin endpoints instead of being delivered natively.</j:otherwise>
+        </j:choose></p>
     </j:if>
     <j:if test="${it.heldProblem != null}">
       <p>${it.heldProblem}.</p>

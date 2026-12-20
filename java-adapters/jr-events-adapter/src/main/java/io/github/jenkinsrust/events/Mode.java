@@ -24,7 +24,16 @@ public enum Mode {
      * SCM plugin endpoint configured for its provider, and acknowledged only after the endpoint
      * answered 2xx. Events marked {@code observe_only} are still only compared, never forwarded.
      */
-    DELIVER;
+    DELIVER,
+    /**
+     * Native delivery ("Native" mode of docs/components/events.md). As {@link #DELIVER}, except
+     * that each event is first offered to the installed {@link NativeEventFactory} extensions: the
+     * first one that builds an SCM event for it wins, the event is fired inside Jenkins through
+     * scm-api, and the webhook is acknowledged without an HTTP request. An event no factory takes
+     * (or every event, if scm-api is not installed) is forwarded exactly as in {@link #DELIVER}.
+     * Rollback drops to {@link #DELIVER}.
+     */
+    NATIVE;
 
     /** @return the stage below this one, or null for {@link #OBSERVE} */
     Mode lower() {

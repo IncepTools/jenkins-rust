@@ -14,7 +14,7 @@
   <version>${changelist}</version>
   <packaging>hpi</packaging>
   <name>jr-events adapter (webhook gateway)</name>
-  <description>Consumes the jr-events webhook gateway: observes and compares mirrored webhooks, then forwards queued webhooks to the SCM plugin endpoints at a pace the controller can take, with rollback. Off by default.</description>
+  <description>Consumes the jr-events webhook gateway: observes and compares mirrored webhooks, then forwards queued webhooks to the SCM plugin endpoints (or, in Native mode, fires SCM events built by installed factories) at a pace the controller can take, with rollback. Off by default.</description>
   <url>https://github.com/IncepTools/jenkins-rust</url>
 
   <licenses>
@@ -58,6 +58,16 @@
            from a Jenkins secret text credential. -->
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>plain-credentials</artifactId>
+    </dependency>
+
+    <dependency>
+      <!-- Native mode fires jenkins.scm.api.SCMEvent subclasses built by NativeEventFactory
+           extensions. Optional: without scm-api installed the adapter works as before, and Native
+           mode forwards every event. Only NativeDispatcher and NativeEventFactory touch these
+           classes, and only after checking that the plugin is active. Version from the BOM. -->
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>scm-api</artifactId>
+      <optional>true</optional>
     </dependency>
 
     <dependency>

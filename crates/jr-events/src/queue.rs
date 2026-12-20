@@ -38,7 +38,7 @@ use jr_storage::{BlobStore, Key, StorageError};
 use tokio::sync::{Notify, watch};
 
 use crate::record::{decode_record, encode_record};
-use crate::{EventsError, Normalized, Provider};
+use crate::{EventsError, Normalized, Provider, RefChange};
 
 /// Storage prefix of the queue.
 const ROOT: &str = "events";
@@ -466,6 +466,8 @@ impl<S: BlobStore> EventQueue<S> {
             coalesced,
             observe_only: event.observe_only,
             delivery_attempt: 0,
+            ref_change: ref_change_to_proto(event.normalized.ref_change).into(),
+            repository_urls: event.normalized.repository_urls,
         };
         let result = match seq_key(seq) {
             Ok(key) => {
@@ -769,6 +771,16 @@ impl<S: BlobStore> Drop for Subscription<S> {
         if released {
             self.queue.inner.notify.notify_waiters();
         }
+    }
+}
+
+/// The wire form of a [`RefChange`].
+fn ref_change_to_proto(c: RefChange) -> pb::RefChange {
+    match c {
+        RefChange::Unknown => pb::RefChange::Unspecified,
+        RefChange::Created => pb::RefChange::Created,
+        RefChange::Updated => pb::RefChange::Updated,
+        RefChange::Deleted => pb::RefChange::Deleted,
     }
 }
 

@@ -63,6 +63,12 @@ what = "Artifact produced by job A, used by job B"
 check = "fingerprint page and API equality; upstream/downstream links"
 
 [[case]]
+id = "events-native-push"
+component = ["jr-events"]
+what = "Signed pushes that create, update and delete a branch, delivered in Native mode through an SCM event factory, and again with no factory (forward fallback)"
+check = "same branch jobs created, built and removed as with the webhook posted to the SCM plugin endpoint; with no factory, the endpoint receives the payload byte for byte"
+
+[[case]]
 id = "history-deep-folders"
 component = ["jr-history"]
 what = "Folders 6 levels deep, 5,000 builds, deleted and kept builds"

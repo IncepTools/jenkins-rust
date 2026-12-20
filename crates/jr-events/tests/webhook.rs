@@ -347,3 +347,61 @@ async fn deliver_mode_and_shutdown() {
     let resp = post_github(intake.addr, SECRET, "d9", &body).await;
     assert_eq!(resp.status, 503);
 }
+
+/// Golden corpus case `events-native-push`: a signed push reaches the subscriber with the
+/// normalised fields Native mode builds the Jenkins SCM event from (repository, ref, head,
+/// kind of ref change, repository URLs), and with the original payload and signature, so the
+/// adapter can still forward it when no SCM event factory takes it.
+#[tokio::test]
+async fn events_native_push_fields_reach_the_subscriber() {
+    use jr_proto::events::v1::RefChange;
+
+    let intake = start(Setup::default()).await;
+    let with_urls = |before: &str, after: &str| {
+        serde_json::json!({
+            "ref": "refs/heads/feature",
+            "before": before,
+            "after": after,
+            "repository": {
+                "full_name": "o/r",
+                "html_url": "https://scm.example.invalid/o/r",
+                "clone_url": "https://scm.example.invalid/o/r.git",
+                "ssh_url": "git@scm.example.invalid:o/r.git"
+            }
+        })
+        .to_string()
+        .into_bytes()
+    };
+    let zero = "0".repeat(40);
+    let bodies = [with_urls(&zero, B), with_urls(A, B), with_urls(B, &zero)];
+    for (i, body) in bodies.iter().enumerate() {
+        let resp = post_github(intake.addr, SECRET, &format!("n-{i}"), body).await;
+        assert_eq!(resp.status, 202, "{resp:?}");
+    }
+
+    let sub = intake.queue.subscribe();
+    let mut seen = Vec::new();
+    for body in &bodies {
+        let ev = sub.next(10).await.unwrap().unwrap();
+        assert_eq!(&ev.payload, body, "payload byte for byte");
+        assert_eq!(ev.repository, "o/r");
+        assert_eq!(ev.git_ref, "refs/heads/feature");
+        assert_eq!(
+            ev.repository_urls,
+            [
+                "https://scm.example.invalid/o/r",
+                "https://scm.example.invalid/o/r.git",
+                "git@scm.example.invalid:o/r.git"
+            ]
+        );
+        assert!(
+            ev.headers.iter().any(|h| h.name == "x-hub-signature-256"),
+            "the signature is kept for the forward fallback"
+        );
+        seen.push(ev.ref_change());
+    }
+    assert_eq!(
+        seen,
+        [RefChange::Created, RefChange::Updated, RefChange::Deleted]
+    );
+}

@@ -23,6 +23,10 @@ final class EventsStats {
     final AtomicLong forwarded = new AtomicLong();
     final AtomicLong rejected = new AtomicLong();
     final AtomicLong forwardFailures = new AtomicLong();
+    final AtomicLong nativeFired = new AtomicLong();
+    final AtomicLong nativeFailures = new AtomicLong();
+    final AtomicLong nativeFallbacks = new AtomicLong();
+    private volatile String nativeFallbackReason;
     final AtomicLong stockArrivals = new AtomicLong();
     final AtomicLong stockArrivalsWhileDelivering = new AtomicLong();
     final AtomicLong forwardedArrivals = new AtomicLong();
@@ -74,6 +78,10 @@ final class EventsStats {
         }
     }
 
+    void nativeFallbackReason(@CheckForNull String why) {
+        nativeFallbackReason = why;
+    }
+
     void error(@CheckForNull String e) {
         lastError = e;
     }
@@ -89,22 +97,27 @@ final class EventsStats {
         return String.format(Locale.ROOT,
                 "%d received, %d acknowledged, %d observed (%d matched, %d only in jr-events, %d only at the stock "
                         + "endpoint, %d not comparable, %d waiting), %d forwarded, %d rejected by the endpoint, "
-                        + "%d forward failures, %d held; stock endpoint deliveries %d; subscriptions %d%s",
+                        + "%d forward failures, %d held; native: %d fired, %d failed, %d forwarded instead%s; "
+                        + "stock endpoint deliveries %d; subscriptions %d%s",
                 received.get(), acked.get(), observed.get(), c.matched(), c.onlyJrEvents(), c.onlyStock(),
                 c.uncomparable(), c.pending(), forwarded.get(), rejected.get(), forwardFailures.get(),
-                heldCount(), stockArrivals.get(), subscriptions.get(),
+                heldCount(), nativeFired.get(), nativeFailures.get(), nativeFallbacks.get(),
+                nativeFallbackReason == null ? "" : " (last: " + nativeFallbackReason + ")",
+                stockArrivals.get(), subscriptions.get(),
                 lastError == null ? "" : "; last problem: " + lastError);
     }
 
     /** Clears every counter (after an administrator reviewed a problem, and in tests). */
     void reset() {
         for (AtomicLong a : new AtomicLong[] {received, observed, acked, forwarded, rejected, forwardFailures,
-                stockArrivals, stockArrivalsWhileDelivering, forwardedArrivals, subscriptions}) {
+                nativeFired, nativeFailures, nativeFallbacks, stockArrivals, stockArrivalsWhileDelivering,
+                forwardedArrivals, subscriptions}) {
             a.set(0);
         }
         synchronized (held) {
             held.clear();
         }
         lastError = null;
+        nativeFallbackReason = null;
     }
 }

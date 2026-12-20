@@ -57,12 +57,13 @@ the microVM runner ([§11.5](../../docs/11-microvm-isolation.md#115-use-case-b-i
 | `artifact-symlinks` | [`jr-artifacts-symlinks`](jr-artifacts-symlinks.toml) | Covered; equal (the build is served from the stock archive in stage 3, see below) |
 | `artifact-stash-unstash` | [`jr-artifacts-stash-unstash`](jr-artifacts-stash-unstash.toml) | Partly: one node, no agents. Equal, restored tree and zip included |
 | `fingerprint-upstream-downstream` | [`jr-fingerprints-upstream-downstream`](jr-fingerprints-upstream-downstream.toml) | Covered; equal. `run_golden.py` also checks the migrated controller kept no stock fingerprint file |
+| `events-native-push` | none | **Not covered**: needs an SCM plugin, a native event factory for it, and a provider that signs deliveries; none is available offline. The service fields are checked by `events_native_push_fields_reach_the_subscriber` (`crates/jr-events/tests/webhook.rs`) and the adapter side by `eventsNativePushFiresScmEventsAndForwardsTheRest` (`EventsAdapterTest`, with a test factory) |
 | `history-deep-folders` | none | **Not covered**: `jr-history` does not exist yet |
 | `permissions-matrix` | [`jr-logd-permissions-anonymous`](jr-logd-permissions-anonymous.toml), [`jr-artifacts-permissions-anonymous`](jr-artifacts-permissions-anonymous.toml), [`jr-fingerprints-permissions-anonymous`](jr-fingerprints-permissions-anonymous.toml) | Partly: anonymous (denied) and `admin` (allowed, every other scenario) only. Users with Item/READ but not Run/ARTIFACTS need the Matrix Authorization plugin and more users. Equal |
 | `microvm-toggle-off` | none | **Not covered**: `jr-microvm-cloud` does not exist yet |
 | `microvm-toggle-on-labels` | none | **Not covered**: as above; also needs agents |
 
-jr-events has no corpus case: a webhook case needs SCM plugins and a provider that can sign
+jr-events has no scenario: a webhook case needs SCM plugins and a provider that can sign
 deliveries, which this setup does not have.
 
 ### Results (2026-12-20)

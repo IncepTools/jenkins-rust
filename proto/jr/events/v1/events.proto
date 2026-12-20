@@ -8,7 +8,9 @@
 // coalesces bursts, and keeps every accepted webhook in a durable queue. The only caller of this
 // API is the Java adapter on the controller (jr-events-adapter). It subscribes, re-posts each
 // event's original payload and headers to the SCM plugin's own endpoint ("Forward" mode) at a pace
-// the controller can take, and acknowledges each event once it is handled. There are no write
+// the controller can take, or hands the normalised fields to an SCM event factory that fires the
+// event inside Jenkins ("Native" mode, an adapter stage), and acknowledges each event once it is
+// handled. There are no write
 // tokens: the gRPC port is meant to require mutual TLS, so only the controller can call it.
 
 syntax = "proto3";
@@ -43,6 +45,19 @@ enum Provider {
   PROVIDER_GITLAB = 2;
   PROVIDER_GITEA = 3;
   PROVIDER_BITBUCKET = 4;
+}
+
+// How a push changed its ref, read from the payload.
+enum RefChange {
+  // Not a push, a push jr-events could not read, or an event queued by a jr-events version
+  // without this field.
+  REF_CHANGE_UNSPECIFIED = 0;
+  // The ref was created.
+  REF_CHANGE_CREATED = 1;
+  // The ref existed and now points at another commit.
+  REF_CHANGE_UPDATED = 2;
+  // The ref was deleted.
+  REF_CHANGE_DELETED = 3;
 }
 
 // One HTTP request header, as received. Repeated rather than a map, to keep order and duplicates.
@@ -83,6 +98,13 @@ message Event {
   bool observe_only = 12;
   // 1 on the first delivery, then counts redeliveries.
   uint32 delivery_attempt = 13;
+  // How the push changed `git_ref`. Read at intake, so events queued before this field existed
+  // carry REF_CHANGE_UNSPECIFIED.
+  RefChange ref_change = 14;
+  // The repository's URLs as the payload names them: web page, then HTTPS clone, then SSH
+  // clone, each at most once, missing ones left out. Lets Native mode match SCM sources by
+  // server as well as by name. Empty when the payload names none or could not be read.
+  repeated string repository_urls = 15;
 }
 
 message SubscribeRequest {

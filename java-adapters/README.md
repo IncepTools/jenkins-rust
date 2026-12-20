@@ -13,7 +13,7 @@ Jenkins behaves exactly like stock ([migration plan §10.1](../docs/10-migration
 | [`jr-logd-adapter`](jr-logd-adapter/) | `LogStorageFactory` (workflow-api, JEP-210) | `jr-logd` | Stages 1 to 3, spill and replay, automatic rollback ([design](../docs/components/logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback)) |
 | [`jr-artifacts-adapter`](jr-artifacts-adapter/) | `ArtifactManagerFactory` (core, JEP-202) | `jr-artifacts` | Stages 1 to 3, automatic rollback ([design](../docs/components/artifacts.md#java-adapter-implemented-stages-1-to-3-automatic-rollback)) |
 | [`jr-fingerprints-adapter`](jr-fingerprints-adapter/) | `FingerprintStorage` (core, JEP-226) | `jr-fingerprints` | Stages 1 to 3, sync and backfill, automatic rollback ([design](../docs/components/fingerprints.md#adapter)) |
-| [`jr-events-adapter`](jr-events-adapter/) | `PluginServletFilter` (core, observation only); forwards over the SCM plugins' own HTTP endpoints | `jr-events` | Observe and Deliver stages, automatic rollback ([design](../docs/components/events.md#adapter)) |
+| [`jr-events-adapter`](jr-events-adapter/) | `PluginServletFilter` (core, observation only); forwards over the SCM plugins' own HTTP endpoints; fires `SCMEvent`s through scm-api's `fireNow` (Native, optional) | `jr-events` | Observe, Deliver and Native stages, automatic rollback ([design](../docs/components/events.md#adapter)) |
 
 ## `jr-fingerprints-adapter`
 
@@ -58,7 +58,10 @@ with the deliveries the stock endpoints received (`StockWebhookFilter`, `Observa
 acknowledges it; it never forwards. `DELIVER` re-posts each event that is not `observe_only`, byte
 for byte with its signature headers, to the endpoint path configured for its provider
 (`EventForwarder`), and acknowledges it only after a 2xx answer. Nothing plugin-specific: the paths
-are settings. Settings: `unclassified: jrEvents:`. Design, supported providers and limits:
+are settings. `NATIVE` (`mode: NATIVE`, never the default) first offers each event to the
+`NativeEventFactory` extensions and fires the SCM event one of them builds through scm-api (an
+optional dependency); the adapter ships no factory, so events no factory takes are forwarded as in
+`DELIVER`. Settings: `unclassified: jrEvents:`. Design, supported providers and limits:
 [docs/components/events.md](../docs/components/events.md#adapter).
 
 ```bash

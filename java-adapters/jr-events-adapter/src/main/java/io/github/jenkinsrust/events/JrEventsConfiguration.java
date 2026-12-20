@@ -391,6 +391,7 @@ public class JrEventsConfiguration extends AbstractServiceConfiguration {
         ListBoxModel items = new ListBoxModel();
         items.add("Observe (stock endpoints stay in use; count and compare, never forward)", Mode.OBSERVE.name());
         items.add("Deliver (forward queued webhooks to the configured endpoints)", Mode.DELIVER.name());
+        items.add("Native (fire SCM events built by installed factories; forward the rest)", Mode.NATIVE.name());
         return items;
     }
 
@@ -403,9 +404,18 @@ public class JrEventsConfiguration extends AbstractServiceConfiguration {
     @POST
     public FormValidation doCheckMode(@QueryParameter String value) {
         Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+        String twice = "Point the SCM webhooks only at jr-events (jr-events mode = deliver). "
+                + "If the providers still also call the stock endpoints, every push is handled twice.";
         if (Mode.DELIVER.name().equals(value)) {
-            return FormValidation.warning("Point the SCM webhooks only at jr-events (jr-events mode = deliver). "
-                    + "If the providers still also call the stock endpoints, every push is handled twice.");
+            return FormValidation.warning(twice);
+        }
+        if (Mode.NATIVE.name().equals(value)) {
+            int factories = NativeDelivery.factoryCount();
+            String which = factories < 0 ? "The scm-api plugin is not active, so every webhook is forwarded as in Deliver."
+                    : factories == 0 ? "No native event factory is installed, so every webhook is forwarded as in Deliver."
+                    : factories + " native event factory extension(s) installed; webhooks none of them takes are forwarded.";
+            return FormValidation.warning(twice + " " + which + " SCM plugins do not check the signature of a "
+                    + "natively delivered webhook (jr-events did): use mutual TLS to jr-events.");
         }
         return FormValidation.ok();
     }

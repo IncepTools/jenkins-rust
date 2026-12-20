@@ -12,4 +12,13 @@
   observe-only are never forwarded. <b>Remove the stock webhooks from the providers first</b> (point
   them only at jr-events), or every push is handled twice. Delivery is at least once: an event can
   arrive twice if its acknowledgement is lost.</p>
+  <p><b>Native</b> (with jr-events <code>mode = "deliver"</code>): as Deliver, but each event is
+  first offered to the installed native event factories (extensions of
+  <code>NativeEventFactory</code>, provided by SCM plugins or bridge plugins; this adapter ships
+  none). The first factory that builds an SCM event for it wins: the event is fired inside Jenkins
+  through the scm-api plugin and the webhook is acknowledged, with no HTTP request. Events no
+  factory takes, and every event when scm-api is not active, are forwarded exactly as in Deliver. A
+  factory failure leaves the event queued in jr-events and counts for automatic rollback, which
+  drops to Deliver. The SCM plugin does not check the signature of a natively delivered webhook
+  (jr-events did), so connect to jr-events with mutual TLS.</p>
 </div>

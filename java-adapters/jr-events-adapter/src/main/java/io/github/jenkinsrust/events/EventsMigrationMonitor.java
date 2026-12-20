@@ -6,7 +6,7 @@ import io.github.jenkinsrust.common.AbstractMigrationMonitor;
 
 /**
  * Warns administrators (in <b>Manage Jenkins</b>) when a jr-events threshold is exceeded, when the
- * adapter rolled itself back to observe, when events meant for delivery are held in jr-events, or
+ * adapter rolled itself back one stage, when events meant for delivery are held in jr-events, or
  * when a stock webhook endpoint still receives deliveries while the adapter forwards (double
  * builds). The <b>Reset after review</b> action is inherited from {@link AbstractMigrationMonitor}
  * (jr-common-adapter). This class name is the monitor's saved ID: never rename it.

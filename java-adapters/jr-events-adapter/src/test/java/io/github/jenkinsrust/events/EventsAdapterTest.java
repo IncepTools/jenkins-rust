@@ -21,6 +21,15 @@ import io.github.jenkinsrust.proto.events.v1.Event;
 import io.github.jenkinsrust.proto.events.v1.GetStatusRequest;
 import io.github.jenkinsrust.proto.events.v1.Header;
 import io.github.jenkinsrust.proto.events.v1.Provider;
+import io.github.jenkinsrust.proto.events.v1.RefChange;
+import hudson.scm.SCM;
+import jenkins.scm.api.SCMEvent;
+import jenkins.scm.api.SCMEventListener;
+import jenkins.scm.api.SCMHead;
+import jenkins.scm.api.SCMHeadEvent;
+import jenkins.scm.api.SCMNavigator;
+import jenkins.scm.api.SCMRevision;
+import jenkins.scm.api.SCMSource;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -110,6 +119,70 @@ class EventsAdapterTest {
         }
     }
 
+    /** What {@link TestFactory} does with events whose delivery id starts with {@code n}. */
+    enum FactoryBehaviour { TAKE, THROW }
+
+    static volatile FactoryBehaviour factoryBehaviour = FactoryBehaviour.TAKE;
+    static final List<SCMHeadEvent<?>> FIRED = Collections.synchronizedList(new ArrayList<>());
+
+    /** A head event as an SCM plugin's factory would build it; matches nothing, so it builds nothing. */
+    static final class TestHeadEvent extends SCMHeadEvent<NativeWebhook> {
+        TestHeadEvent(SCMEvent.Type type, NativeWebhook w) {
+            super(type, w.getReceivedMillis(), w, NativeWebhook.ORIGIN);
+        }
+
+        @Override
+        public boolean isMatch(SCMNavigator navigator) {
+            return false;
+        }
+
+        @Override
+        public String getSourceName() {
+            return getPayload().getRepository();
+        }
+
+        @Override
+        public Map<SCMHead, SCMRevision> heads(SCMSource source) {
+            return Collections.emptyMap();
+        }
+
+        @Override
+        public boolean isMatch(SCM scm) {
+            return false;
+        }
+    }
+
+    /** Stands in for an SCM plugin's native event factory: takes deliveries starting with {@code n}. */
+    @TestExtension
+    public static class TestFactory extends NativeEventFactory {
+        @Override
+        public SCMEvent<?> create(NativeWebhook w) {
+            if (!w.getDeliveryId().startsWith("n")) {
+                return null;
+            }
+            if (factoryBehaviour == FactoryBehaviour.THROW) {
+                throw new IllegalStateException("test factory failure");
+            }
+            SCMEvent.Type type = switch (w.getRefChange()) {
+                case CREATED -> SCMEvent.Type.CREATED;
+                case DELETED -> SCMEvent.Type.REMOVED;
+                default -> SCMEvent.Type.UPDATED;
+            };
+            return new TestHeadEvent(type, w);
+        }
+    }
+
+    /** Records the head events scm-api dispatches. */
+    @TestExtension
+    public static class Listener extends SCMEventListener {
+        @Override
+        public void onSCMHeadEvent(SCMHeadEvent<?> event) {
+            if (event instanceof TestHeadEvent) {
+                FIRED.add(event);
+            }
+        }
+    }
+
     private JenkinsRule j;
     private FakeEventService fake;
 
@@ -121,6 +194,8 @@ class EventsAdapterTest {
         RECEIVED.clear();
         hookStatus = 200;
         HOOK_FAILURES.set(0);
+        FIRED.clear();
+        factoryBehaviour = FactoryBehaviour.TAKE;
         EventsSubscriber.initialBackoffMillis = 20;
         EventsSubscriber.maxBackoffMillis = 200;
         EventsSubscriber.forwardAttempts = 3;
@@ -465,5 +540,98 @@ class EventsAdapterTest {
                 cfg.getRollbackReason());
         assertTrue(ExtensionList.lookupSingleton(EventsMigrationMonitor.class).isActivated());
         fake.down = false;
+    }
+
+    // ---------------------------------------------------------------- native
+
+    /**
+     * Golden corpus case {@code events-native-push}, adapter side: events a factory takes are fired
+     * through scm-api with the normalised fields and acknowledged without an HTTP request; events no
+     * factory takes are forwarded byte for byte, as in Deliver.
+     */
+    @Test
+    void eventsNativePushFiresScmEventsAndForwardsTheRest() throws Exception {
+        enable(Mode.NATIVE);
+        assertTrue(NativeDelivery.available(), "scm-api is on the test classpath");
+        assertEquals(1, NativeDelivery.factoryCount());
+        long created = fake.add(github("n1", false, "{\"created\":true}").setGitRef("refs/heads/feature")
+                .setHead("2222222222222222222222222222222222222222").setRefChange(RefChange.REF_CHANGE_CREATED)
+                .addRepositoryUrls("https://scm.example.invalid/owner/repo"));
+        long deleted = fake.add(github("n2", false, "{}").setRefChange(RefChange.REF_CHANGE_DELETED));
+        long forwarded = fake.add(github("f9", false, "{\"forward\":1}"));
+        long observed = fake.add(github("n3", true, "{}")); // observe_only: never delivered
+        await("all acked", () -> fake.acked().containsAll(List.of(created, deleted, forwarded, observed)));
+        assertEquals(List.of(created, deleted, forwarded, observed), fake.acked(), "queue order");
+        await("fired", () -> FIRED.size() == 2);
+
+        // scm-api dispatches on a thread pool: the listener may see them in either order.
+        SCMHeadEvent<?> first = FIRED.stream().filter(ev -> ev.getType() == SCMEvent.Type.CREATED).findFirst()
+                .orElseThrow(() -> new AssertionError("no CREATED event: " + FIRED));
+        assertEquals(SCMEvent.Type.CREATED, first.getType());
+        assertEquals(NativeWebhook.ORIGIN, first.getOrigin());
+        NativeWebhook w = (NativeWebhook) first.getPayload();
+        assertTrue(w.getReceivedMillis() > 0);
+        assertEquals(w.getReceivedMillis(), first.getTimestamp(), "timestamp: when jr-events accepted it");
+        assertEquals("github", w.getProvider());
+        assertEquals("push", w.getEventType());
+        assertEquals("owner/repo", w.getRepository());
+        assertEquals("refs/heads/feature", w.getRef());
+        assertEquals(NativeWebhook.RefChange.CREATED, w.getRefChange());
+        assertEquals(List.of("https://scm.example.invalid/owner/repo"), w.getRepositoryUrls());
+        assertEquals("sha256=test-signature-n1", w.getHeader("x-hub-signature-256"));
+        assertArrayEquals("{\"created\":true}".getBytes(StandardCharsets.UTF_8), w.getPayload());
+        assertTrue(FIRED.stream().anyMatch(ev -> ev.getType() == SCMEvent.Type.REMOVED), FIRED.toString());
+
+        assertEquals(1, RECEIVED.size(), "only the event no factory took was forwarded");
+        assertEquals("f9", RECEIVED.get(0).header("X-GitHub-Delivery"));
+        assertArrayEquals("{\"forward\":1}".getBytes(StandardCharsets.UTF_8), RECEIVED.get(0).body());
+        EventsStats stats = EventsStats.get();
+        assertEquals(2, stats.nativeFired.get());
+        assertEquals(1, stats.nativeFallbacks.get());
+        assertEquals(1, stats.forwarded.get());
+        assertTrue(stats.describe().contains("native: 2 fired"), stats.describe());
+        assertFalse(monitor().isActivated());
+
+        // Stock traffic while delivering natively is still reported (double builds).
+        assertEquals(200, stockPost("w9"));
+        assertEquals(1, stats.stockArrivalsWhileDelivering.get());
+    }
+
+    @Test
+    void nativeFailureRollsBackToDeliverAndForwards() throws Exception {
+        JrEventsConfiguration cfg = JrEventsConfiguration.get();
+        cfg.setMinEventsForRates(1);
+        factoryBehaviour = FactoryBehaviour.THROW;
+        enable(Mode.NATIVE);
+        long s = fake.add(github("n1", false, "{}"));
+        await("rolled back", () -> cfg.getRolledBackTo() == Mode.DELIVER);
+        assertEquals(Mode.DELIVER, cfg.getEffectiveMode());
+        assertEquals(Mode.NATIVE, cfg.getMode(), "configured mode is kept");
+        assertTrue(cfg.getRollbackReason().contains("native delivery of github 'push'"), cfg.getRollbackReason());
+        assertTrue(cfg.getRollbackReason().contains("test factory failure"), cfg.getRollbackReason());
+
+        // Not acknowledged when the factory failed: jr-events sends it again, and DELIVER forwards it.
+        await("forwarded after rollback", () -> fake.acked().contains(s));
+        assertTrue(fake.attempts(s) >= 2, "redelivered by jr-events");
+        assertEquals(1, RECEIVED.size());
+        assertTrue(FIRED.isEmpty());
+        assertTrue(EventsStats.get().nativeFailures.get() >= 1);
+        assertTrue(monitor().isActivated());
+
+        // An administrator resets: native again.
+        factoryBehaviour = FactoryBehaviour.TAKE;
+        monitor().reset();
+        assertEquals(Mode.NATIVE, cfg.getEffectiveMode());
+        long t = fake.add(github("n2", false, "{}"));
+        await("fired", () -> fake.acked().contains(t) && FIRED.size() == 1);
+        assertEquals(1, RECEIVED.size(), "not forwarded");
+    }
+
+    @Test
+    void nativeModeValidationNamesTheFactories() throws Exception {
+        String msg = JrEventsConfiguration.get().doCheckMode(Mode.NATIVE.name()).getMessage();
+        assertTrue(msg.contains("1 native event factory"), msg);
+        assertTrue(msg.contains("mutual TLS"), msg);
+        assertTrue(JrEventsConfiguration.get().doFillModeItems().stream().anyMatch(o -> o.value.equals("NATIVE")));
     }
 }

@@ -131,9 +131,10 @@ configuration, a `WARNING` is logged, and the adapter's migration monitor shows 
   the adapters leave it to an administrator (**Reset after review** in the monitor, which also
   starts new windows). The rollback survives a restart.
 - **Where a rollback goes, and why nothing is lost.** One stage down: `PRIMARY` → `VERIFY` →
-  `SHADOW` for `jr-logd`, `jr-artifacts` and `jr-fingerprints`, `DELIVER` → `OBSERVE` for
-  `jr-events`. In those stages the stock copy is always written (or, for `jr-events`, events meant
-  for delivery stay queued in jr-events), so a lower stage serves complete data. The lowest stage
+  `SHADOW` for `jr-logd`, `jr-artifacts` and `jr-fingerprints`, `NATIVE` → `DELIVER` → `OBSERVE`
+  for `jr-events`. In those stages the stock copy is always written (or, for `jr-events`, events
+  not yet fired or forwarded stay queued in jr-events and `DELIVER` forwards them to the plugin
+  endpoints), so a lower stage serves complete data. The lowest stage
   has nothing below it (stage 0 is turning the adapter off, which stays a human decision), so only
   the monitor shows. One exception: once `jrFingerprintStorage` is the selected fingerprint
   storage, jr-fingerprints holds the only copy, so no trigger drops that stage; the monitor shows
@@ -171,6 +172,12 @@ Per-step log comparison is not possible yet (the v1 contract has no per-step off
 it to the service asynchronously, from the controller, after `archive()` returns, so agents need
 no route to the service. Stage 2 compares the whole archive on the first access per build, not a
 sample per read. Details: [jr-artifacts adapter](components/artifacts.md#java-adapter-implemented-stages-1-to-3-automatic-rollback).
+
+**`jr-events` as built.** Observe-only mirroring is stage 1 (`OBSERVE`); `DELIVER` forwards the
+original webhooks to the SCM plugin endpoints; `NATIVE`, off unless selected, fires the SCM
+events that installed `NativeEventFactory` extensions build and forwards the rest. The adapter
+ships no factory: matching an SCM plugin's events needs that plugin's classes. Details:
+[jr-events Native mode](components/events.md#native-mode).
 
 **`jr-fingerprints` as built.** The "wrapper writes to both" plan in the table above is not
 possible: when a storage other than the file storage is configured, core's

@@ -35,7 +35,7 @@ pub use health::{
     API_PACKAGES, EVENT_SERVICE_NAME, InfoServiceImpl, ServingState, info, run_storage_probe,
 };
 pub use limiter::RateLimiter;
-pub use normalize::Normalized;
+pub use normalize::{MAX_REPOSITORY_URLS, Normalized, RefChange};
 pub use provider::{PROVIDERS, Provider, Secret, SignatureError};
 pub use queue::{
     EventQueue, IncomingEvent, METRIC_ACKED, METRIC_CORRUPT, METRIC_DELIVERED, METRIC_QUEUE_BYTES,

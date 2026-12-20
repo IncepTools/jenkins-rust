@@ -90,6 +90,8 @@ mod tests {
             coalesced: 0,
             observe_only: true,
             delivery_attempt: 0,
+            ref_change: pb::RefChange::Unspecified.into(),
+            repository_urls: Vec::new(),
         }
     }
 
@@ -112,6 +114,28 @@ mod tests {
             "08011248080710011a0470757368220264312a036f2f72320f726566732f68656164732f6d61696e3a\
              02616240014a160a0e582d4769744875622d4576656e7412047075736852027b7d6001"
         );
+    }
+
+    /// Records written before `ref_change` and `repository_urls` existed are the pinned bytes
+    /// above, and still decode, with the new fields empty. Records with the new fields keep
+    /// format 1: protobuf readers skip fields they do not know, so an older jr-events still
+    /// reads them after a rollback.
+    #[test]
+    fn native_fields_keep_format_1() {
+        let mut ev = sample();
+        ev.ref_change = pb::RefChange::Created.into();
+        ev.repository_urls = vec!["https://scm.example.invalid/o/r".into()];
+        let bytes = encode_record(&ev);
+        assert_eq!(decode_record("k", &bytes).unwrap(), ev);
+        let stored = StoredEvent::decode(bytes.as_ref()).unwrap();
+        assert_eq!(stored.format_version, RECORD_FORMAT);
+        assert_eq!(RECORD_FORMAT, 1);
+        // The legacy record remains decodable. The outer length prefix changes when the
+        // appended fields are present, so compare decoded records rather than byte offsets.
+        let old = encode_record(&sample());
+        let legacy = StoredEvent::decode(old.as_ref()).unwrap();
+        assert_eq!(legacy.format_version, RECORD_FORMAT);
+        assert_eq!(legacy.event.unwrap().payload, sample().payload);
     }
 
     #[test]

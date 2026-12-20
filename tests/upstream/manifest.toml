@@ -61,7 +61,7 @@ tests = [
 
 [[component]]
 name = "jr-events"
-why = "The adapter observes webhook requests through PluginServletFilter, forwards to the SCM plugins' crumb-exempt endpoints, and adds an AdministrativeMonitor."
+why = "The adapter observes webhook requests through PluginServletFilter, forwards to the SCM plugins' crumb-exempt endpoints, fires scm-api SCMEvents in Native mode, and adds an AdministrativeMonitor."
 tests = [
   { module = "core", class = "hudson.util.PluginServletFilterTest" },
   { module = "test", class = "hudson.security.csrf.CrumbExclusionTest" },
@@ -73,7 +73,10 @@ tests = [
 # are in java-adapters/jr-events-adapter/src/test.
 external = [
   "jenkinsci/github-plugin: webhook endpoint tests (unverified class names)",
-  "jenkinsci/scm-api-plugin: SCMEvent tests (only relevant if Native mode is built; unverified class names)",
+  # Native mode fires events through scm-api's public fireNow methods. Class names checked in the
+  # scm-api 732.v830c71a_cfed3 tests jar (the version the 2.580.x BOM resolves).
+  "jenkinsci/scm-api-plugin: jenkins.scm.api.SCMEventTest",
+  "jenkinsci/scm-api-plugin: jenkins.scm.api.SCMHeadTest (head equality, which native factories must match)",
 ]
 
 [[component]]

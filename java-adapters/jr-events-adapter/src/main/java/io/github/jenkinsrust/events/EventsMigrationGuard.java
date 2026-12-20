@@ -16,6 +16,10 @@ import java.util.logging.Logger;
  *       (any other HTTP status) is a mismatch; one that failed (timeout, I/O error, after retries)
  *       is incomplete. Past a threshold the adapter drops to {@link Mode#OBSERVE}, where events
  *       meant for delivery stay queued in jr-events instead of being forwarded.</li>
+ *   <li>{@link Mode#NATIVE}: an event a {@link NativeEventFactory} built and the adapter fired is a
+ *       match; a factory or firing failure is incomplete; forwards of the events no factory took
+ *       count as in {@link Mode#DELIVER}. Past a threshold the adapter drops to {@link Mode#DELIVER},
+ *       which forwards every event to the plugin endpoints.</li>
  *   <li>{@link Mode#OBSERVE}: each comparison with the stock endpoints counts as a compared read
  *       (equal, or seen by one side only). There is no lower stage, so a threshold only shows the
  *       {@link EventsMigrationMonitor}.</li>
@@ -66,8 +70,9 @@ public final class EventsMigrationGuard {
                 return false;
             }
             cfg.rollBack(from, to, why);
-            LOGGER.log(Level.WARNING, "jr-events adapter rolled back from {0} to {1}: {2}. Events meant for "
-                    + "delivery now stay queued in jr-events", new Object[] {from, to, why});
+            LOGGER.log(Level.WARNING, "jr-events adapter rolled back from {0} to {1}: {2}. {3}", new Object[] {from,
+                to, why, to == Mode.OBSERVE ? "Events meant for delivery now stay queued in jr-events"
+                        : "Events are now forwarded to the SCM plugin endpoints"});
             return true;
         }
     });
@@ -89,6 +94,14 @@ public final class EventsMigrationGuard {
 
     void recordForwardFailed(@NonNull String event, @NonNull String reason) {
         guard.recordIncomplete("forward of " + event + " failed (" + reason + ")");
+    }
+
+    void recordNativeFired() {
+        guard.recordMatch();
+    }
+
+    void recordNativeFailed(@NonNull String event, @NonNull String reason) {
+        guard.recordIncomplete("native delivery of " + event + " failed (" + reason + ")");
     }
 
     /**

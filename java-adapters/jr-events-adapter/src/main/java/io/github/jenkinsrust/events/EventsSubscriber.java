@@ -38,6 +38,11 @@ import org.jenkinsci.plugins.plaincredentials.StringCredentials;
  *       forward ends the stream; after a backoff the adapter subscribes again, and jr-events sends
  *       the unacknowledged events again, in order. Delivery is at least once: an event can reach
  *       the endpoint twice if its Ack is lost.</li>
+ *   <li>Other events, in {@link Mode#NATIVE}: offered to the {@link NativeEventFactory} extensions
+ *       first ({@link NativeDelivery}). An event a factory built is fired through scm-api and the
+ *       webhook acknowledged; an event no factory takes, or every event when scm-api is not active,
+ *       is forwarded as in {@link Mode#DELIVER}; a factory failure ends the stream like a failed
+ *       forward.</li>
  * </ul>
  *
  * <p>Network rules (docs/03-architecture.md §3.7): {@code Ack} has the configured deadline; the
@@ -346,15 +351,42 @@ public final class EventsSubscriber {
             return ack(e, conn, cfg);
         }
 
-        if (cfg.getEffectiveMode() != Mode.DELIVER) {
+        Mode mode = cfg.getEffectiveMode();
+        if (mode == Mode.OBSERVE) {
             stats.hold(e.getSequence(), "jr-events runs in deliver mode but the adapter is in "
-                    + cfg.getEffectiveMode() + "; set the adapter to Deliver, or jr-events back to observe");
+                    + mode + "; set the adapter to Deliver, or jr-events back to observe");
             return true;
+        }
+        if (mode == Mode.NATIVE) {
+            NativeDelivery.Result r = NativeDelivery.deliver(e);
+            switch (r.kind()) {
+                case FIRED -> {
+                    stats.nativeFired.incrementAndGet();
+                    stats.release(e.getSequence());
+                    EventsMigrationGuard.get().recordNativeFired();
+                    return ack(e, conn, cfg);
+                }
+                case FAILED -> {
+                    String what = describe(e);
+                    stats.nativeFailures.incrementAndGet();
+                    stats.error("native delivery of " + what + " failed: " + r.detail());
+                    LOGGER.log(Level.WARNING, "jr-events adapter: native delivery of {0} failed: {1}; not "
+                            + "acknowledged, it stays queued in jr-events", new Object[] {what, r.detail()});
+                    EventsMigrationGuard.get().recordNativeFailed(what, r.detail());
+                    return false;
+                }
+                default -> {
+                    // No factory for it (or no scm-api): forward it, exactly as in DELIVER.
+                    stats.nativeFallbacks.incrementAndGet();
+                    stats.nativeFallbackReason(r.detail());
+                }
+            }
         }
         String base = cfg.effectiveForwardBaseUrl();
         if (path.isEmpty() || base == null) {
             stats.hold(e.getSequence(), path.isEmpty()
                     ? "no endpoint path is configured for " + Providers.name(provider)
+                            + (mode == Mode.NATIVE ? " and no native event factory took it" : "")
                     : "no forward base URL and no Jenkins URL is set");
             return true;
         }

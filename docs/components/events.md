@@ -1,8 +1,10 @@
 # `jr-events`: webhook gateway
 
-Status: **Service implemented** (Rust crate `crates/jr-events`, gRPC API `jr.events.v1`,
-Forward mode only); **Java adapter implemented** (`java-adapters/jr-events-adapter`, Observe and
-Deliver stages) · Phase 1 · Order 4
+Status: **Service implemented** (Rust crate `crates/jr-events`, gRPC API `jr.events.v1`);
+**Java adapter implemented** (`java-adapters/jr-events-adapter`, Observe, Deliver and Native
+stages). **Native mode** is built as an extension point: the adapter fires the SCM events that
+installed factories build, but ships no factory for any SCM plugin ([Native mode](#native-mode)) ·
+Phase 1 · Order 4
 
 ## Problem
 
@@ -44,8 +46,10 @@ where benchmarks show a need.
 
 ## Implemented
 
-The Rust service (`crates/jr-events`) implements steps 1–6 of the design for **Forward** mode.
-**Native** mode is not built. The Java adapter is described in [Adapter](#adapter). Run it with
+The Rust service (`crates/jr-events`) implements steps 1–6 of the design. The service is the
+same for both integration modes: it queues the original webhook and the normalised fields, and the
+adapter decides per event whether to forward it or deliver it natively. The Java adapter is
+described in [Adapter](#adapter). Run it with
 `make run-events` (config: [`config/jr-events.example.toml`](https://github.com/IncepTools/jenkins-rust/blob/main/config/jr-events.example.toml)).
 
 ### Ports
@@ -93,9 +97,9 @@ Signature checks and JSON parsing run on `spawn_blocking`. Every outcome is coun
 
 ### Normalisation
 
-Only used for coalescing, rate limits and the status page; the adapter forwards the original
-payload. A payload that cannot be read is still queued, without these fields, and never
-coalesced.
+Used for coalescing, rate limits and the status page, and sent with each event: Forward mode
+re-posts the original payload, Native mode builds the Jenkins event from these fields. A payload
+that cannot be read is still queued, without these fields, and never coalesced.
 
 | Provider | Push event | Repository | Ref, head |
 |---|---|---|---|
@@ -103,6 +107,24 @@ coalesced.
 | GitLab | `Push Hook` | `project.path_with_namespace` | `ref`, `after` |
 | Bitbucket Data Center | `repo:refs_changed` with exactly one change | `repository.project.key/slug` | `changes[0].ref.id`, `changes[0].toHash` |
 | Bitbucket Cloud | `repo:push` | `repository.full_name` | not read |
+
+**Ref change** (`ref_change`): for GitHub, Gitea and GitLab pushes an all-zero `before` is a
+created ref, an all-zero `after` a deleted one, two commits an update. For Bitbucket Data Center
+`changes[0].type` `ADD`, `UPDATE` or `DELETE` decides, with a commit on the side that must exist.
+Anything else (and every non-push event) is `REF_CHANGE_UNSPECIFIED`. Only updates are coalesced.
+
+**Repository URLs** (`repository_urls`, at most 8, no repeats, in this order):
+
+| Provider | Web page | HTTPS clone | SSH clone |
+|---|---|---|---|
+| GitHub, Gitea | `repository.html_url` | `repository.clone_url` | `repository.ssh_url` |
+| GitLab | `project.web_url` | `project.git_http_url` | `project.git_ssh_url` |
+| Bitbucket | `repository.links.html.href` | every `href` in `repository.links.self`, then in `repository.links.clone` (any scheme, in payload order) | |
+
+These field names come from each provider's public payload documentation, like the table above;
+they are **not yet checked against recorded deliveries**. Both fields are read for every event
+type, at intake: events queued by an older jr-events carry neither, and a factory sees
+`UNKNOWN` and no URLs for them.
 
 ### Durable queue
 
@@ -136,8 +158,11 @@ coalesced.
 | `GetStatus` | Queue depth, in-flight count, bytes, mode, subscriber, oldest event time |
 
 Each `Event` carries the original payload byte for byte, the headers the plugin needs (content
-type, event type, delivery id, signature; **never** `X-Gitlab-Token`), the normalised fields,
-`coalesced`, `delivery_attempt` and `observe_only`.
+type, event type, delivery id, signature; **never** `X-Gitlab-Token`), the normalised fields
+(`repository`, `git_ref`, `head`, `ref_change`, `repository_urls`), `coalesced`,
+`delivery_attempt` and `observe_only`. `ref_change` and `repository_urls` (fields 14 and 15) were
+added for Native mode; the stored record keeps format 1, because protobuf readers skip fields they
+do not know, so an older jr-events still reads records written by a newer one.
 
 Errors: `QueueFull` → `RESOURCE_EXHAUSTED`, storage timeout → `DEADLINE_EXCEEDED`, storage
 error → `UNAVAILABLE`, corrupt record → `DATA_LOSS`.
@@ -147,7 +172,7 @@ error → `UNAVAILABLE`, corrupt record → `DATA_LOSS`.
 | `mode` | Use | Events |
 |---|---|---|
 | `observe` (default) | Migration stage 1: webhook traffic is mirrored to `jr-events` and still reaches the controller directly | `observe_only = true`: the adapter compares them with what the plugin endpoint produced and **never forwards** them (no double-triggered builds) |
-| `deliver` | Webhooks reach the controller only through `jr-events` | The adapter forwards them |
+| `deliver` | Webhooks reach the controller only through `jr-events` | The adapter forwards them, or delivers them natively in its `NATIVE` stage |
 
 The flag is stored with each event at intake, so switching modes never delivers events that
 were accepted while observing.
@@ -161,11 +186,13 @@ No repository names, delivery ids or secrets in labels.
 
 ### Tests
 
-Unit tests (signatures, normalisation, rate limiter, record format pin, error mapping, config
-defaults) and integration tests: `tests/queue.rs` (order, in-flight limit, redelivery,
+Unit tests (signatures, normalisation including ref change and repository URLs, rate limiter,
+record format pin and the Native fields keeping format 1, error mapping, config defaults) and
+integration tests: `tests/queue.rs` (order, in-flight limit, redelivery,
 takeover, de-duplication, coalescing, limits, restart recovery, corrupt records, storage
 failures and timeouts, shutdown), `tests/webhook.rs` (real HTTP: every status code above,
-byte-exact payloads, token never stored), `tests/grpc.rs` (real gRPC: subscribe, ack, status,
+byte-exact payloads, token never stored, and `events_native_push_fields_reach_the_subscriber` for
+the `events-native-push` golden case), `tests/grpc.rs` (real gRPC: subscribe, ack, status,
 takeover, errors, shutdown, health, version, storage probe) and `tests/binary.rs` (the real
 binary: start, signed webhook in, event out over gRPC, `SIGTERM` with an open stream, bad
 configs refused).
@@ -193,13 +220,16 @@ probe, rollback rule, monitor base) comes from `jr-common-adapter`.
 |---|---|---|
 | `OBSERVE` (default) | `observe` | Subscribes and acknowledges each `observe_only` event after comparing it with the deliveries the stock endpoints received. Never forwards, never triggers a build. Events not marked `observe_only` are **held**: not acknowledged, so they stay queued in jr-events |
 | `DELIVER` | `deliver` | Re-posts each event that is not `observe_only` to the endpoint configured for its provider and acknowledges it after a 2xx answer. `observe_only` events are still only compared |
+| `NATIVE` | `deliver` | Offers each event that is not `observe_only` to the installed native event factories first; fires the event one of them builds and acknowledges the webhook. Events no factory takes are forwarded as in `DELIVER` ([Native mode](#native-mode)) |
 
 There is no stage 2: a forwarded webhook either reaches the plugin endpoint or it does not, and the
-endpoint's answer is the verification. Automatic rollback drops `DELIVER` to `OBSERVE`; nothing
-is lost, because events meant for delivery are then held in jr-events until an administrator
-resets the rollback in the **jr-events migration health** monitor.
+endpoint's answer is the verification. Automatic rollback drops one stage: `NATIVE` to `DELIVER`
+(every event is then forwarded), `DELIVER` to `OBSERVE`. Nothing is lost: events not yet
+acknowledged stay in jr-events and are sent again, and in `OBSERVE` events meant for delivery are
+held there until an administrator resets the rollback in the **jr-events migration health**
+monitor. `NATIVE` is off unless an administrator selects it; the default stage stays `OBSERVE`.
 
-Besides forward results, the §10.3 service triggers drop `DELIVER` to `OBSERVE` the same way: a
+Besides forward and native results, the §10.3 service triggers drop one stage the same way: a
 service error rate above 1 % over 5 minutes (every `Ack`, `GetStatus` and ended `Subscribe` stream
 counts, and every 30 s health probe, so jr-events being down for 5 minutes is enough), a p99 of
 `Ack` and `GetStatus` above 2 × the latency budget over 15 minutes, and a version mismatch. The
@@ -259,13 +289,78 @@ provider and delivery id within 5 minutes. A pair is a match; an entry left alon
 discrepancy, which in `OBSERVE` counts for the mismatch threshold and shows the monitor (there is
 no lower stage to roll back to). Webhooks without a delivery id are only counted.
 
-### Why not Native mode
+### Native mode
 
-Firing `jenkins.scm.api.SCMHeadEvent` / `SCMSourceEvent` would skip re-parsing, but these classes
-are in the `scm-api` plugin, not core (no `SCMEvent` in `jenkins/core`), and each SCM plugin
-builds its own event subclasses with plugin-specific semantics. Matching them exactly is
-per-plugin work that this design defers until a benchmark shows the need; that the event classes
-are a stable public API is **not verified** here.
+In the `NATIVE` stage the adapter skips the HTTP request, and the SCM plugin's signature check and
+payload parsing, for each event an installed **native event factory** takes. Everything else is
+forwarded exactly as in `DELIVER`, so `NATIVE` with no factory installed behaves like `DELIVER`.
+
+**What is built.**
+
+| Part | Where | What it does |
+|---|---|---|
+| Normalised fields | jr-events, `ref_change` and `repository_urls` on `Event` | What a factory needs to build a push event without parsing the payload ([Normalisation](#normalisation)) |
+| `NativeEventFactory` | Adapter, public `hudson.ExtensionPoint` | `create(NativeWebhook)` returns an `SCMHeadEvent`, `SCMSourceEvent` or `SCMNavigatorEvent`, or null to have the webhook forwarded. Factories are asked in extension order; the first event wins |
+| `NativeWebhook` | Adapter, public | Read-only view of one event: provider, event type, delivery id, repository, ref, head, ref change, repository URLs, received time, headers, a copy of the payload. It hides the relocated protocol classes. `NativeWebhook.ORIGIN` (`jr-events`) is the origin to give events |
+| Dispatch | Adapter (`NativeDelivery`, `NativeDispatcher`) | Fires the event with scm-api's `SCMHeadEvent.fireNow`, `SCMSourceEvent.fireNow` or `SCMNavigatorEvent.fireNow`, then acknowledges the webhook |
+
+**What is not built: factories for the SCM plugins.** The adapter ships none, because an event
+must match the one the SCM plugin's own endpoint fires, and that cannot be done from scm-api alone:
+
+- `SCMHead.equals` compares classes (`getClass()`, checked in scm-api 732.v830c71a_cfed3), so
+  `heads(SCMSource)` must return the plugin's own head classes (for example a GitHub branch
+  head), which live in that plugin.
+- `SCMHeadEvent.isMatch(SCMSource)` must recognise the plugin's own source; `SCMSource` has no
+  public, plugin-neutral accessor for the repository it reads (checked: its public methods are
+  id, owner, traits, fetch, build and probe).
+- No SCM provider plugin (GitHub Branch Source, GitLab Branch Source, Gitea, Bitbucket Branch
+  Source) is in the local Maven cache, so none of their event classes could be checked here.
+
+A factory therefore belongs next to the plugin it imitates: in that plugin, or in a small bridge
+plugin that depends on it and on this adapter. Writing one per provider, and proving it equal to
+the plugin's endpoint (the `events-native-push` golden case), is the open work.
+
+**Facts checked** (scm-api 732.v830c71a_cfed3, the version the Jenkins 2.580.x BOM resolves; its
+sources and tests jars): `SCMHeadEvent`, `SCMSourceEvent` and `SCMNavigatorEvent` are public
+abstract classes with public static `fireNow` methods, none deprecated or `@Restricted`; the
+constructor `(Type, long timestamp, P payload, String origin)` is public and not deprecated (the
+ones without an origin are); `SCMEventListener` is a public `ExtensionPoint`; `fireNow` only
+queues the event on scm-api's own `ScheduledThreadPoolExecutor`, wrapped to run as `ACL.SYSTEM2`;
+`SCMEvent.Type` is `CREATED`, `UPDATED`, `REMOVED`.
+
+**Dependency.** scm-api is an **optional** dependency of the adapter: without it the adapter
+installs and runs as before, and `NATIVE` forwards every event (the status page counts them).
+Only `NativeDispatcher` and `NativeEventFactory` name scm-api classes, and the adapter loads them
+only after checking that the plugin is active.
+
+**Outcomes.**
+
+| Outcome | Counts as | Acknowledged |
+|---|---|---|
+| A factory built an event and it was fired | match | yes |
+| No factory took it, or scm-api is not active | not counted; forwarded, and the forward counts as in `DELIVER` | as the forward |
+| A factory threw, built an unsupported event class, or firing failed | incomplete (default threshold 5 % after 20 events) | no, the stream is reopened and jr-events sends it again |
+
+Firing is fire-and-forget: scm-api's listeners run later on its own threads, so the adapter cannot
+see whether the event matched any job. That is the factory's correctness, checked by the golden
+case, not by the adapter at run time. Delivery stays **at least once**: if an Ack is lost the event
+is fired twice.
+
+**Security.** In `NATIVE` the SCM plugin never sees the webhook's signature: jr-events checked it
+at intake, and the adapter trusts events because they arrive over its gRPC channel. Use mutual
+TLS to jr-events (the form check for `NATIVE` says so). Events are dispatched as `SYSTEM` by
+scm-api, as webhook endpoints usually are; that SCM plugins' endpoints run as `SYSTEM` is **not
+verified** here. Permissions are still decided by Jenkins: the listeners and the jobs they
+schedule are Jenkins code.
+
+**Settings.** Only `mode: NATIVE`; there is no per-provider switch. Which providers are delivered
+natively is decided by which factories are installed. The endpoint paths still matter: they are
+the fallback for events no factory takes.
+
+**Rollback.** Automatic: any incomplete-rate, error-rate, latency or version trigger drops
+`NATIVE` to `DELIVER` through the shared `RollbackGuard`; reset in the monitor. By hand: set `mode`
+to `DELIVER` (or uninstall the factory plugin); no event is lost either way, because events are
+acknowledged only after they were fired or forwarded.
 
 ### Threads, deadlines and bounds
 
@@ -285,7 +380,11 @@ are a stable public API is **not verified** here.
 `EventsAdapterTest` (JenkinsRule, in-process fake `EventService`, a test webhook endpoint on the
 Jenkins under test): off by default, observe comparisons, held events, byte-exact ordered
 forwarding, rejection and rollback, service error-rate rollback, retries and redelivery, GitLab token, missing paths, double
-delivery warning, reconnect after stream end, outage and lost connection, disabling.
+delivery warning, reconnect after stream end, outage and lost connection, disabling. Native mode,
+with a test factory and a test `SCMEventListener`: events fired through scm-api with the
+normalised fields and acknowledged without a forward, events no factory takes forwarded byte for
+byte (golden case `events-native-push`), a failing factory rolls `NATIVE` back to `DELIVER` and the
+event is redelivered and forwarded, and the form check names the installed factories.
 `ObservationLedgerTest` (pairing, expiry, bounds), `ConfigurationAsCodeTest` (import, export,
 stable XML names).
 
