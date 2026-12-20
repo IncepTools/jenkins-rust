@@ -1,6 +1,8 @@
 # Java adapters
 
-Status: **In progress** · one adapter built (`jr-logd-adapter`) on the shared library plugin `jr-common-adapter`
+Status: **In progress** · four adapters built (`jr-logd-adapter`, `jr-artifacts-adapter`,
+`jr-fingerprints-adapter`, `jr-events-adapter`) on the shared library plugin `jr-common-adapter`.
+Operators: see the [user guide](../docs/user-guide/README.md)
 
 Thin Jenkins plugins that connect Jenkins extension points to the Rust services over gRPC
 ([architecture §3.3](../docs/03-architecture.md#33-java-adapters-planned)). An adapter contains
@@ -76,10 +78,14 @@ java-adapters/
 ├── mvnw, mvnw.cmd, .mvn/   # Maven wrapper for the whole reactor
 ├── jr-grpc/                # plain jar: generated contracts + relocated grpc-java and protobuf
 ├── jr-common-adapter/      # library plugin: io.github.jenkinsrust.common
-└── jr-logd-adapter/        # jr-logd adapter: io.github.jenkinsrust.logd
+├── jr-logd-adapter/        # jr-logd adapter: io.github.jenkinsrust.logd
+├── jr-artifacts-adapter/   # jr-artifacts adapter: io.github.jenkinsrust.artifacts
+├── jr-fingerprints-adapter/ # jr-fingerprints adapter: io.github.jenkinsrust.fingerprints
+└── jr-events-adapter/      # jr-events adapter: io.github.jenkinsrust.events
 ```
 
-What lives where:
+What lives where (the table shows `jr-logd-adapter`; the other three follow the same split, see
+their sections above):
 
 | `jr-common-adapter` (`io.github.jenkinsrust.common`) | `jr-logd-adapter` (`io.github.jenkinsrust.logd`) |
 |---|---|

@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (operator guide)
+
+- An operator guide for the four Phase 1 components (`docs/user-guide/`, a new "User guide"
+  section of the site). An overview page covers what jr-logd, jr-artifacts, jr-fingerprints and
+  jr-events share: building the container images and adapter plugins, the service configuration
+  file, the common adapter settings in the UI and JCasC, the migration stages and how to promote,
+  the §10.3 automatic rollback triggers and Reset after review, health, metrics, TLS, mutual TLS
+  and write tokens, logs and traces, backup and upgrades, and troubleshooting. A page per
+  component adds its own settings, JCasC examples, stage behaviour, backup needs and
+  troubleshooting. Every setting, default, endpoint and message comes from the code.
+- Each adapter's `UserGuideJcascTest` loads its guide page's JCasC examples as written; the Java
+  adapters workflow also runs on changes to `docs/user-guide/**`.
+
+### Changed (docs)
+
+- Migration plan §10.3 "Control" describes the controls as built (`enabled` and a named `mode`;
+  no folder scoping or audit file yet) and warns that lowering `mode` does not clear a rollback.
+- `java-adapters/README.md` lists all four adapters.
+
 ### Added (jr-events Native mode)
 
 - Events now carry `ref_change` and `repository_urls` (proto fields 14 and 15, additive; record

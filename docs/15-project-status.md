@@ -30,7 +30,7 @@ after a go/no-go decision)
 | ❌ Not started | 7 |
 | **Overall end-to-end migration (estimate)** | **~35%** |
 | Phase 1 (estimate) | ~82%: all four services and adapters built, including `jr-events` Native mode and every §10.3 rollback trigger; stock and migrated controllers equal in 12 of 12 scenarios; no benchmark, PCT or ATH sign-off yet |
-| Tests passing | **609** (450 Rust, 159 Java), 0 failing, 6 Java tests skipped by design |
+| Tests passing | **621** (450 Rust, 171 Java), 0 failing, 6 Java tests skipped by design |
 | Rust line coverage | **91.1%** (every workspace member including `bench/`, `tools/diff` and `jr-jenkinsfile`); CI fails below 89% |
 | Java line coverage | **73.0%** (2,819 of 3,863 lines, five adapter modules, JaCoCo; generated and relocated code in `jr-grpc` not counted) |
 
@@ -72,8 +72,9 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | 4 | [`jr-events`](components/events.md) | Webhook intake | ✅ (76 tests, Forward mode and Native fields) | ✅ Observe, Deliver and Native stages, rollback (33 tests + harness); no per-SCM-plugin `NativeEventFactory` ships yet | ❌ | **~78%** |
 
 Done for every component: stock-versus-migrated equivalence (12 of 12 scenarios equal), the §10.3
-automatic rollback triggers, and a security review (open items are listed in each component doc). Still missing for every component: benchmark against the baseline, PCT, ATH, and
-user docs (install, configure, operate, troubleshoot).
+automatic rollback triggers, a security review (open items are listed in each component doc),
+and an [operator guide](user-guide/README.md). Still missing for every component: benchmark
+against the baseline, PCT and ATH.
 
 PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harness (see the
 [Glossary](glossary.md)).
@@ -128,7 +129,7 @@ PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harne
 | `jr-artifacts-adapter` | Java | 2,676 | 1,353 | 30 (1 skipped by design) | 79.9% |
 | `jr-fingerprints-adapter` | Java | 1,687 | 801 | 29 (1 skipped by design) | 75.8% |
 | `jr-events-adapter` | Java | 2,430 | 1,057 | 33 (1 skipped by design) | 84.1% |
-| **Total** | | **~38,000** | **~13,500** | **609** | **91.1% (Rust)**, **73.0% (Java)** |
+| **Total** | | **~38,000** | **~13,500** | **621** | **91.1% (Rust)**, **73.0% (Java)** |
 
 "In-file" means unit tests inside the source files, counted in the source lines.
 
@@ -140,7 +141,7 @@ PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harne
 | Rust integration tests (gRPC, store, TLS, health, tokens, ranges, parsers, webhooks, queue, upload GC) | 149 | ✅ |
 | Rust binary tests (real process: start, serve, SIGTERM, bad config) | 17 | ✅ |
 | Storage contract and prefix-listing tests (run against every backend) | 54 | ✅ |
-| Java tests (mostly on a real Jenkins with `JenkinsRule`), five modules | 159 | ✅ (6 skipped by design) |
+| Java tests (mostly on a real Jenkins with `JenkinsRule`), five modules | 171 | ✅ (6 skipped by design) |
 | Fuzz targets | 5 | ✅ (1 bug found and fixed) |
 | Upstream Jenkins tests tracked in the manifest | 28 | ✅ (28 of 28 found) |
 
@@ -169,7 +170,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | `cargo deny check` | ✅ |
 | `cargo audit` | ✅ (`chrono` and `humantime` are no longer in the dependency tree) |
 | Rust line coverage minimum | ✅ 91.1% measured; CI `coverage` job fails below 89% |
-| `mvn verify` with SpotBugs (five modules, Java 21) | ✅ 159 passing, 0 failing, 0 bugs |
+| `mvn verify` with SpotBugs (five modules, Java 21) | ✅ 171 passing, 0 failing, 0 bugs |
 | Upstream test manifest | ✅ 28 of 28 found |
 | `mkdocs build --strict` | ✅ 0 warnings |
 | Container image scan (Trivy, HIGH and CRITICAL, fixable) | ✅ 0 in all five images |
@@ -209,7 +210,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 3 | Close coverage gaps | ✅ Done; CI minimum 89% of lines |
 | 4 | `jr-artifacts` Rust service | ✅ Done |
 | 5 | `jr-fingerprints` Rust service | ✅ Done |
-| 6 | Full test run | ✅ Done (609 passing, 0 failing, on 2026-12-20) |
+| 6 | Full test run | ✅ Done (621 passing, 0 failing, on 2026-12-20) |
 | 7 | Commit the work so far | ✅ Done |
 | 8 | Extract `jr-common-adapter` (Java) | ✅ Done |
 | 9 | Java adapters for artifacts (`ArtifactManagerFactory`) and fingerprints (`FingerprintStorage`) | ✅ Done |
@@ -227,7 +228,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 20 | Security reviews: jr-artifacts and jr-fingerprints | ✅ Done (2 fixed, open items in the component docs) |
 | 21 | `jr-events` Native mode | ✅ Done (stage and extension point; no SCM plugin factory ships yet) |
 | 22 | Security review: `jr-events` (including Native mode) | ✅ Done (6 fixed, 1 High; open: Native mode over plaintext, memory for unauthenticated bodies, replay) |
-| 23 | User docs for all four components: install, configure (UI and JCasC), operate, troubleshoot | Next |
+| 23 | User docs for all four components: install, configure (UI and JCasC), operate, troubleshoot | ✅ Done ([User guide](user-guide/README.md); JCasC examples loaded in tests) |
 | 24 | Phase 0 S/M/L baseline (0.5, 0.6), then Phase 1 benchmarks, PCT and ATH | In progress (S baseline running on a 24 vCPU / 62 GiB benchmark VM) |
 | 25 | `jr-jenkinsfile` milestone 2: step catalogue, SARIF output, comparison with the controller's validator | Later |
 

@@ -143,9 +143,16 @@ configuration, a `WARNING` is logged, and the adapter's migration monitor shows 
 
 ### Control
 
-- One setting per component: `stage: 0..4`, in **Manage Jenkins** and in JCasC.
-- Can be scoped by folder, so one team's jobs can migrate first.
-- Every stage change is written to the Jenkins system log and an audit file.
+As built (the [operator guide](user-guide/README.md#migration-stages) has the details):
+
+- Two settings per adapter, in **Manage Jenkins** and in JCasC: `enabled` (off is stage 0, stock
+  behaviour) and `mode`, a named stage (`SHADOW`, `VERIFY`, `PRIMARY`; for `jr-events`
+  `OBSERVE`, `DELIVER`, `NATIVE`). Stage 4 has no setting yet.
+- A stage applies to the whole controller. Scoping a stage to one folder, so one team's jobs
+  migrate first, is planned and not built.
+- Automatic rollbacks are written to the Jenkins system log and kept until **Reset after review**.
+  A manual `mode` change is not logged separately and there is no audit file yet. Lowering `mode`
+  hides a recorded rollback without clearing it: raising `mode` again brings it back into force.
 
 ---
 
