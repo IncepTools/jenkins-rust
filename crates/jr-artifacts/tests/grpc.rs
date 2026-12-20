@@ -30,6 +30,11 @@ type Client = ArtifactServiceClient<Channel>;
 /// Starts a server over `mem` with 8-byte chunks and 5-byte read messages, so reads cross
 /// chunk and message boundaries.
 async fn start(mem: MemoryStore) -> Client {
+    start_with(mem, 64).await
+}
+
+/// As [`start`], with at most `uploads` concurrent `Upload` streams.
+async fn start_with(mem: MemoryStore, uploads: usize) -> Client {
     let store = ArtifactStore::new(
         mem,
         ArtifactStoreOptions {
@@ -40,6 +45,7 @@ async fn start(mem: MemoryStore) -> Client {
     let cfg = ArtifactServiceConfig {
         read_message_bytes: 5,
         max_upload_message_bytes: 64,
+        max_concurrent_uploads: uploads,
         ..ArtifactServiceConfig::default()
     };
     let service = ArtifactsService::new(store, cfg, TokenKey::new(&KEY).unwrap());
@@ -297,6 +303,33 @@ async fn upload_rejects_bad_tokens_paths_and_hashes() {
     )
     .await;
     assert_eq!(r.unwrap_err().code(), Code::ResourceExhausted);
+}
+
+/// `Upload` is the one call open without a client certificate. A client with no write token
+/// that opens streams and sends nothing must not hold the upload permits and lock real
+/// uploads out until the idle timeout (300 s by default).
+#[tokio::test]
+async fn upload_without_token_holds_no_upload_permit() {
+    let mut c = start_with(MemoryStore::new(), 1).await;
+    let t = token(&mut c, 1).await;
+
+    // A stream that never sends its header, kept open for the whole test.
+    let (idle_tx, idle_rx) = tokio::sync::mpsc::channel::<pb::UploadRequest>(1);
+    let mut idle_client = c.clone();
+    let idle = tokio::spawn(async move {
+        idle_client
+            .upload(tokio_stream::wrappers::ReceiverStream::new(idle_rx))
+            .await
+    });
+    // Let the server accept the idle call before the real upload arrives.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!idle.is_finished(), "the idle call is still open");
+
+    let up = upload(&mut c, messages(&t, "a.txt", b"real upload", None)).await;
+    assert!(up.is_ok(), "a real upload was locked out: {up:?}");
+
+    drop(idle_tx);
+    idle.abort();
 }
 
 #[tokio::test]

@@ -403,15 +403,10 @@ impl<S: BlobStore> Inner<S> {
         &self,
         mut stream: Streaming<pb::UploadRequest>,
     ) -> Result<pb::UploadResponse, Status> {
-        let _permit = Arc::clone(&self.uploads).try_acquire_owned().map_err(|_| {
-            Status::resource_exhausted("too many uploads in progress; try again later")
-        })?;
-        let _gauge = Gauge::new(
-            METRIC_ACTIVE_UPLOADS,
-            &self.uploads,
-            self.cfg.max_concurrent_uploads,
-        );
-
+        // The token is checked before a permit is taken. `Upload` is the one call open to
+        // clients without a certificate, so a client with no token must not be able to hold
+        // permits (and lock out real uploads) just by opening streams and sending nothing.
+        // Waiting for the header costs no buffer; the permit bounds the chunk buffers.
         let Some(Msg::Header(header)) = self.next_message(&mut stream).await? else {
             return Err(Status::invalid_argument(
                 "the first message must be a header",
@@ -423,6 +418,15 @@ impl<S: BlobStore> Inner<S> {
             .map_err(|e| Status::unauthenticated(e.to_string()))?;
         build.prefix().map_err(|e| status_from(&e))?;
         let path = ArtifactPath::new(header.path).map_err(|e| status_from(&e))?;
+
+        let _permit = Arc::clone(&self.uploads).try_acquire_owned().map_err(|_| {
+            Status::resource_exhausted("too many uploads in progress; try again later")
+        })?;
+        let _gauge = Gauge::new(
+            METRIC_ACTIVE_UPLOADS,
+            &self.uploads,
+            self.cfg.max_concurrent_uploads,
+        );
         let mut writer = self
             .store
             .begin_upload(&build, path)
