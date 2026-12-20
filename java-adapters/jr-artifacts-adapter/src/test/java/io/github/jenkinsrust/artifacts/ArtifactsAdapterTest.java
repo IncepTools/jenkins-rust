@@ -510,6 +510,54 @@ class ArtifactsAdapterTest {
         assertFalse(b.getArtifactManager().root() instanceof RustVirtualFile);
     }
 
+    /** A job that archives one file with the given content. */
+    private FreeStyleProject oneFileJob(String name, String content) throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject(name);
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws InterruptedException, IOException {
+                build.getWorkspace().child("a.txt").write(content, "UTF-8");
+                return true;
+            }
+        });
+        p.getPublishersList().add(new ArtifactArchiver("a.txt"));
+        return p;
+    }
+
+    /**
+     * Copies are stored under the job's name. After a rename, a new job with the old name stores
+     * its build #1 under the same reference and replaces the copy. The renamed job's build #1 must
+     * then not be served (stage 3) or read back (stage 2) from that copy: it holds another job's
+     * bytes, which the renamed job's readers may not be allowed to see.
+     */
+    @Test
+    void renamedJobIsNotServedAnotherJobsCopy() throws Exception {
+        enable(Mode.PRIMARY);
+        FreeStyleProject old = oneFileJob("reused", "renamed job's artifact");
+        FreeStyleBuild renamed = buildAndSettle(old);
+        assertEquals(CopyState.State.VERIFIED, state(renamed));
+        old.renameTo("moved");
+        FreeStyleBuild other = buildAndSettle(oneFileJob("reused", "new job's secret artifact"));
+        assertEquals(renamed.getNumber(), other.getNumber());
+        assertEquals(CopyState.State.VERIFIED, state(other));
+
+        VirtualFile root = renamed.getArtifactManager().root();
+        assertFalse(root instanceof RustVirtualFile, "a renamed build is served from the stock archive");
+        try (InputStream in = root.child("a.txt").open()) {
+            assertEquals("renamed job's artifact", new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        assertInstanceOf(RustVirtualFile.class, other.getArtifactManager().root());
+
+        // Stage 2 compares only the build's own copy: no read mismatch, no rollback.
+        JrArtifactsConfiguration.get().setMode(Mode.VERIFY);
+        long compared = ArtifactsStats.get().getComparedReads();
+        renamed.getArtifactManager().root();
+        await("comparisons", () -> ShadowCopier.get().isIdle());
+        assertEquals(compared, ArtifactsStats.get().getComparedReads());
+        assertEquals(Mode.VERIFY, JrArtifactsConfiguration.get().getEffectiveMode());
+    }
+
     @Test
     void primaryFallsBackToStockOnErrors() throws Exception {
         enable(Mode.PRIMARY);

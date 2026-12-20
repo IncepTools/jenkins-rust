@@ -2,6 +2,7 @@ package io.github.jenkinsrust.artifacts;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.model.Run;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,8 +19,10 @@ import java.util.Properties;
  * copy in jr-artifacts, and the build reference the copy is stored under.
  *
  * <p>The build reference is recorded when the first copy starts, so a job renamed or moved later
- * still finds its copy under the old name. Stage 2 and 3 use the copy only in state
- * {@link State#VERIFIED}. Deleting the file makes the build use the stock archive only; the stock
+ * still finds its copy under the old name, for deletion. Stage 2 and 3 use the copy only in state
+ * {@link State#VERIFIED}, and only while the reference is still the build's own
+ * ({@link #isFor}): after a rename, a new job with the old name stores its builds under the same
+ * reference and replaces the copy, so it can no longer be trusted to hold this build's bytes. Deleting the file makes the build use the stock archive only; the stock
  * archive itself is never changed by the adapter.
  *
  * <p>{@code stockOnly} is recorded with {@link State#VERIFIED}: true when stage 3 must serve the
@@ -67,6 +70,14 @@ final class CopyState {
 
     /** @return this state with another outcome; {@code stockOnly} is not carried over */
     @NonNull
+    /**
+     * @param run a build
+     * @return whether the copy is stored under the build's current job full name and number
+     */
+    boolean isFor(@NonNull Run<?, ?> run) {
+        return job.equals(run.getParent().getFullName()) && number == run.getNumber();
+    }
+
     CopyState with(@NonNull State s, long files, long bytes) {
         return new CopyState(job, number, s, files, bytes, null);
     }

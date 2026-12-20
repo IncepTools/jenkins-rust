@@ -384,7 +384,7 @@ final class ShadowCopier {
             return;
         }
         CopyState s = CopyState.read(run.getRootDir());
-        if (s == null || s.state != CopyState.State.VERIFIED) {
+        if (s == null || s.state != CopyState.State.VERIFIED || !s.isFor(run)) {
             return;
         }
         try {
