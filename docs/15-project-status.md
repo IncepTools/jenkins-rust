@@ -47,7 +47,7 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | 0.2 | Data generator (`jr-bench-gen`) | ✅ | 100% | Deterministic; stock formats checked against `jenkins/`; no multibranch jobs |
 | 0.3 | Plugin set (`bench/plugins.txt`) | ✅ | 100% | Top 100 by install count (snapshot 2026-03-01), versions pinned |
 | 0.4 | Load driver (`jr-bench-driver`) | ✅ | 100% | Builds, pages, signed webhooks; p50/p95/p99 JSON report |
-| 0.5 | Profiling runs | 🟡 | 10% | Tiny-home JFR smoke run done ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-tiny-smoke.md)); S/M/L runs need about 21 GiB+ free on a dedicated host or volume |
+| 0.5 | Profiling runs | 🟡 | 40% | Tiny-home smoke run done ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-tiny-smoke.md)); S baseline running on a dedicated 24 vCPU VM: B1, B5 and part of B6 measured with JFR and async-profiler ([interim report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-s-interim.md)); M/L not started |
 | 0.6 | Baseline report | ❌ | 0% | Method written in [Benchmarking](06-benchmarking.md) |
 
 ### Shared foundation
@@ -229,7 +229,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 21 | `jr-events` Native mode | ✅ Done (stage and extension point; no SCM plugin factory ships yet) |
 | 22 | Security review: `jr-events` (including Native mode) | ✅ Done (6 fixed, 1 High; open: Native mode over plaintext, memory for unauthenticated bodies, replay) |
 | 23 | User docs for all four components: install, configure (UI and JCasC), operate, troubleshoot | ✅ Done ([User guide](user-guide/README.md); JCasC examples loaded in tests) |
-| 24 | Phase 0 S/M/L baseline (0.5, 0.6), then Phase 1 benchmarks, PCT and ATH | In progress (S baseline running on a 24 vCPU / 62 GiB benchmark VM) |
+| 24 | Phase 0 S/M/L baseline (0.5, 0.6), then Phase 1 benchmarks, PCT and ATH | In progress (S baseline running on a 24 vCPU / 62 GiB benchmark VM; interim: the stock console page saturates at about 2.6 requests/s, p99 about 24 s) |
 | 25 | `jr-jenkinsfile` milestone 2: step catalogue, SARIF output, comparison with the controller's validator | Later |
 
 ## 15.6 How to refresh this page
