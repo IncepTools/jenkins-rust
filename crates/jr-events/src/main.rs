@@ -74,6 +74,15 @@ fn read_secret(provider: Provider, path: &Path) -> anyhow::Result<Secret> {
             path.display()
         )
     })?;
+    if readable_by_others(path) {
+        // Whoever reads it can sign webhooks; in the adapter's NATIVE stage nothing checks
+        // them again.
+        tracing::warn!(
+            provider = provider.name(),
+            path = %path.display(),
+            "webhook secret file is readable by group or others; use chmod 600"
+        );
+    }
     let secret = Secret::new(&bytes);
     anyhow::ensure!(
         !secret.is_empty(),
@@ -82,6 +91,18 @@ fn read_secret(provider: Provider, path: &Path) -> anyhow::Result<Secret> {
         path.display()
     );
     Ok(secret)
+}
+
+/// Whether group or others may read the file (Unix only).
+#[cfg(unix)]
+fn readable_by_others(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o077 != 0)
+}
+
+#[cfg(not(unix))]
+fn readable_by_others(_path: &Path) -> bool {
+    false
 }
 
 /// Service configuration. See `config/jr-events.example.toml`.
@@ -424,5 +445,19 @@ mod tests {
             ..ProvidersConfig::default()
         };
         assert!(missing.load().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shared_secret_files_are_noticed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("secret");
+        std::fs::write(&path, "s3cret").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(readable_by_others(&path));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(!readable_by_others(&path));
+        assert!(!readable_by_others(&dir.path().join("missing")));
     }
 }
