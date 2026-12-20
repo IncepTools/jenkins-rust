@@ -21,6 +21,15 @@ RUN --mount=type=cache,target=/root/.m2 \
        done
 
 FROM jenkins/jenkins:${JENKINS_VERSION}-jdk21
+# The upstream image lags Debian security updates between rebuilds; apply the ones that exist.
+# git-lfs is removed: this controller never checks out code, and the bundled binary carries Go
+# library CVEs that only a new git-lfs release fixes.
+USER root
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -f /usr/local/bin/git-lfs \
+    && rm -rf /var/lib/apt/lists/*
+USER jenkins
 # Plugins the adapters depend on, plus Pipeline and JCasC to drive the stack. Versions are
 # resolved by jenkins-plugin-cli for this Jenkins version.
 COPY docker/jenkins/plugins.txt /usr/share/jenkins/ref/plugins.txt

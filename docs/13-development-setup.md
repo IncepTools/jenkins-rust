@@ -183,9 +183,23 @@ or `OBSERVE` for events), so builds use stock storage and the services receive c
 OpenTelemetry plugin is installed too: the adapters relocate their protobuf and gRPC, so its older
 protobuf cannot break them ([ADR-0006](adr/0006-relocate-protobuf-and-grpc-in-adapters.md)).
 
-The image is multi-stage: it compiles with the official Rust image and ships only the binary on
-`distroless/cc` as a non-root user. Container configs are in `config/<service>.container.toml`. The
-image build needs a committed `Cargo.lock` (see Step 4).
+The image is multi-stage: it compiles with the official Rust image (Debian 13) and ships only the
+binary on `distroless/cc-debian13`, pinned by digest, as a non-root user. Container configs are in
+`config/<service>.container.toml`. The image build needs a committed `Cargo.lock` (see Step 4).
+
+Scan the local images for known CVEs the way CI does (`.github/workflows/images.yml`):
+
+```bash
+make scan                          # Trivy in a container; HIGH and CRITICAL with a fix available
+```
+
+| Image | Rule |
+|---|---|
+| Service images | Must have no fixable HIGH or CRITICAL finding; CI fails otherwise |
+| Jenkins test controller | Reported only. It inherits the upstream `jenkins/jenkins` base; the Dockerfile applies the Debian security updates that exist and removes the unused `git-lfs` |
+
+Accepted findings live in `.trivyignore`, each with the reason it does not apply and when to
+drop it. Dependabot moves the pinned base-image digests weekly.
 
 ---
 

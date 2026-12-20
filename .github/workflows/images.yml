@@ -1,0 +1,58 @@
+name: Container images
+
+# Builds the service and Jenkins test-controller images and scans them for known CVEs.
+# The service image must have no fixable HIGH or CRITICAL finding. The Jenkins image inherits
+# the upstream jenkins/jenkins base, so it is scanned and reported but does not fail the job.
+# The weekly run catches CVEs published after the last change.
+
+on:
+  push:
+    branches: [main]
+    paths: ["docker/**", "Cargo.lock", "java-adapters/**", ".trivyignore", ".github/workflows/images.yml"]
+  pull_request:
+    paths: ["docker/**", "Cargo.lock", "java-adapters/**", ".trivyignore", ".github/workflows/images.yml"]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+
+jobs:
+  scan:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The four services share one base image and build stage; jr-logd stands for all.
+          - name: jr-service image
+            dockerfile: docker/jr-service.Dockerfile
+            tag: jr-logd:scan
+            exit_code: "1"
+          - name: jenkins test-controller image
+            dockerfile: docker/jenkins.Dockerfile
+            tag: jr-jenkins:scan
+            exit_code: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: docker build --pull -f ${{ matrix.dockerfile }} -t ${{ matrix.tag }} .
+      - name: Scan (HIGH and CRITICAL with a fix available)
+        run: >
+          docker run --rm
+          -v /var/run/docker.sock:/var/run/docker.sock
+          -v "$PWD/.trivyignore:/.trivyignore:ro"
+          ${{ env.TRIVY_IMAGE }} image
+          --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
+          --ignorefile /.trivyignore --timeout 30m
+          --exit-code ${{ matrix.exit_code }}
+          ${{ matrix.tag }}

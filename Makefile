@@ -14,7 +14,7 @@ PKG := $(if $(CRATE),-p $(CRATE),--workspace)
 FEATURES ?= --all-features
 CARGO ?= cargo
 
-.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker docker-logd up up-jenkins clean
+.PHONY: help setup doctor hooks check quick test ci nightly fmt clippy docs-check manifest-check deny coverage run-logd run-artifacts run-fingerprints run-events docker docker-logd up up-jenkins scan clean
 
 help:
 	@sed -n '1,8p' Makefile
@@ -102,6 +102,17 @@ up-jenkins:
 	@test -s .env.jenkins-admin-password || (umask 077; openssl rand -base64 24 | tr -d '\n' > .env.jenkins-admin-password)
 	docker compose --profile jenkins up --build -d
 	@echo "Jenkins: http://127.0.0.1:8080  user: admin  password: in .env.jenkins-admin-password"
+
+# Scan the local images (make up-jenkins builds them) the way CI does: HIGH and CRITICAL with a
+# fix available, minus the reviewed entries in .trivyignore. Runs Trivy in a container.
+TRIVY_IMAGE ?= aquasec/trivy:0.77.0
+SCAN_IMAGES ?= jr-logd:dev jr-artifacts:dev jr-fingerprints:dev jr-events:dev jr-jenkins:dev
+scan:
+	@for i in $(SCAN_IMAGES); do echo "== $$i"; \
+	  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
+	    -v "$(CURDIR)/.trivyignore:/.trivyignore:ro" $(TRIVY_IMAGE) image -q --scanners vuln \
+	    --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /.trivyignore --timeout 30m $$i; \
+	done
 
 clean:
 	$(CARGO) clean

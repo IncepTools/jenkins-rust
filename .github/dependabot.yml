@@ -9,5 +9,11 @@ updates:
       # Its ref is the toolchain, not an action version: @1.85 is the MSRV pin in rust.yml,
       # and bumping it would silently raise the minimum supported Rust version.
       - dependency-name: dtolnay/rust-toolchain
+  # Base images. Pinned digests move when upstream publishes a patched image (security fixes).
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    labels: ["dependencies", "docker"]
   # No gitsubmodule entry on purpose: jenkins/ is a tracking pin that the upstream test manifest
   # and docs/02 were checked against. It moves only by hand, never by an automated bump.

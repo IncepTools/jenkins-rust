@@ -6,17 +6,20 @@
 # non-root base image (no shell, no package manager). The build stage does not depend on SERVICE,
 # so the four images share one compile.
 
-FROM rust:1-bookworm AS build
+# Build and runtime are both Debian 13 (trixie), so the binary links against the same glibc it
+# runs with.
+FROM rust:1-trixie AS build
 WORKDIR /src
 # Uses the image's Rust (rust-toolchain.toml is not copied, so nothing extra is downloaded).
 # --locked: the build must use the committed Cargo.lock exactly (reproducible images).
 COPY Cargo.toml Cargo.lock ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# The workspace lists bench/ crates as members; copy their manifests and sources so cargo can
-# resolve the workspace. They are not built.
+# The workspace lists bench/ and tools/ crates as members; copy their manifests and sources so
+# cargo can resolve the workspace. They are not built.
 COPY bench/gen ./bench/gen
 COPY bench/driver ./bench/driver
+COPY tools/diff ./tools/diff
 # jr-proto's build script compiles the .proto contracts (pure Rust, no protoc needed).
 COPY proto ./proto
 # .git is not in the build context; pass the commit for GetInfo:
@@ -28,7 +31,10 @@ RUN cargo build --release --locked -p jr-logd -p jr-artifacts -p jr-fingerprints
 # volume is created owned by root, and the service cannot write to it.
 RUN mkdir -p /empty-data && chown 65532:65532 /empty-data
 
-FROM gcr.io/distroless/cc-debian12:nonroot
+# Pinned by digest so a rebuild is reproducible; Dependabot (docker ecosystem) moves the digest
+# when distroless publishes a patched image. Debian 13: cc-debian12 still shipped unpatched
+# libc6 and libssl3 (HIGH) when this was pinned.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 # jr-logd, jr-artifacts, jr-fingerprints or jr-events.
 ARG SERVICE=jr-logd
 COPY --from=build /src/target/release/${SERVICE} /usr/local/bin/jr-service

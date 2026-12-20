@@ -1,0 +1,10 @@
+# Findings accepted after review. Each entry says why it does not apply and when to drop it.
+# Used by .github/workflows/images.yml and by `make scan`.
+
+# owasp-java-html-sanitizer 20220608.1 inside antisamy-markup-formatter (Jenkins image only),
+# pulled in by configuration-as-code -> prism-api. The XSS needs a policy that allows both
+# <noscript> and <style> elements with text in <style>; the plugin's BasicPolicy allows neither,
+# and the test controller does not use the HTML markup formatter. No plugin release bundles the
+# fixed sanitizer yet (upstream PR jenkinsci/antisamy-markup-formatter-plugin#186).
+# Drop this when a plugin release ships owasp-java-html-sanitizer >= 20260101.1.
+CVE-2025-66021
