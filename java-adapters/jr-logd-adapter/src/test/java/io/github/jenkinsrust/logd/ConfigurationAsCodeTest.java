@@ -29,6 +29,13 @@ class ConfigurationAsCodeTest {
         assertEquals(0.5, cfg.getMismatchThresholdPercent());
         assertEquals(2.5, cfg.getIncompleteThresholdPercent());
         assertEquals(50, cfg.getMinBuildsForRates());
+        // Not in this YAML: the service rollback triggers keep their §10.3 defaults.
+        assertEquals(1.0, cfg.getErrorRateThresholdPercent());
+        assertEquals(5, cfg.getErrorRateWindowMinutes());
+        assertEquals(5, cfg.getLatencyBudgetMillis());
+        assertEquals(2.0, cfg.getLatencyBudgetMultiplier());
+        assertEquals(15, cfg.getLatencyWindowMinutes());
+        assertEquals(100, cfg.getMinCallsForServiceRates());
         assertTrue(cfg.isTlsEnabled());
         assertEquals("test-ca-placeholder", cfg.getTlsServerCaCertificate());
         assertEquals("jr-logd-client", cfg.getTlsClientCredentialsId());

@@ -3,7 +3,13 @@ allowPlaintext: true
 autoRollback: false
 deadlineSeconds: 9
 enabled: true
+errorRateThresholdPercent: "0.5"
+errorRateWindowMinutes: 10
 incompleteThresholdPercent: "2.5"
+latencyBudgetMillis: 25
+latencyBudgetMultiplier: "3.0"
+latencyWindowMinutes: 30
+minCallsForServiceRates: 200
 minCopiesForRates: 40
 mismatchThresholdPercent: "0.5"
 mode: PRIMARY

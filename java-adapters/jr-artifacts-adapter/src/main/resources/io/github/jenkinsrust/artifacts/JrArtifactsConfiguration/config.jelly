@@ -40,11 +40,30 @@
     <f:entry title="Copies before the incomplete rate is judged" field="minBuildsForRates">
       <f:number clazz="positive-number" min="1" default="20" />
     </f:entry>
+    <f:entry title="Service error-rate threshold (%)" field="errorRateThresholdPercent">
+      <f:textbox default="1" />
+    </f:entry>
+    <f:entry title="Error-rate window (minutes)" field="errorRateWindowMinutes">
+      <f:number clazz="positive-number" min="1" max="1440" default="5" />
+    </f:entry>
+    <f:entry title="Latency budget per control-plane call (ms)" field="latencyBudgetMillis">
+      <f:number clazz="positive-number" min="1" max="60000" default="5" />
+    </f:entry>
+    <f:entry title="Roll back when p99 is above the budget times" field="latencyBudgetMultiplier">
+      <f:textbox default="2" />
+    </f:entry>
+    <f:entry title="Latency window (minutes)" field="latencyWindowMinutes">
+      <f:number clazz="positive-number" min="1" max="1440" default="15" />
+    </f:entry>
+    <f:entry title="Calls before the error rate and p99 are judged" field="minCallsForServiceRates">
+      <f:number clazz="positive-number" min="1" default="100" />
+    </f:entry>
     <f:validateButton title="Test connection" progress="Testing..." method="testConnection" with="address,deadlineSeconds,tlsEnabled,tlsServerCaCertificate,tlsClientCredentialsId,allowPlaintext" />
     <f:entry title="Status">
       <div>Health: ${instance.health}</div>
       <div>Listed under Artifact Management for Builds: ${instance.factoryListed}</div>
       <div>Effective mode: ${instance.effectiveMode}</div>
+      <div>Service calls: ${instance.serviceCalls}</div>
       <j:if test="${instance.rollbackReason != null}"><div>${instance.rollbackReason}</div></j:if>
       <div>Counters since start: ${instance.stats}</div>
     </f:entry>

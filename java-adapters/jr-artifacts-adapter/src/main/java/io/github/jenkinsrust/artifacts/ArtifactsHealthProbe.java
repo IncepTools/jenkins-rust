@@ -21,4 +21,9 @@ public class ArtifactsHealthProbe extends ServiceHealthProbe {
     protected @NonNull ServiceConnection connection() {
         return ArtifactsConnection.get();
     }
+
+    @Override
+    protected void checkRollbackTriggers() {
+        ArtifactsMigrationGuard.get().checkServiceTriggers();
+    }
 }

@@ -21,4 +21,9 @@ public class LogdHealthProbe extends ServiceHealthProbe {
     protected @NonNull ServiceConnection connection() {
         return LogdConnection.get();
     }
+
+    @Override
+    protected void checkRollbackTriggers() {
+        MigrationGuard.get().checkServiceTriggers();
+    }
 }

@@ -47,6 +47,16 @@ public final class MigrationGuard {
         }
 
         @Override
+        public String serviceProblem() {
+            return LogdConnection.get().serviceProblem();
+        }
+
+        @Override
+        public void restartServiceWindows(boolean afterRollback) {
+            LogdConnection.get().restartServiceWindows(afterRollback);
+        }
+
+        @Override
         public boolean rollBackOneStage(@NonNull String why) {
             JrLogdConfiguration cfg = JrLogdConfiguration.get();
             Mode from = cfg.getEffectiveMode();
@@ -81,6 +91,14 @@ public final class MigrationGuard {
 
     void recordComparedRead(String build, boolean equal) {
         guard.recordComparedRead(equal, "compared read of " + build + " differs from the stock log");
+    }
+
+    /**
+     * Judges the service triggers (version mismatch, error rate, p99 latency); called by the health
+     * probe every 30 seconds.
+     */
+    void checkServiceTriggers() {
+        guard.checkServiceTriggers();
     }
 
     /** @return the mismatch rate in percent since the last reset */

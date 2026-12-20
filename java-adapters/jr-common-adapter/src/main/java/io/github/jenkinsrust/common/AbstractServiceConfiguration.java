@@ -25,6 +25,10 @@ import org.kohsuke.stapler.verb.POST;
  * element), {@code config.jelly} and help files. The fields here are saved under the same element
  * names as if the subclass declared them, so moving a setting here keeps old XML and JCasC valid.
  *
+ * <p>It also holds the thresholds of the service rollback triggers of docs/10-migration-plan.md
+ * §10.3 (error rate, p99 latency; version mismatch has no setting), which every adapter applies
+ * the same way ({@link ServiceCallMonitor}). Their defaults are the §10.3 values.
+ *
  * <p>Every adapter is <b>off by default</b>.
  */
 public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
@@ -35,6 +39,32 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
     /** Largest deadline accepted for one gRPC call, in seconds. */
     public static final int MAX_DEADLINE_SECONDS = 300;
 
+    /** §10.3: roll back when the service error rate is above 1 %... */
+    public static final double DEFAULT_ERROR_RATE_THRESHOLD_PERCENT = 1.0;
+    /** ...over 5 minutes. */
+    public static final int DEFAULT_ERROR_RATE_WINDOW_MINUTES = 5;
+    /**
+     * p99 budget of one control-plane call, in milliseconds: the initial per-service budget of
+     * docs/10-migration-plan.md §10.7 ("p99 control-plane call under 5 ms on the same host"), an
+     * estimate to be replaced by Phase 0 numbers. There is no budget per stage or per component yet.
+     */
+    public static final long DEFAULT_LATENCY_BUDGET_MILLIS = 5;
+    /** §10.3: roll back when p99 is more than 2× the budget... */
+    public static final double DEFAULT_LATENCY_BUDGET_MULTIPLIER = 2.0;
+    /** ...over 15 minutes. */
+    public static final int DEFAULT_LATENCY_WINDOW_MINUTES = 15;
+    /**
+     * Calls a window needs before its error rate or p99 is judged: below 100 samples the nearest-rank
+     * p99 is the slowest call, and 1 % of the calls is less than one call.
+     */
+    public static final int DEFAULT_MIN_CALLS_FOR_SERVICE_RATES = 100;
+    /** Longest window accepted, in minutes (one day). */
+    public static final int MAX_WINDOW_MINUTES = 1440;
+    /** Largest latency budget accepted, in milliseconds. */
+    public static final long MAX_LATENCY_BUDGET_MILLIS = 60_000;
+    /** Largest multiplier accepted. */
+    public static final double MAX_LATENCY_BUDGET_MULTIPLIER = 100;
+
     private boolean enabled;
     private String address = "";
     private int deadlineSeconds = DEFAULT_DEADLINE_SECONDS;
@@ -42,6 +72,12 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
     private String tlsServerCaCertificate = "";
     private String tlsClientCredentialsId = "";
     private boolean allowPlaintext;
+    private double errorRateThresholdPercent = DEFAULT_ERROR_RATE_THRESHOLD_PERCENT;
+    private int errorRateWindowMinutes = DEFAULT_ERROR_RATE_WINDOW_MINUTES;
+    private long latencyBudgetMillis = DEFAULT_LATENCY_BUDGET_MILLIS;
+    private double latencyBudgetMultiplier = DEFAULT_LATENCY_BUDGET_MULTIPLIER;
+    private int latencyWindowMinutes = DEFAULT_LATENCY_WINDOW_MINUTES;
+    private int minCallsForServiceRates = DEFAULT_MIN_CALLS_FOR_SERVICE_RATES;
 
     /** @return the adapter's connection, for health and "Test connection" */
     protected abstract @NonNull ServiceConnection connection();
@@ -156,6 +192,103 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
     public void setAllowPlaintext(boolean allowPlaintext) {
         this.allowPlaintext = allowPlaintext;
         save();
+    }
+
+    /** @return service error rate (percent) above which the adapter rolls back. Default 1. */
+    public double getErrorRateThresholdPercent() {
+        return clampPercent(errorRateThresholdPercent);
+    }
+
+    /** @param value service error rate in percent, 0 to 100; other values are clamped */
+    @DataBoundSetter
+    public void setErrorRateThresholdPercent(double value) {
+        this.errorRateThresholdPercent = clampPercent(value);
+        save();
+    }
+
+    /** @return the window of the error rate, in minutes. Default 5. */
+    public int getErrorRateWindowMinutes() {
+        return clampWindow(errorRateWindowMinutes, DEFAULT_ERROR_RATE_WINDOW_MINUTES);
+    }
+
+    /** @param value the window of the error rate, 1 to 1440 minutes; 0 or less means the default */
+    @DataBoundSetter
+    public void setErrorRateWindowMinutes(int value) {
+        this.errorRateWindowMinutes = clampWindow(value, DEFAULT_ERROR_RATE_WINDOW_MINUTES);
+        save();
+    }
+
+    /** @return the p99 budget of one control-plane call, in milliseconds. Default 5. */
+    public long getLatencyBudgetMillis() {
+        return latencyBudgetMillis <= 0 ? DEFAULT_LATENCY_BUDGET_MILLIS
+                : Math.min(latencyBudgetMillis, MAX_LATENCY_BUDGET_MILLIS);
+    }
+
+    /** @param value the p99 budget, 1 to 60000 ms; 0 or less means the default */
+    @DataBoundSetter
+    public void setLatencyBudgetMillis(long value) {
+        this.latencyBudgetMillis = value <= 0 ? DEFAULT_LATENCY_BUDGET_MILLIS : Math.min(value, MAX_LATENCY_BUDGET_MILLIS);
+        save();
+    }
+
+    /** @return how many times the budget p99 may reach before the adapter rolls back. Default 2. */
+    public double getLatencyBudgetMultiplier() {
+        return clampMultiplier(latencyBudgetMultiplier);
+    }
+
+    /** @param value the multiplier, 1 to 100; other values are clamped */
+    @DataBoundSetter
+    public void setLatencyBudgetMultiplier(double value) {
+        this.latencyBudgetMultiplier = clampMultiplier(value);
+        save();
+    }
+
+    /** @return the window of the p99 latency, in minutes. Default 15. */
+    public int getLatencyWindowMinutes() {
+        return clampWindow(latencyWindowMinutes, DEFAULT_LATENCY_WINDOW_MINUTES);
+    }
+
+    /** @param value the window of the p99 latency, 1 to 1440 minutes; 0 or less means the default */
+    @DataBoundSetter
+    public void setLatencyWindowMinutes(int value) {
+        this.latencyWindowMinutes = clampWindow(value, DEFAULT_LATENCY_WINDOW_MINUTES);
+        save();
+    }
+
+    /** @return calls a window needs before its error rate or p99 is judged. Default 100. */
+    public int getMinCallsForServiceRates() {
+        return minCallsForServiceRates <= 0 ? DEFAULT_MIN_CALLS_FOR_SERVICE_RATES : minCallsForServiceRates;
+    }
+
+    /** @param value calls a window needs before its error rate or p99 is judged; 0 or less means the default */
+    @DataBoundSetter
+    public void setMinCallsForServiceRates(int value) {
+        this.minCallsForServiceRates = value <= 0 ? DEFAULT_MIN_CALLS_FOR_SERVICE_RATES : value;
+        save();
+    }
+
+    /** @return the service trigger settings in force */
+    public @NonNull ServiceCallMonitor.Settings serviceTriggerSettings() {
+        return new ServiceCallMonitor.Settings(getErrorRateThresholdPercent(), getErrorRateWindowMinutes(),
+                getLatencyBudgetMillis(), getLatencyBudgetMultiplier(), getLatencyWindowMinutes(),
+                getMinCallsForServiceRates());
+    }
+
+    /** @return the service trigger windows' counts, for the configuration page */
+    public String getServiceCalls() {
+        return connection().describeServiceCalls();
+    }
+
+    private static double clampPercent(double v) {
+        return Double.isNaN(v) ? 0 : Math.max(0, Math.min(100, v));
+    }
+
+    private static double clampMultiplier(double v) {
+        return Double.isNaN(v) ? DEFAULT_LATENCY_BUDGET_MULTIPLIER : Math.max(1, Math.min(MAX_LATENCY_BUDGET_MULTIPLIER, v));
+    }
+
+    private static int clampWindow(int v, int dflt) {
+        return v <= 0 ? dflt : Math.min(v, MAX_WINDOW_MINUTES);
     }
 
     /** @return true if the adapter is on and has an address */
@@ -331,6 +464,88 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
         } catch (NumberFormatException e) {
             return FormValidation.error("Must be a whole number of seconds.");
         }
+    }
+
+    /**
+     * Form validation for the service error-rate threshold.
+     *
+     * @param value the value
+     * @return the result
+     */
+    @POST
+    public FormValidation doCheckErrorRateThresholdPercent(@QueryParameter String value) {
+        return checkNumber(value, 0, 100, false);
+    }
+
+    /**
+     * Form validation for the error-rate window.
+     *
+     * @param value the value
+     * @return the result
+     */
+    @POST
+    public FormValidation doCheckErrorRateWindowMinutes(@QueryParameter String value) {
+        return checkNumber(value, 1, MAX_WINDOW_MINUTES, true);
+    }
+
+    /**
+     * Form validation for the latency budget.
+     *
+     * @param value the value
+     * @return the result
+     */
+    @POST
+    public FormValidation doCheckLatencyBudgetMillis(@QueryParameter String value) {
+        return checkNumber(value, 1, MAX_LATENCY_BUDGET_MILLIS, true);
+    }
+
+    /**
+     * Form validation for the latency multiplier.
+     *
+     * @param value the value
+     * @return the result
+     */
+    @POST
+    public FormValidation doCheckLatencyBudgetMultiplier(@QueryParameter String value) {
+        return checkNumber(value, 1, MAX_LATENCY_BUDGET_MULTIPLIER, false);
+    }
+
+    /**
+     * Form validation for the latency window.
+     *
+     * @param value the value
+     * @return the result
+     */
+    @POST
+    public FormValidation doCheckLatencyWindowMinutes(@QueryParameter String value) {
+        return checkNumber(value, 1, MAX_WINDOW_MINUTES, true);
+    }
+
+    /**
+     * Form validation for the minimum number of calls.
+     *
+     * @param value the value
+     * @return the result
+     */
+    @POST
+    public FormValidation doCheckMinCallsForServiceRates(@QueryParameter String value) {
+        return checkNumber(value, 1, Integer.MAX_VALUE, true);
+    }
+
+    private static FormValidation checkNumber(String value, double min, double max, boolean whole) {
+        Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+        String what = (whole ? "a whole number" : "a number") + " between " + plain(min) + " and " + plain(max);
+        try {
+            String v = Util.fixNull(value).trim();
+            double d = whole ? Long.parseLong(v) : Double.parseDouble(v);
+            return d >= min && d <= max ? FormValidation.ok() : FormValidation.error("Must be " + what + ".");
+        } catch (NumberFormatException e) {
+            return FormValidation.error("Must be " + what + ".");
+        }
+    }
+
+    private static String plain(double v) {
+        return v == Math.rint(v) ? Long.toString((long) v) : Double.toString(v);
     }
 
     /**

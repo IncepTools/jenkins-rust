@@ -274,11 +274,21 @@ different. Saves while jr-fingerprints is down at the last probe are skipped, no
 next sync catches up). **Exception:** once `JrFingerprintStorage` is selected the stage is not
 dropped automatically (there is no stock copy left to fall back to); only the monitor shows.
 
+The service triggers of §10.3 use the same path and the same exception: a service error rate
+above 1 % over 5 minutes (or every call failing for 5 minutes, which the 30 s health probe alone
+shows when jr-fingerprints is down), a p99 latency of `Save`, `Load`, `Delete`, `IsReady` and
+`List` above 2 × the latency budget over 15 minutes, and a version mismatch. Before
+`jrFingerprintStorage` is selected the stock files are the source of truth, so a drop loses
+nothing; after, no trigger drops the stage. Settings and defaults: [§10.3 as built](../10-migration-plan.md#automatic-rollback-triggers).
+
 ### Configuration
 
 `unclassified: jrFingerprints:` with the common keys (`enabled`, `address`, `deadlineSeconds`,
 `tlsEnabled`, `tlsServerCaCertificate`, `tlsClientCredentialsId`, `allowPlaintext`) and `mode`,
-`autoRollback`, `mismatchThresholdPercent`, `incompleteThresholdPercent`, `minCopiesForRates`.
+`autoRollback`, `mismatchThresholdPercent`, `incompleteThresholdPercent`, `minCopiesForRates`, and
+the service trigger keys `errorRateThresholdPercent`, `errorRateWindowMinutes`,
+`latencyBudgetMillis`, `latencyBudgetMultiplier`, `latencyWindowMinutes`,
+`minCallsForServiceRates`.
 Saved as `io.github.jenkinsrust.fingerprints.JrFingerprintsConfiguration.xml`; the selected
 storage is saved by core as `class="io.github.jenkinsrust.fingerprints.JrFingerprintStorage"`.
 These names never change. Production: TLS with a client certificate (mutual TLS), because the

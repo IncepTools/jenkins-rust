@@ -10,6 +10,12 @@ unclassified:
     mismatchThresholdPercent: 0.5
     incompleteThresholdPercent: 2.5
     minCopiesForRates: 40
+    errorRateThresholdPercent: 0.5
+    errorRateWindowMinutes: 10
+    latencyBudgetMillis: 25
+    latencyBudgetMultiplier: 3.0
+    latencyWindowMinutes: 30
+    minCallsForServiceRates: 200
     tlsEnabled: true
     tlsServerCaCertificate: "test-ca-placeholder"
     tlsClientCredentialsId: "jr-fingerprints-client"

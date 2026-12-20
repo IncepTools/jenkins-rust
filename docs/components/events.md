@@ -199,6 +199,15 @@ endpoint's answer is the verification. Automatic rollback drops `DELIVER` to `OB
 is lost, because events meant for delivery are then held in jr-events until an administrator
 resets the rollback in the **jr-events migration health** monitor.
 
+Besides forward results, the §10.3 service triggers drop `DELIVER` to `OBSERVE` the same way: a
+service error rate above 1 % over 5 minutes (every `Ack`, `GetStatus` and ended `Subscribe` stream
+counts, and every 30 s health probe, so jr-events being down for 5 minutes is enough), a p99 of
+`Ack` and `GetStatus` above 2 × the latency budget over 15 minutes, and a version mismatch. The
+settings (`errorRateThresholdPercent`, `errorRateWindowMinutes`, `latencyBudgetMillis`,
+`latencyBudgetMultiplier`, `latencyWindowMinutes`, `minCallsForServiceRates`) and their defaults
+are in [§10.3 as built](../10-migration-plan.md#automatic-rollback-triggers). A rollback does not re-route webhooks: it only changes what the adapter does
+with the events queued in jr-events.
+
 ### Forwarding (Forward mode)
 
 The adapter posts the original body byte for byte, with the headers jr-events kept (content type,
@@ -275,7 +284,7 @@ are a stable public API is **not verified** here.
 
 `EventsAdapterTest` (JenkinsRule, in-process fake `EventService`, a test webhook endpoint on the
 Jenkins under test): off by default, observe comparisons, held events, byte-exact ordered
-forwarding, rejection and rollback, retries and redelivery, GitLab token, missing paths, double
+forwarding, rejection and rollback, service error-rate rollback, retries and redelivery, GitLab token, missing paths, double
 delivery warning, reconnect after stream end, outage and lost connection, disabling.
 `ObservationLedgerTest` (pairing, expiry, bounds), `ConfigurationAsCodeTest` (import, export,
 stable XML names).

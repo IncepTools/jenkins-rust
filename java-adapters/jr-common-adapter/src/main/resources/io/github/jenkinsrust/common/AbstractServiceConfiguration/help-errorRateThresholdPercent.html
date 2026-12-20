@@ -1,0 +1,9 @@
+<div>
+  Service error rate, in percent, above which the adapter drops back one stage (migration plan
+  §10.3: more than 1 % over 5 minutes). Every call to the service and every 30-second health probe
+  counts; a call fails when the service answers UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN,
+  DATA_LOSS, RESOURCE_EXHAUSTED, UNIMPLEMENTED, UNAUTHENTICATED or PERMISSION_DENIED. The rate is
+  judged once the window holds the number of calls set below. A service that failed every call for
+  a whole window counts as 100 % even with fewer calls, so a service that is down rolls back too.
+  Default 1.
+</div>

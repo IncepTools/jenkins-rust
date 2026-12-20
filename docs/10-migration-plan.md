@@ -95,6 +95,51 @@ happens:
 - p99 latency more than 2× the stage budget over 15 minutes,
 - version mismatch between adapter and service.
 
+**As built (Java adapters).** All four adapters (`jr-logd`, `jr-artifacts`, `jr-fingerprints`,
+`jr-events`) implement all four triggers, plus an incomplete-copy rate. The rule and the counting
+are shared in `jr-common-adapter` (`RollbackGuard`, `ServiceCallMonitor`); every trigger drops one
+stage through the same path: the stage rolled back to and the reason are saved with the
+configuration, a `WARNING` is logged, and the adapter's migration monitor shows in
+**Manage Jenkins**.
+
+| Trigger | Evidence | Default (setting) |
+|---|---|---|
+| Mismatch in stage 2 | Copy and compared-read results since the last reset | any mismatch (`mismatchThresholdPercent: 0`) |
+| Incomplete copies | Abandoned copies / finished copies | above 1 % after 20 copies; `jr-events`: above 5 % after 20 forwards (`incompleteThresholdPercent`) |
+| Service error rate | Every gRPC call the adapter makes, and every 30 s health probe. A call fails when the service answers `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNKNOWN`, `DATA_LOSS`, `RESOURCE_EXHAUSTED`, `UNIMPLEMENTED`, `UNAUTHENTICATED` or `PERMISSION_DENIED`; answers a contract defines (`NOT_FOUND`, `FAILED_PRECONDITION`, ...) and the adapter's own cancellations are not failures | above 1 % (`errorRateThresholdPercent`) over 5 min (`errorRateWindowMinutes`), judged once the window holds 100 calls (`minCallsForServiceRates`) |
+| Service down | Every call failed for one whole error window, with calls throughout (the probe alone makes one every 30 s). This is the error rate at 100 %, judged without the 100-call minimum, so a service that is down rolls back even on an idle controller | as the error rate |
+| p99 latency | Unary calls that got an answer and whose time does not grow with the data (`jr-logd` `Read` is left out; streams always are). A call is "slow" when it took longer than budget × multiplier, the limit in force when it ended. With nearest-rank p99, p99 is above the limit exactly when more than 1 % of calls are slow, so no histogram is kept | above 2 × (`latencyBudgetMultiplier`) a 5 ms budget (`latencyBudgetMillis`) over 15 min (`latencyWindowMinutes`), judged once the window holds 100 calls |
+| Version mismatch | The last health probe found the service `INCOMPATIBLE` (it does not report the adapter's health name, `NOT_FOUND`/`UNIMPLEMENTED`, or `GetInfo` does not list the adapter's API package), or a call within the error window was answered `UNIMPLEMENTED` | always on |
+
+- **The latency budget is not a measured number.** No stage or component has a documented latency
+  budget yet. The default is the initial per-service budget in
+  [§10.7](#107-optimisation-playbook), "p99 control-plane call under 5 ms on the same host", an
+  estimate until Phase 0 reports replace it. A service on another host needs a higher
+  `latencyBudgetMillis`. There is one budget per adapter, for every stage.
+- **Bounded memory.** Each window is 30 fixed buckets (10 s for the error window, 30 s for the
+  latency window) holding two counters each. At any time a window covers between 29/30 of its
+  length and its whole length; a sample drops out with its bucket. The clock is monotonic; if it
+  ever went backwards the windows keep the latest time seen, and a jump forward past the window
+  empties them.
+- **No I/O under a lock.** Recording a call is a few arithmetic steps under a private lock, in the
+  gRPC callback. Triggers are judged after every recorded copy or comparison and after every
+  health probe (a Jenkins timer thread), so they also fire while the service is down and no other
+  call is made. A rollback writes only the adapter's configuration file.
+- **No flapping.** After an automatic rollback, the counters and windows start empty and each
+  service trigger is held off for one of its windows, so a lower stage drops further only on a
+  whole window of its own evidence. Nothing moves a stage up: the plan does not say who does, and
+  the adapters leave it to an administrator (**Reset after review** in the monitor, which also
+  starts new windows). The rollback survives a restart.
+- **Where a rollback goes, and why nothing is lost.** One stage down: `PRIMARY` → `VERIFY` →
+  `SHADOW` for `jr-logd`, `jr-artifacts` and `jr-fingerprints`, `DELIVER` → `OBSERVE` for
+  `jr-events`. In those stages the stock copy is always written (or, for `jr-events`, events meant
+  for delivery stay queued in jr-events), so a lower stage serves complete data. The lowest stage
+  has nothing below it (stage 0 is turning the adapter off, which stays a human decision), so only
+  the monitor shows. One exception: once `jrFingerprintStorage` is the selected fingerprint
+  storage, jr-fingerprints holds the only copy, so no trigger drops that stage; the monitor shows
+  the problem instead.
+- With `autoRollback: false` every trigger only shows the monitor.
+
 ### Control
 
 - One setting per component: `stage: 0..4`, in **Manage Jenkins** and in JCasC.
@@ -118,9 +163,8 @@ happens:
 says: a synchronous network write per console line would let a slow service slow the build.
 Instead the adapter compares the whole log (length and SHA-256) at build end and spills to a
 local file while the service is down, which gives the same evidence that nothing was lost.
-Per-step log comparison is not possible yet (the v1 contract has no per-step offsets). The
-rollback triggers implemented are the mismatch and incomplete-copy rates; error rate, latency
-and version-mismatch rollback while running are still open. Details:
+Per-step log comparison is not possible yet (the v1 contract has no per-step offsets). All four
+§10.3 rollback triggers are implemented ([as built](#automatic-rollback-triggers)). Details:
 [jr-logd adapter](components/logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback).
 
 **`jr-artifacts` as built.** The stock archive always runs first and is kept. The adapter copies

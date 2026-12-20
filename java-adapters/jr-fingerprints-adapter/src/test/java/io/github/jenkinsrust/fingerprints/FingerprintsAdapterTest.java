@@ -14,6 +14,8 @@ import hudson.model.Fingerprint;
 import hudson.model.Run;
 import hudson.util.StreamTaskListener;
 import io.github.jenkinsrust.common.ServiceHealth;
+import io.github.jenkinsrust.proto.fingerprints.v1.LoadRequest;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -359,5 +361,48 @@ class FingerprintsAdapterTest {
         FingerprintSync.run(StreamTaskListener.fromStdout());
         assertEquals(Mode.VERIFY, JrFingerprintsConfiguration.get().getEffectiveMode());
         assertInstanceOf(String.class, JrFingerprintsConfiguration.get().getRollbackReason());
+    }
+
+    /** Three loads that the service fails, then the periodic trigger check. */
+    private void failLoads() {
+        fake.down = true;
+        for (int i = 0; i < 3; i++) {
+            assertThrows(StatusRuntimeException.class,
+                    () -> FingerprintsConnection.get().blocking().load(LoadRequest.newBuilder().setId("x").build()));
+        }
+        FingerprintsConnection.get().probe();
+        ExtensionList.lookupSingleton(FingerprintsHealthProbe.class).checkRollbackTriggers();
+    }
+
+    /** §10.3 error-rate trigger: failed calls drop the adapter one stage. */
+    @Test
+    void serviceErrorRateRollsBackOneStage() throws Exception {
+        enable(Mode.VERIFY);
+        JrFingerprintsConfiguration cfg = JrFingerprintsConfiguration.get();
+        cfg.setMinCallsForServiceRates(3);
+        failLoads();
+        assertEquals(Mode.SHADOW, cfg.getEffectiveMode());
+        assertTrue(cfg.getRollbackReason().startsWith("Rolled back from VERIFY to SHADOW: service error rate "),
+                cfg.getRollbackReason());
+        assertTrue(cfg.getRollbackReason().contains("last error: jr-fingerprints not reachable"), cfg.getRollbackReason());
+        assertTrue(ExtensionList.lookupSingleton(FingerprintsMigrationMonitor.class).isActivated());
+    }
+
+    /**
+     * Once jr-fingerprints is the selected storage it holds the only copy, so the error-rate trigger
+     * only warns: dropping the stage would hide migrated fingerprints.
+     */
+    @Test
+    void serviceErrorRateNeverRollsBackTheSelectedStorage() throws Exception {
+        enable(Mode.PRIMARY);
+        select();
+        JrFingerprintsConfiguration cfg = JrFingerprintsConfiguration.get();
+        cfg.setMinCallsForServiceRates(3);
+        failLoads();
+        assertEquals(Mode.PRIMARY, cfg.getEffectiveMode());
+        assertTrue(JrFingerprintStorage.isSelected());
+        assertNotNull(MigrationGuard.get().getThresholdProblem());
+        assertTrue(ExtensionList.lookupSingleton(FingerprintsMigrationMonitor.class).isActivated());
+        fake.down = false;
     }
 }

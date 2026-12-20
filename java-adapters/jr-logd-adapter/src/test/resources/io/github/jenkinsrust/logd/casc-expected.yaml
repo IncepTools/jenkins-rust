@@ -3,8 +3,14 @@ allowPlaintext: true
 autoRollback: false
 deadlineSeconds: 7
 enabled: true
+errorRateThresholdPercent: "1.0"
+errorRateWindowMinutes: 5
 incompleteThresholdPercent: "2.5"
+latencyBudgetMillis: 5
+latencyBudgetMultiplier: "2.0"
+latencyWindowMinutes: 15
 minBuildsForRates: 50
+minCallsForServiceRates: 100
 mismatchThresholdPercent: "0.5"
 mode: PRIMARY
 tlsClientCredentialsId: "jr-logd-client"

@@ -18,4 +18,9 @@ public class FingerprintsHealthProbe extends ServiceHealthProbe {
     protected @NonNull ServiceConnection connection() {
         return FingerprintsConnection.get();
     }
+
+    @Override
+    protected void checkRollbackTriggers() {
+        MigrationGuard.get().checkServiceTriggers();
+    }
 }

@@ -249,6 +249,18 @@ All notable changes to this project are documented here. The format follows
 - jr-logd adapter: sends the build's W3C `traceparent` to jr-logd when the Jenkins OpenTelemetry
   plugin is installed (optional dependency). The plugin's log storage factory no longer deactivates
   the adapter while its log export is off.
+- Java adapters: the remaining automatic rollback triggers of migration plan §10.3, in all four
+  adapters: service error rate above 1 % over 5 minutes (also when the service is down: every
+  call failing for a whole window counts as 100 %, so the 30 s health probe alone is enough), p99
+  latency above 2 × the latency budget over 15 minutes, and version mismatch between adapter and
+  service (`INCOMPATIBLE` health probe or an `UNIMPLEMENTED` answer). Shared in
+  `jr-common-adapter` (`ServiceCallMonitor`, fixed-size `SlidingWindowCounter` windows). Every
+  stub's calls are recorded; triggers are judged after every probe. Each drops one stage like the
+  existing triggers (saved reason, `WARNING`, admin monitor), holds off for a window after a
+  rollback, and never moves a stage up. New settings in the UI and JCasC, defaults from §10.3:
+  `errorRateThresholdPercent` (1), `errorRateWindowMinutes` (5), `latencyBudgetMillis` (5, an
+  estimate from §10.7, not measured), `latencyBudgetMultiplier` (2), `latencyWindowMinutes` (15),
+  `minCallsForServiceRates` (100). The selected `jrFingerprintStorage` is still never rolled back.
 
 ### Added (developer setup)
 

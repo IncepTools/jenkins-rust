@@ -41,6 +41,19 @@ class CommonAdapterTest {
         int min = 4;
         boolean auto = true;
         final List<String> rollbacks = new ArrayList<>();
+        String problem;
+        final StringBuilder restarts = new StringBuilder();
+
+        @Override
+        public String serviceProblem() {
+            return problem;
+        }
+
+        @Override
+        public void restartServiceWindows(boolean afterRollback) {
+            restarts.append(afterRollback ? 'R' : 'r');
+            problem = null;
+        }
 
         @Override
         public double mismatchThresholdPercent() {

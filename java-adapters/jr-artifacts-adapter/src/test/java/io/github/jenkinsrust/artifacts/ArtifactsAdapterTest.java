@@ -569,4 +569,47 @@ class ArtifactsAdapterTest {
         b2.delete();
         await("copy deleted", () -> fake.pathsOf("p", b2.getNumber()).isEmpty());
     }
+
+    /** §10.3 version-mismatch trigger: an older jr-artifacts drops the adapter one stage, once. */
+    @Test
+    void versionMismatchRollsBackOneStageAndArchivingStaysStock() throws Exception {
+        enable(Mode.PRIMARY);
+        JrArtifactsConfiguration cfg = JrArtifactsConfiguration.get();
+        ArtifactsHealthProbe probe = ExtensionList.lookupSingleton(ArtifactsHealthProbe.class);
+        fake.apiPackages = List.of("grpc.health.v1", "jr.common.v1");
+        ArtifactsConnection.get().probe();
+        probe.checkRollbackTriggers();
+        assertEquals(Mode.VERIFY, cfg.getEffectiveMode());
+        assertEquals(Mode.PRIMARY, cfg.getMode(), "configured mode is kept");
+        assertTrue(cfg.getRollbackReason().startsWith("Rolled back from PRIMARY to VERIFY: version mismatch between "
+                + "adapter and service: jr-artifacts is not compatible with this adapter"), cfg.getRollbackReason());
+        assertTrue(ExtensionList.lookupSingleton(ArtifactsMigrationMonitor.class).isActivated());
+
+        // The next probe 30 s later sees the same service: no second drop within the hold-off.
+        ArtifactsConnection.get().probe();
+        probe.checkRollbackTriggers();
+        assertEquals(Mode.VERIFY, cfg.getEffectiveMode());
+
+        // Builds still archive, in the stock archive.
+        FreeStyleProject p = j.createFreeStyleProject("incompatible");
+        p.getBuildersList().add(new TestBuilder() {
+            @Override
+            public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                    throws InterruptedException, IOException {
+                build.getWorkspace().child("a.txt").write("kept", "UTF-8");
+                return true;
+            }
+        });
+        p.getPublishersList().add(new ArtifactArchiver("a.txt"));
+        FreeStyleBuild b = j.buildAndAssertSuccess(p);
+        assertTrue(new File(b.getArtifactsDir(), "a.txt").isFile(), "stock archive");
+
+        // Once jr-artifacts is upgraded, an administrator steps the stage back up.
+        fake.apiPackages = List.of("grpc.health.v1", "jr.artifacts.v1", "jr.common.v1");
+        ArtifactsConnection.get().probe();
+        probe.checkRollbackTriggers();
+        assertEquals(Mode.VERIFY, cfg.getEffectiveMode(), "recovery alone does not move the stage up");
+        ExtensionList.lookupSingleton(ArtifactsMigrationMonitor.class).reset();
+        assertEquals(Mode.PRIMARY, cfg.getEffectiveMode());
+    }
 }

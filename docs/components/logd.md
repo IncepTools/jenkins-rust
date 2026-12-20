@@ -378,6 +378,12 @@ listener at the end of `finish()`.
 | Mismatch threshold | `mismatchThresholdPercent` (0–100) | 0 (any mismatch) |
 | Incomplete-copy threshold | `incompleteThresholdPercent` (0–100) | 1 |
 | Copies before the incomplete rate is judged | `minBuildsForRates` | 20 |
+| Service error-rate threshold | `errorRateThresholdPercent` (0–100) | 1 |
+| Error-rate window | `errorRateWindowMinutes` (1–1440) | 5 |
+| p99 latency budget per control-plane call | `latencyBudgetMillis` (1–60000) | 5 (estimate, [§10.3](../10-migration-plan.md#automatic-rollback-triggers)) |
+| Roll back when p99 is above the budget times | `latencyBudgetMultiplier` (1–100) | 2 |
+| Latency window | `latencyWindowMinutes` (1–1440) | 15 |
+| Calls before the error rate and p99 are judged | `minCallsForServiceRates` | 100 |
 | TLS on the gRPC channel | `tlsEnabled` | `false` |
 | Server CA certificate (PEM) | `tlsServerCaCertificate` | empty (JVM default trust store) |
 | Client certificate for mutual TLS | `tlsClientCredentialsId` (ID of a certificate credential) | empty |
@@ -492,6 +498,18 @@ shows the problem in **Manage Jenkins** while a threshold is exceeded or a rollb
 force; its **Reset after review** button (POST, Administer permission) clears both and starts a
 new window. The rollback survives a restart; the counters do not.
 
+The three service triggers of §10.3 drop a stage the same way ("Rolled back from PRIMARY to
+VERIFY: service error rate ..."): a service error rate above `errorRateThresholdPercent` over
+`errorRateWindowMinutes`, or every call failing for a whole window (jr-logd down: the 30 s health
+probe alone is enough evidence); a p99 latency above `latencyBudgetMultiplier` ×
+`latencyBudgetMillis` over `latencyWindowMinutes`; and a version mismatch (the probe finds the
+service `INCOMPATIBLE`, or a call is answered `UNIMPLEMENTED`). `Read` is not a latency sample,
+because its time grows with the bytes it returns (up to 4 MiB); `Open`, `Stat`, `Close` and
+`Delete` are. The stock file is always written, so a rollback for any reason loses nothing. After
+a rollback each trigger needs a whole window of new evidence before it drops another stage, and
+only an administrator moves the stage back up. The configuration page shows the window counts
+under **Status**. Rules, defaults and where they come from: [§10.3 as built](../10-migration-plan.md#automatic-rollback-triggers).
+
 **Retention.** When Jenkins deletes a build, the adapter calls `Delete` in the background.
 Deleting a whole job does not: core removes the job directory without calling
 `RunListener.onDeleted` for its builds (`AbstractItem.performDelete`), so jr-logd keeps those
@@ -502,15 +520,15 @@ first successful `Open` as stale: if `Open` answers `FAILED_PRECONDITION` (close
 never while a copy of another build with the same job name and number is still running (that build
 then uses stock storage only), and nothing has been sent yet. After the first successful `Open`
 nothing is ever deleted; a closed log then abandons the copy as before. Found by the equivalence
-run ([tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md#results-of-the-first-run-2026-12-20)),
+run ([tests/equivalence](https://github.com/IncepTools/jenkins-rust/blob/main/tests/equivalence/README.md#results-2026-12-20)),
 fixed by this replacement. Still open: the logs of a deleted job whose name is never used again
 stay in jr-logd; core gives the adapter no list of the deleted builds, and deleting by number
 range after `ItemListener.onDeleted` could race with a new job of the same name.
 
 **Not done yet:** agents writing directly to jr-logd (all bytes go through the controller today);
-`Tail` for the progressive console; trace context on console reads of finished builds; the
-§10.3 rollback triggers on service error rate and p99 latency; stage 4 (Rust only, without the
-stock copy); scoping the stage by folder.
+`Tail` for the progressive console; trace context on console reads of finished builds; a measured
+latency budget (the 5 ms default is an estimate); stage 4 (Rust only, without the stock copy);
+scoping the stage by folder.
 
 ## Expected gain (to be confirmed in Phase 0)
 

@@ -166,6 +166,10 @@ Every service ships as:
 | Version mismatch | Adapter refuses to enable; stock behaviour | None |
 | Corrupt index (history, fingerprints) | Rebuild from the authoritative store; the admin can trigger a rebuild | Index only |
 
+In addition, a service that keeps failing calls, is slow at p99, or is incompatible drops its
+adapter one migration stage and shows the admin monitor (the automatic rollback triggers,
+[§10.3 as built](10-migration-plan.md#automatic-rollback-triggers)).
+
 **Rule:** no adapter call may hold a Jenkins lock (for example the Queue lock) while waiting
 on the network.
 

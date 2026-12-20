@@ -4,6 +4,8 @@ autoRollback: false
 bitbucketPath: "bitbucket-hook/"
 deadlineSeconds: 9
 enabled: true
+errorRateThresholdPercent: "0.5"
+errorRateWindowMinutes: 10
 forwardBaseUrl: "http://localhost:8080/"
 forwardTimeoutSeconds: 12
 giteaPath: "gitea-hook/"
@@ -11,7 +13,11 @@ githubPath: "github-webhook/"
 gitlabPath: "gitlab-hook/"
 gitlabTokenCredentialsId: "gitlab-token"
 incompleteThresholdPercent: "2.5"
+latencyBudgetMillis: 25
+latencyBudgetMultiplier: "3.0"
+latencyWindowMinutes: 30
 maxInFlight: 128
+minCallsForServiceRates: 200
 minEventsForRates: 40
 mismatchThresholdPercent: "0.5"
 mode: DELIVER

@@ -42,6 +42,12 @@ class ConfigurationAsCodeTest {
         assertEquals(0.5, cfg.getMismatchThresholdPercent());
         assertEquals(2.5, cfg.getIncompleteThresholdPercent());
         assertEquals(40, cfg.getMinEventsForRates());
+        assertEquals(0.5, cfg.getErrorRateThresholdPercent());
+        assertEquals(10, cfg.getErrorRateWindowMinutes());
+        assertEquals(25, cfg.getLatencyBudgetMillis());
+        assertEquals(3.0, cfg.getLatencyBudgetMultiplier());
+        assertEquals(30, cfg.getLatencyWindowMinutes());
+        assertEquals(200, cfg.getMinCallsForServiceRates());
         assertTrue(cfg.isTlsEnabled());
         assertEquals("test-ca-placeholder", cfg.getTlsServerCaCertificate());
         assertEquals("jr-events-client", cfg.getTlsClientCredentialsId());

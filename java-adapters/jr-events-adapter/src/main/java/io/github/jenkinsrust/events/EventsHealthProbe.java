@@ -18,4 +18,9 @@ public class EventsHealthProbe extends ServiceHealthProbe {
     protected @NonNull ServiceConnection connection() {
         return EventsConnection.get();
     }
+
+    @Override
+    protected void checkRollbackTriggers() {
+        EventsMigrationGuard.get().checkServiceTriggers();
+    }
 }

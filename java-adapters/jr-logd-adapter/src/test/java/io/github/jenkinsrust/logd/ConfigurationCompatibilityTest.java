@@ -31,6 +31,11 @@ class ConfigurationCompatibilityTest {
     /** The global-configuration file name and root element: the class name, never changed. */
     private static final String PERSISTED_NAME = "io.github.jenkinsrust.logd.JrLogdConfiguration";
 
+    /** Settings added after 0.0.0, with their defaults (docs/10-migration-plan.md §10.3). */
+    private static final Set<String> SERVICE_TRIGGER_ELEMENTS = Set.of("errorRateThresholdPercent",
+            "errorRateWindowMinutes", "latencyBudgetMillis", "latencyBudgetMultiplier", "latencyWindowMinutes",
+            "minCallsForServiceRates");
+
     private static final Pattern ELEMENT = Pattern.compile("^\\s*<([A-Za-z][A-Za-z0-9.]*)>", Pattern.MULTILINE);
 
     @Test
@@ -65,7 +70,11 @@ class ConfigurationCompatibilityTest {
         // read what this one writes. (Field order may differ; XStream reads by name.)
         fromXml.save();
         String resaved = Files.readString(file.toPath(), StandardCharsets.UTF_8);
-        assertEquals(elements(fixture), elements(resaved));
+        // The service rollback trigger settings were added after 0.0.0: an old file loads their
+        // defaults (in settings() above), and saving adds exactly their elements.
+        Set<String> expected = elements(fixture);
+        expected.addAll(SERVICE_TRIGGER_ELEMENTS);
+        assertEquals(expected, elements(resaved));
         assertTrue(resaved.contains("<" + PERSISTED_NAME + ">"), resaved);
     }
 
@@ -83,6 +92,12 @@ class ConfigurationCompatibilityTest {
         m.put("tlsServerCaCertificate", c.getTlsServerCaCertificate());
         m.put("tlsClientCredentialsId", c.getTlsClientCredentialsId());
         m.put("allowPlaintext", c.isAllowPlaintext());
+        m.put("errorRateThresholdPercent", c.getErrorRateThresholdPercent());
+        m.put("errorRateWindowMinutes", c.getErrorRateWindowMinutes());
+        m.put("latencyBudgetMillis", c.getLatencyBudgetMillis());
+        m.put("latencyBudgetMultiplier", c.getLatencyBudgetMultiplier());
+        m.put("latencyWindowMinutes", c.getLatencyWindowMinutes());
+        m.put("minCallsForServiceRates", c.getMinCallsForServiceRates());
         return m;
     }
 

@@ -97,10 +97,13 @@ public class EventsConnection extends ServiceConnection {
         return withCallDefaults(EventServiceGrpc.newBlockingStub(channel()), null);
     }
 
-    /** @return a blocking stub without a deadline, only for the long-lived Subscribe stream */
+    /**
+     * @return a blocking stub without a deadline, only for the long-lived Subscribe stream. Its end
+     *     still counts for the service error rate.
+     */
     @NonNull
     EventServiceGrpc.EventServiceBlockingStub streaming() {
-        return EventServiceGrpc.newBlockingStub(channel());
+        return withCallRecording(EventServiceGrpc.newBlockingStub(channel()));
     }
 
     /** Shuts the channel down when Jenkins stops. */

@@ -81,10 +81,10 @@ What lives where:
 | `jr-common-adapter` (`io.github.jenkinsrust.common`) | `jr-logd-adapter` (`io.github.jenkinsrust.logd`) |
 |---|---|
 | `GrpcChannels`, `ChannelSettings`, `ChannelTarget`: channel building, TLS, mutual TLS with a Credentials-plugin certificate credential, the loopback-only plaintext rule, readable TLS errors | `LogdLogStorageFactory`, `ShadowSession`, `TeeLogStorage`, `TeeOutputStream`, `VerifyingReadStorage`, `PrimaryReadStorage`, `VerifiedMarker`, `ShadowStats`, `LogdRunListener`, `InertLogStorageFactory`: everything about Pipeline logs, spill and replay |
-| `ServiceConnection`, `ServiceHealth`, `ServiceHealthProbe`: shared channel, deadlines on every stub, `grpc.health.v1` probe, `GetInfo` minimum-version check, cached health | `LogdConnection`, `LogdHealthProbe`: the jr-logd names (`jr.logd.v1`, `jr.logd.v1.LogService`), the 8 MiB message limit, `LogService` stubs |
-| `AbstractServiceConfiguration`: the connection settings (`enabled`, `address`, `deadlineSeconds`, `tlsEnabled`, `tlsServerCaCertificate`, `tlsClientCredentialsId`, `allowPlaintext`), their form checks and **Test connection** | `JrLogdConfiguration` (`@Symbol("jrLogd")`): mode, rollback thresholds and state, `config.jelly`, help files |
+| `ServiceConnection`, `ServiceHealth`, `ServiceHealthProbe`: shared channel, deadlines on every stub, `grpc.health.v1` probe, `GetInfo` minimum-version check, cached health, call recording for the service rollback triggers (judged after every probe) | `LogdConnection`, `LogdHealthProbe`: the jr-logd names (`jr.logd.v1`, `jr.logd.v1.LogService`), the 8 MiB message limit, `LogService` stubs |
+| `AbstractServiceConfiguration`: the connection settings (`enabled`, `address`, `deadlineSeconds`, `tlsEnabled`, `tlsServerCaCertificate`, `tlsClientCredentialsId`, `allowPlaintext`) and the service rollback trigger settings (`errorRateThresholdPercent`, `errorRateWindowMinutes`, `latencyBudgetMillis`, `latencyBudgetMultiplier`, `latencyWindowMinutes`, `minCallsForServiceRates`, with shared help files), their form checks and **Test connection** | `JrLogdConfiguration` (`@Symbol("jrLogd")`): mode, rollback thresholds and state, `config.jelly`, help files |
 | `Traceparent`, `TraceparentSource` (extension point), `OpenTelemetryTraceparentSource` (optional) | `OpenTelemetryIntegration`: only the OpenTelemetry log-storage coexistence rule |
-| `MigrationLadder`, `RollbackGuard`: stages as an enum, effective stage, the §10.3 rate thresholds and one-stage rollback | `Mode` (`SHADOW`, `VERIFY`, `PRIMARY`), `MigrationGuard`: event names and the link to `JrLogdConfiguration` |
+| `MigrationLadder`, `RollbackGuard`, `ServiceCallMonitor`, `SlidingWindowCounter`: stages as an enum, effective stage, the §10.3 triggers (mismatch and incomplete rates, service error rate, p99 latency, version mismatch; [as built](../docs/10-migration-plan.md#automatic-rollback-triggers)) in fixed-size windows, and one-stage rollback | `Mode` (`SHADOW`, `VERIFY`, `PRIMARY`), `MigrationGuard`: event names and the link to `JrLogdConfiguration` |
 | `AbstractMigrationMonitor`: administrative monitor with **Reset after review** | `LogdMigrationMonitor` and its `message.jelly` |
 
 The stubs generated from [`../proto`](../proto/) (every package, `io.github.jenkinsrust.proto.*`)
@@ -218,10 +218,15 @@ For example `jr-artifacts-adapter` (`ArtifactManagerFactory`, service `jr-artifa
    `@Symbol`, `load()` in the constructor, `config.jelly` (copy the connection entries and the
    **Test connection** button from `JrLogdConfiguration/config.jelly`) and the help files. Its
    class name becomes the saved file name and JCasC must keep working: never rename it later.
-4. `XxxHealthProbe extends ServiceHealthProbe`. Decide from `connection.isUp()` only, never
-   from a network call, so a build-time decision does no I/O under a Jenkins lock.
+4. `XxxHealthProbe extends ServiceHealthProbe`, with `checkRollbackTriggers()` calling your
+   guard's `RollbackGuard.checkServiceTriggers()`. Decide from `connection.isUp()` only, never
+   from a network call, so a build-time decision does no I/O under a Jenkins lock. Make every stub
+   with `withCallDefaults` (or `withCallRecording` for a stream without a deadline) so its calls
+   count for the service triggers; override `isLatencyMeasured` for unary calls whose time grows
+   with their data.
 5. If the adapter has migration stages: an enum ordered lowest first, a `RollbackGuard` with a
-   `Policy` over your configuration, and a monitor extending `AbstractMigrationMonitor` with its
+   `Policy` over your configuration (including `serviceProblem()` and `restartServiceWindows()`,
+   which delegate to your connection), the service trigger entries in `config.jelly`, and a monitor extending `AbstractMigrationMonitor` with its
    own `message.jelly`.
 6. Tests: a fake service in-process, as `jr-logd-adapter`'s `FakeLogService`, which also serves
    `grpc.health.v1` and `jr.common.v1.InfoService`; a JCasC round trip; the failure modes of
@@ -269,6 +274,12 @@ unclassified:
     mismatchThresholdPercent: 0       # any mismatch trips it
     incompleteThresholdPercent: 1
     minBuildsForRates: 20
+    errorRateThresholdPercent: 1      # service errors above 1 %...
+    errorRateWindowMinutes: 5         # ...over 5 minutes
+    latencyBudgetMillis: 5            # estimate (docs/10-migration-plan.md §10.7); raise for another host
+    latencyBudgetMultiplier: 2        # p99 above 2 x the budget...
+    latencyWindowMinutes: 15          # ...over 15 minutes
+    minCallsForServiceRates: 100
     tlsEnabled: false                 # plaintext: allowed only to a loopback address
     allowPlaintext: false             # true allows plaintext elsewhere (insecure, warned)
 ```

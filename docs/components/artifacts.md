@@ -238,6 +238,12 @@ unclassified:
 | Mismatch threshold | `mismatchThresholdPercent` (0–100) | 0 (any mismatch) |
 | Incomplete-copy threshold | `incompleteThresholdPercent` (0–100) | 1 |
 | Copies before the incomplete rate is judged | `minBuildsForRates` | 20 |
+| Service error-rate threshold | `errorRateThresholdPercent` (0–100) | 1 |
+| Error-rate window | `errorRateWindowMinutes` (1–1440) | 5 |
+| p99 latency budget per control-plane call | `latencyBudgetMillis` (1–60000) | 5 (estimate, [§10.3](../10-migration-plan.md#automatic-rollback-triggers)) |
+| Roll back when p99 is above the budget times | `latencyBudgetMultiplier` (1–100) | 2 |
+| Latency window | `latencyWindowMinutes` (1–1440) | 15 |
+| Calls before the error rate and p99 are judged | `minCallsForServiceRates` | 100 |
 | TLS, server CA, client certificate, plaintext rule | `tlsEnabled`, `tlsServerCaCertificate`, `tlsClientCredentialsId`, `allowPlaintext` | as for [jr-logd](logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback) |
 
 The rollback state is saved with the configuration but has no JCasC key.
@@ -356,7 +362,8 @@ presigned URLs is the open question below.
 | An upload or commit fails during the build | The build is not affected; the copy is recorded `INCOMPLETE` |
 | Copy differs at finalization | `MISMATCH`; any mismatch rolls back one stage (default threshold 0 %) |
 | Stage 2 read-back differs, or stage 3 `Read` answers `DATA_LOSS` | Counted as a read mismatch; rolls back one stage. The reader still gets the stock bytes |
-| jr-artifacts unavailable in stage 3 | That operation falls back to the stock archive; not a mismatch |
+| jr-artifacts unavailable in stage 3 | That operation falls back to the stock archive; not a mismatch. It counts for the service error rate |
+| Service error rate above 1 % over 5 min, every call failing for 5 min, p99 of unary calls above 2 × the budget over 15 min, or an incompatible service | Rolls back one stage ("Rolled back from PRIMARY to VERIFY: ..."); the stock archive is always kept, so nothing is lost. `Upload` and `Read` are streams and never latency samples. Rules and defaults: [§10.3 as built](../10-migration-plan.md#automatic-rollback-triggers) |
 
 The migration monitor in **Manage Jenkins** shows threshold problems and rollbacks, with
 **Reset after review**. Every gRPC call has a deadline. All background work is bounded: two copy
@@ -366,8 +373,8 @@ comparison thread with a queue of 100 (a comparison that cannot be queued is cou
 ### Known limits of this version
 
 - Not covered: `stash`/`unstash` (`StashManager`) stays stock.
-- The rollback triggers implemented are the mismatch and incomplete-copy rates; error-rate and
-  latency rollback, as for jr-logd, are open.
+- The latency budget (`latencyBudgetMillis`, default 5 ms) is an estimate from
+  [§10.7](../10-migration-plan.md#107-optimisation-playbook), not a measured number.
 - Stage 2 compares on first access per build since Jenkins started, the whole archive, not a
   sample per read.
 - A job renamed after its builds were copied keeps its copies under the old name; the state file

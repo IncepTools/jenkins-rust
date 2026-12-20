@@ -5,7 +5,15 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import io.github.jenkinsrust.proto.common.v1.GetInfoRequest;
 import io.github.jenkinsrust.proto.common.v1.GetInfoResponse;
 import io.github.jenkinsrust.proto.common.v1.InfoServiceGrpc;
+import io.github.jenkinsrust.shaded.io.grpc.CallOptions;
+import io.github.jenkinsrust.shaded.io.grpc.Channel;
+import io.github.jenkinsrust.shaded.io.grpc.ClientCall;
+import io.github.jenkinsrust.shaded.io.grpc.ClientInterceptor;
+import io.github.jenkinsrust.shaded.io.grpc.ForwardingClientCall;
+import io.github.jenkinsrust.shaded.io.grpc.ForwardingClientCallListener;
 import io.github.jenkinsrust.shaded.io.grpc.ManagedChannel;
+import io.github.jenkinsrust.shaded.io.grpc.Metadata;
+import io.github.jenkinsrust.shaded.io.grpc.MethodDescriptor;
 import io.github.jenkinsrust.shaded.io.grpc.Status;
 import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckRequest;
@@ -29,6 +37,11 @@ import jenkins.util.Timer;
  * <p>Building a channel does no network I/O and is done outside this object's lock; the old
  * channel is shut down outside the lock too. Every stub prepared by {@link #withCallDefaults}
  * carries the configured deadline, and every probe call has one.
+ *
+ * <p>Every call made through such a stub, and every background probe, is also recorded in a
+ * {@link ServiceCallMonitor}: the evidence for the error-rate, p99-latency and version-mismatch
+ * rollback triggers ({@link #serviceProblem()}). Recording takes a private lock for a few
+ * arithmetic steps and never does I/O.
  */
 public abstract class ServiceConnection {
 
@@ -40,6 +53,31 @@ public abstract class ServiceConnection {
     private volatile ServiceHealth health = ServiceHealth.UNKNOWN;
     private volatile String healthDetail = "not checked yet";
     private volatile String healthAddress = "";
+
+    private final ServiceCallMonitor calls = new ServiceCallMonitor(this::nanoTime);
+
+    /** Records the outcome and duration of each call. */
+    private final ClientInterceptor callRecorder = new ClientInterceptor() {
+        @Override
+        public <Q, R> ClientCall<Q, R> interceptCall(MethodDescriptor<Q, R> method, CallOptions options, Channel next) {
+            return new ForwardingClientCall.SimpleForwardingClientCall<Q, R>(next.newCall(method, options)) {
+                @Override
+                public void start(Listener<R> listener, Metadata headers) {
+                    long started = calls.nanoTime();
+                    super.start(new ForwardingClientCallListener.SimpleForwardingClientCallListener<R>(listener) {
+                        @Override
+                        public void onClose(Status status, Metadata trailers) {
+                            try {
+                                recordCall(method, status, calls.nanoTime() - started);
+                            } finally {
+                                super.onClose(status, trailers);
+                            }
+                        }
+                    }, headers);
+                }
+            };
+        }
+    };
 
     /** @return the adapter's global configuration */
     protected abstract @NonNull AbstractServiceConfiguration configuration();
@@ -61,6 +99,116 @@ public abstract class ServiceConnection {
      * @return a new channel
      */
     protected abstract @NonNull ManagedChannel newChannel(@NonNull ChannelTarget target);
+
+    /**
+     * The clock of the rollback trigger windows, in monotonic nanoseconds. Adapters override it only
+     * so tests can move time.
+     *
+     * @return the current time
+     */
+    protected long nanoTime() {
+        return System.nanoTime();
+    }
+
+    /**
+     * Whether a call's duration is a p99 latency sample. Default: every unary call. Streams last as
+     * long as their data, so they are never samples; an adapter excludes unary calls whose time
+     * grows with the amount of data, too.
+     *
+     * @param method the called method
+     * @return whether to time it
+     */
+    protected boolean isLatencyMeasured(@NonNull MethodDescriptor<?, ?> method) {
+        return method.getType() == MethodDescriptor.MethodType.UNARY;
+    }
+
+    /**
+     * Whether a call's status means the service failed it, for the error rate. Answers the
+     * contracts define ({@code NOT_FOUND}, {@code FAILED_PRECONDITION}, {@code OUT_OF_RANGE}, ...)
+     * and the adapter's own cancellations are not failures.
+     *
+     * @param code the status code
+     * @return true for {@code UNAVAILABLE}, {@code DEADLINE_EXCEEDED}, {@code INTERNAL},
+     *     {@code UNKNOWN}, {@code DATA_LOSS}, {@code RESOURCE_EXHAUSTED}, {@code UNIMPLEMENTED},
+     *     {@code UNAUTHENTICATED} and {@code PERMISSION_DENIED}
+     */
+    public static boolean isServiceError(@NonNull Status.Code code) {
+        switch (code) {
+            case UNAVAILABLE:
+            case DEADLINE_EXCEEDED:
+            case INTERNAL:
+            case UNKNOWN:
+            case DATA_LOSS:
+            case RESOURCE_EXHAUSTED:
+            case UNIMPLEMENTED:
+            case UNAUTHENTICATED:
+            case PERMISSION_DENIED:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void recordCall(MethodDescriptor<?, ?> method, Status status, long durationNanos) {
+        try {
+            ServiceCallMonitor.Settings s = configuration().serviceTriggerSettings();
+            boolean failed = isServiceError(status.getCode());
+            if (status.getCode() == Status.Code.UNIMPLEMENTED) {
+                calls.recordUnimplemented(serviceName() + " does not implement " + method.getFullMethodName()
+                        + " (older than the adapter)");
+            }
+            calls.recordCall(s, failed, failed ? method.getBareMethodName() + ": " + status.getCode()
+                    + (status.getDescription() == null ? "" : " " + status.getDescription()) : null,
+                    !failed && isLatencyMeasured(method), durationNanos);
+        } catch (RuntimeException e) {
+            // Never let bookkeeping break a call (for example while Jenkins shuts down).
+            logger().log(Level.FINE, "could not record a call", e);
+        }
+    }
+
+    /**
+     * Adds call recording to a stub, for the rollback triggers. {@link #withCallDefaults} already
+     * does this; use it alone only for a stub that must have no deadline (a long-lived stream).
+     *
+     * @param stub a fresh stub on {@link #channel()}
+     * @param <S> the stub type
+     * @return the stub with recording
+     */
+    @NonNull
+    public <S extends AbstractStub<S>> S withCallRecording(@NonNull S stub) {
+        return stub.withInterceptors(callRecorder);
+    }
+
+    /**
+     * The first service rollback trigger exceeded: version mismatch, error rate or p99 latency
+     * (docs/10-migration-plan.md §10.3). Never does network I/O.
+     *
+     * @return the problem, or null (always null while the adapter is not active)
+     */
+    @CheckForNull
+    public String serviceProblem() {
+        AbstractServiceConfiguration cfg = configuration();
+        if (!cfg.isActive()) {
+            return null;
+        }
+        return calls.problem(cfg.serviceTriggerSettings(), serviceName());
+    }
+
+    /**
+     * Starts new windows for the service triggers.
+     *
+     * @param afterRollback true after an automatic rollback (each trigger then needs one full
+     *     window of new evidence), false after an administrator's reset
+     */
+    public void restartServiceWindows(boolean afterRollback) {
+        calls.restart(afterRollback, configuration().serviceTriggerSettings());
+    }
+
+    /** @return the trigger windows' counts in one line, for the configuration page */
+    @NonNull
+    public String describeServiceCalls() {
+        return calls.describe(configuration().serviceTriggerSettings());
+    }
 
     /** @return the logger for health changes; the adapter's own, so log settings stay per adapter */
     protected abstract @NonNull Logger logger();
@@ -134,7 +282,7 @@ public abstract class ServiceConnection {
      */
     @NonNull
     public <S extends AbstractStub<S>> S withCallDefaults(@NonNull S stub, @CheckForNull String traceparent) {
-        S s = stub.withInterceptors(Traceparent.INTERCEPTOR);
+        S s = stub.withInterceptors(Traceparent.INTERCEPTOR, callRecorder);
         // CallOptions rejects null values: set the option only when there is one.
         return (traceparent == null ? s : s.withOption(Traceparent.OPTION, traceparent))
                 .withDeadlineAfter(configuration().getDeadlineSeconds(), TimeUnit.SECONDS);
@@ -181,6 +329,14 @@ public abstract class ServiceConnection {
         }
         ServiceHealth h = problem == null ? ServiceHealth.UP
                 : problem.startsWith(incompatiblePrefix()) ? ServiceHealth.INCOMPATIBLE : ServiceHealth.DOWN;
+        if (!s.address().equals(healthAddress)) {
+            // Another service: the evidence about the previous one does not apply.
+            calls.restart(false, cfg.serviceTriggerSettings());
+        }
+        calls.setProbeVersionProblem(h == ServiceHealth.INCOMPATIBLE ? problem : null);
+        if (h != ServiceHealth.INCOMPATIBLE) {
+            calls.recordProbe(cfg.serviceTriggerSettings(), h == ServiceHealth.UP, problem);
+        }
         record(h, s.address(), problem == null ? "reachable and compatible (" + s.describe() + ")" : problem);
     }
 

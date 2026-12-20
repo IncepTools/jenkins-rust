@@ -3,8 +3,14 @@ allowPlaintext: true
 autoRollback: false
 deadlineSeconds: 7
 enabled: true
+errorRateThresholdPercent: "0.5"
+errorRateWindowMinutes: 10
 incompleteThresholdPercent: "2.5"
+latencyBudgetMillis: 25
+latencyBudgetMultiplier: "3.0"
+latencyWindowMinutes: 30
 minBuildsForRates: 50
+minCallsForServiceRates: 200
 mismatchThresholdPercent: "0.5"
 mode: PRIMARY
 tlsClientCredentialsId: "jr-artifacts-client"

@@ -55,6 +55,16 @@ public final class MigrationGuard {
         }
 
         @Override
+        public String serviceProblem() {
+            return FingerprintsConnection.get().serviceProblem();
+        }
+
+        @Override
+        public void restartServiceWindows(boolean afterRollback) {
+            FingerprintsConnection.get().restartServiceWindows(afterRollback);
+        }
+
+        @Override
         public boolean rollBackOneStage(@NonNull String why) {
             JrFingerprintsConfiguration cfg = JrFingerprintsConfiguration.get();
             if (JrFingerprintStorage.isSelected()) {
@@ -98,6 +108,14 @@ public final class MigrationGuard {
 
     void recordCompared(String id, boolean equal) {
         guard.recordComparedRead(equal, "fingerprint " + id + " in jr-fingerprints differs from the stock file");
+    }
+
+    /**
+     * Judges the service triggers (version mismatch, error rate, p99 latency); called by the health
+     * probe every 30 seconds.
+     */
+    void checkServiceTriggers() {
+        guard.checkServiceTriggers();
     }
 
     /** @return the mismatch rate in percent since the last reset */

@@ -15,7 +15,16 @@ import java.util.concurrent.atomic.AtomicLong;
  *       With a threshold of 0 %, any mismatch trips it, as §10.3 asks for stage 2.</li>
  *   <li>Incomplete rate: abandoned copies / all finished copies, once at least
  *       {@link Policy#minOutcomesForRates()} copies finished.</li>
+ *   <li>Service triggers: version mismatch, error rate over 5 minutes and p99 latency over
+ *       15 minutes, from {@link Policy#serviceProblem()} (normally
+ *       {@link ServiceConnection#serviceProblem()}). They are judged at every event and at
+ *       {@link #checkServiceTriggers()}, which the health probe calls every 30 seconds, so they
+ *       also fire while the service is down and the adapter makes no other call.</li>
  * </ul>
+ *
+ * <p>After an automatic rollback the counters and the service windows start again, so the lower
+ * stage is judged on its own evidence. Nothing ever moves a stage up: the rollback stays until an
+ * administrator resets it ({@link #reset()}).
  *
  * <p>An adapter holds one guard and describes each event in its own words. The thresholds and the
  * stage change come from its {@link Policy}, read at each event, so a configuration change applies
@@ -44,6 +53,24 @@ public final class RollbackGuard {
          * @return true if a stage was dropped; false at the lowest stage
          */
         boolean rollBackOneStage(@NonNull String why);
+
+        /**
+         * The first service trigger exceeded (version mismatch, error rate, p99 latency). Must not
+         * do network I/O.
+         *
+         * @return the problem, or null. Default: none.
+         */
+        @CheckForNull
+        default String serviceProblem() {
+            return null;
+        }
+
+        /**
+         * Starts new windows for the service triggers.
+         *
+         * @param afterRollback true after an automatic rollback, false after a reset
+         */
+        default void restartServiceWindows(boolean afterRollback) {}
     }
 
     private final Policy policy;
@@ -119,7 +146,15 @@ public final class RollbackGuard {
             return String.format(Locale.ROOT, "incomplete copy rate %.2f %% (%d of %d) is above %.2f %%",
                     getIncompleteRatePercent(), incomplete.get(), outcomes, policy.incompleteThresholdPercent());
         }
-        return null;
+        return policy.serviceProblem();
+    }
+
+    /**
+     * Judges the service triggers without a new event. Called by the health probe; never does
+     * network I/O (a rollback saves the configuration file).
+     */
+    public void checkServiceTriggers() {
+        evaluate(null);
     }
 
     /** @return the last event that tripped a threshold, or null */
@@ -140,6 +175,7 @@ public final class RollbackGuard {
             // harmless event would trip the same old mismatch again and drop another stage.
             // The administrative monitor stays visible through the recorded rollback.
             clearCounters();
+            policy.restartServiceWindows(true);
         }
     }
 
@@ -147,6 +183,7 @@ public final class RollbackGuard {
     public void reset() {
         clearCounters();
         lastProblem = null;
+        policy.restartServiceWindows(false);
     }
 
     private void clearCounters() {

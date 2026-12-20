@@ -48,6 +48,16 @@ public final class ArtifactsMigrationGuard {
         }
 
         @Override
+        public String serviceProblem() {
+            return ArtifactsConnection.get().serviceProblem();
+        }
+
+        @Override
+        public void restartServiceWindows(boolean afterRollback) {
+            ArtifactsConnection.get().restartServiceWindows(afterRollback);
+        }
+
+        @Override
         public boolean rollBackOneStage(@NonNull String why) {
             JrArtifactsConfiguration cfg = JrArtifactsConfiguration.get();
             Mode from = cfg.getEffectiveMode();
@@ -82,6 +92,14 @@ public final class ArtifactsMigrationGuard {
 
     void recordComparedRead(String build, boolean equal, String detail) {
         guard.recordComparedRead(equal, "read of " + build + " from jr-artifacts differs from the stock archive (" + detail + ")");
+    }
+
+    /**
+     * Judges the service triggers (version mismatch, error rate, p99 latency); called by the health
+     * probe every 30 seconds.
+     */
+    void checkServiceTriggers() {
+        guard.checkServiceTriggers();
     }
 
     /** @return the mismatch rate in percent since the last reset */

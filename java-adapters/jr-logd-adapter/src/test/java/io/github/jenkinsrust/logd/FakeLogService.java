@@ -50,6 +50,8 @@ final class FakeLogService extends LogServiceGrpc.LogServiceImplBase {
     volatile boolean failAppend;
     /** Read returns the stored bytes with the first byte changed. */
     volatile boolean corruptReads;
+    /** Stat answers after this many milliseconds: a slow service, for the p99 latency trigger. */
+    volatile long statDelayMillis;
     volatile HealthCheckResponse.ServingStatus healthStatus = HealthCheckResponse.ServingStatus.SERVING;
     volatile java.util.List<String> apiPackages = java.util.List.of("jr.common.v1", "jr.logd.v1");
 
@@ -249,6 +251,13 @@ final class FakeLogService extends LogServiceGrpc.LogServiceImplBase {
     public void stat(StatRequest req, StreamObserver<StatResponse> o) {
         if (unavailable(o)) {
             return;
+        }
+        if (statDelayMillis > 0) {
+            try {
+                Thread.sleep(statDelayMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         Log l = logs.get(key(req.getBuild()));
         StatResponse.Builder b = StatResponse.newBuilder();

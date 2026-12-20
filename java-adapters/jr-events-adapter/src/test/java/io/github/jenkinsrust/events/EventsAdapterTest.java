@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cloudbees.plugins.credentials.CredentialsScope;
@@ -15,7 +16,9 @@ import hudson.security.csrf.CrumbExclusion;
 import hudson.util.PluginServletFilter;
 import hudson.util.Secret;
 import io.github.jenkinsrust.common.ServiceHealth;
+import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import io.github.jenkinsrust.proto.events.v1.Event;
+import io.github.jenkinsrust.proto.events.v1.GetStatusRequest;
 import io.github.jenkinsrust.proto.events.v1.Header;
 import io.github.jenkinsrust.proto.events.v1.Provider;
 import jakarta.servlet.FilterChain;
@@ -441,5 +444,26 @@ class EventsAdapterTest {
         cfg.setMaxInFlight(0);
         assertEquals(JrEventsConfiguration.DEFAULT_MAX_IN_FLIGHT, cfg.getMaxInFlight());
         await("reconnected with the new limit", () -> fake.lastMaxInFlight == JrEventsConfiguration.DEFAULT_MAX_IN_FLIGHT);
+    }
+
+    /** §10.3 error-rate trigger: a failing jr-events drops delivery back to observe; events stay queued. */
+    @Test
+    void serviceErrorRateRollsDeliverBackToObserve() throws Exception {
+        enable(Mode.DELIVER);
+        JrEventsConfiguration cfg = JrEventsConfiguration.get();
+        cfg.setMinCallsForServiceRates(3);
+        fake.down = true;
+        for (int i = 0; i < 3; i++) {
+            assertThrows(StatusRuntimeException.class,
+                    () -> EventsConnection.get().blocking().getStatus(GetStatusRequest.getDefaultInstance()));
+        }
+        EventsConnection.get().probe();
+        ExtensionList.lookupSingleton(EventsHealthProbe.class).checkRollbackTriggers();
+        assertEquals(Mode.OBSERVE, cfg.getEffectiveMode());
+        assertEquals(Mode.DELIVER, cfg.getMode(), "configured mode is kept");
+        assertTrue(cfg.getRollbackReason().startsWith("Rolled back from DELIVER to OBSERVE: service error rate "),
+                cfg.getRollbackReason());
+        assertTrue(ExtensionList.lookupSingleton(EventsMigrationMonitor.class).isActivated());
+        fake.down = false;
     }
 }

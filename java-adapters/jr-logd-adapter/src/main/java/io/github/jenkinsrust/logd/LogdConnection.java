@@ -13,7 +13,9 @@ import io.github.jenkinsrust.common.ServiceConnection;
 import io.github.jenkinsrust.common.ServiceHealth;
 import io.github.jenkinsrust.proto.logd.v1.LogServiceGrpc;
 import io.github.jenkinsrust.shaded.io.grpc.ManagedChannel;
+import io.github.jenkinsrust.shaded.io.grpc.MethodDescriptor;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.logging.Logger;
 
 /**
@@ -43,6 +45,9 @@ public class LogdConnection extends ServiceConnection {
 
     /** Builds channels. Tests replace it with an in-process channel factory. */
     static volatile Function<ChannelTarget, ManagedChannel> channelFactory = DEFAULT_CHANNEL_FACTORY;
+
+    /** The clock of the rollback trigger windows. Tests replace it to move time. */
+    static volatile LongSupplier clock = System::nanoTime;
 
     /** The API package this adapter speaks; jr-logd must list it in GetInfo. */
     static final String REQUIRED_API = "jr.logd.v1";
@@ -89,6 +94,20 @@ public class LogdConnection extends ServiceConnection {
     @Override
     protected @NonNull String consequence(@NonNull ServiceHealth h) {
         return "new Pipeline builds use " + (h == ServiceHealth.UP ? "the adapter" : "stock log storage");
+    }
+
+    @Override
+    protected long nanoTime() {
+        return clock.getAsLong();
+    }
+
+    /**
+     * {@code Read} returns up to 4 MiB, so its time grows with the data: it is not a p99 latency
+     * sample. The other unary calls are.
+     */
+    @Override
+    protected boolean isLatencyMeasured(@NonNull MethodDescriptor<?, ?> method) {
+        return super.isLatencyMeasured(method) && !method.equals(LogServiceGrpc.getReadMethod());
     }
 
     /** @return a blocking stub with the configured deadline; create one per call */
