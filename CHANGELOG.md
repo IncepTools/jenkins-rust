@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (jr-events Native mode)
+
+- Events now carry `ref_change` and `repository_urls` (proto fields 14 and 15, additive; record
+  format still 1). The adapter gets an opt-in `NATIVE` stage that fires SCM events built by
+  `NativeEventFactory` extensions through scm-api (an optional dependency), forwards events no
+  factory takes, and rolls back to `DELIVER`. No factory for any SCM plugin ships yet. New golden
+  case `events-native-push`.
+
 ### Added (jr-jenkinsfile)
 
 - `jr-jenkinsfile` milestone 1 (Phase 2): `jr-jenkinsfile check` validates Jenkinsfiles offline,
