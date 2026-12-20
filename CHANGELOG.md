@@ -43,6 +43,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed (Rust)
 
+- Security review of jr-events (service and adapter, Native mode included), recorded in
+  `docs/components/events.md`. Fixed: a sender hanging up while its webhook was being stored left
+  the queue slot marked "writing" and stopped all delivery until a restart (High); the webhook
+  port now has connection limits and a header timeout (`max_webhook_connections`,
+  `webhook_connection_timeout_secs`); a forwarding loop through the ingress is refused with 421;
+  kept headers are capped at 16 KiB (431) and counted in `max_queued_bytes`; forged requests to
+  the public stock endpoints no longer skew the OBSERVE comparison; a webhook secret file that
+  others can read logs a warning. New `webhook_verify` fuzz target in the nightly matrix. Open:
+  Native mode over a plaintext adapter connection, memory held by unauthenticated bodies, replay.
 - Security reviews of jr-artifacts and jr-fingerprints (service and adapter), recorded in their
   component docs. Fixed: stage 3 could serve a renamed job's build with another job's artifacts
   (now served from stock); jr-artifacts `Upload` let clients without a token hold every upload
