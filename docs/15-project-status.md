@@ -80,7 +80,7 @@ PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harne
 | Pluggable build-record storage (JEP and core pull request) | ❌ | 0% |
 | [`jr-history`](components/history.md): build history index | 📄 | 5% |
 | Freestyle-job log storage (JEP) | ❌ | 0% |
-| [`jr-jenkinsfile`](components/jenkinsfile.md): CLI and language server | 📄 | 5% |
+| [`jr-jenkinsfile`](components/jenkinsfile.md): CLI and language server | 🟡 | 30% (milestone 1: offline `check` CLI for syntax and Declarative structure; step catalogue, lint, formatter and language server not built) |
 | Rust launcher for `jenkins.war` | ❌ | 0% (no design doc yet) |
 
 ### MicroVM track
@@ -210,7 +210,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 17 | Fix the equivalence findings: artifact zip downloads, symlinks in the artifact list and `follow/`, jr-logd keeping a deleted job's logs | ✅ Done |
 | 18a | Health names registered as NOT_SERVING before the port opens (all four services) | ✅ Done |
 | 18 | Automatic rollback on error rate, latency and version mismatch ([§10.3](10-migration-plan.md)) | ✅ Done (all four adapters; latency budget is the §10.7 5 ms estimate until Phase 0 measures one) |
-| 19 | `jr-jenkinsfile` milestone 1 | In progress |
+| 19 | `jr-jenkinsfile` milestone 1 | ✅ Done (434 Rust tests pass; coverage 90.95%) |
 
 ## 15.6 How to refresh this page
 
