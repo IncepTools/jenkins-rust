@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -29,6 +30,11 @@ import jenkins.util.Timer;
 /**
  * One sync run: the backfill and reconciliation that the save listener alone can't do. Run by
  * {@link FingerprintSyncWork} once a day and by the <b>Sync now</b> button; never two at once.
+ *
+ * <p>A run first needs jr-fingerprints to be up. If its health is not known yet (no probe of the
+ * configured address has finished, as right after Jenkins starts) the run waits for one probe, at
+ * most twice the configured deadline. If the service is down or incompatible the run does nothing,
+ * says so in its result and the log, and the next run tries again.
  *
  * <p><b>While the stock storage is configured</b> (stages 1 and 2, and stage 3 before
  * {@link JrFingerprintStorage} is selected) the stock storage is the truth and is only read:
@@ -127,10 +133,12 @@ final class FingerprintSync {
         }
         Result res = new Result();
         try {
-            if (JrFingerprintStorage.isSelected()) {
-                migrate(listener, res);
-            } else {
-                reconcile(listener, res);
+            if (serviceUp(res)) { // otherwise skipped, and the result says why
+                if (JrFingerprintStorage.isSelected()) {
+                    migrate(listener, res);
+                } else {
+                    reconcile(listener, res);
+                }
             }
         } catch (Stop e) {
             res.aborted = e.getMessage();
@@ -144,7 +152,31 @@ final class FingerprintSync {
             RUNNING.set(false);
         }
         listener.getLogger().println("jr-fingerprints sync: " + res);
+        if (res.skipped > 0 && JrFingerprintStorage.isSelected()) {
+            LOGGER.log(Level.WARNING, "jr-fingerprints sync left {0} stock fingerprint files in place because "
+                    + "jr-fingerprints was not up; they are moved at the next sync", res.skipped);
+        }
         return res;
+    }
+
+    /**
+     * Whether jr-fingerprints is up, so this run can do anything. A run that starts before the first
+     * health probe of the configured address finished (right after Jenkins started, for example)
+     * waits for that probe instead of treating "not probed yet" as "down": two calls, each with the
+     * configured deadline, so at most twice the deadline. A known DOWN or INCOMPATIBLE is not probed
+     * again: the run is skipped and the stock storage stays the truth until the next run. A skipped
+     * run says so in its result (shown on the configuration page) and in the log.
+     */
+    private static boolean serviceUp(Result res) {
+        FingerprintsConnection c = FingerprintsConnection.get();
+        long waitMillis = 2 * TimeUnit.SECONDS.toMillis(JrFingerprintsConfiguration.get().getDeadlineSeconds());
+        if (c.awaitHealth(waitMillis)) {
+            return true;
+        }
+        res.aborted = "not run, jr-fingerprints is not up (" + c.describeHealth()
+                + "); the stock storage stays the truth until the next sync";
+        LOGGER.log(Level.WARNING, "jr-fingerprints sync skipped: {0}", res.aborted);
+        return false;
     }
 
     private static void reconcile(TaskListener listener, Result res) {

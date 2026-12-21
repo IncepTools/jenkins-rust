@@ -282,6 +282,59 @@ class FingerprintsAdapterTest {
         assertFalse(JrFingerprintStorage.stockFile(b.getHashString()).exists());
     }
 
+    /**
+     * A sync that runs before the first health probe (right after Jenkins starts) waits for that
+     * probe. It used to see UNKNOWN as "down" and skip every stock file: in the S benchmark on
+     * Jenkins 2.595 all 10,800, until someone pressed Sync now.
+     */
+    @Test
+    void syncBeforeTheFirstProbeWaitsForItAndMigrates() throws Exception {
+        Fingerprint a = create("start-a");
+        a.add("job", 1);
+        Fingerprint b = create("start-b");
+        b.add("job", 2);
+        JrFingerprintsConfiguration cfg = JrFingerprintsConfiguration.get();
+        cfg.setAddress(fake.name);
+        cfg.setMode(Mode.PRIMARY);
+        cfg.setEnabled(true); // no probe: the state right after a restart
+        select();
+        assertFalse(FingerprintsConnection.get().isHealthKnown(), FingerprintsConnection.get().describeHealth());
+
+        FingerprintSync.Result r = FingerprintSync.run(StreamTaskListener.fromStdout());
+        assertEquals(2, r.migrated, r.toString());
+        assertEquals(0, r.skipped, r.toString());
+        assertNull(r.aborted, r.toString());
+        assertFalse(JrFingerprintStorage.stockFile(a.getHashString()).exists());
+        assertFalse(JrFingerprintStorage.stockFile(b.getHashString()).exists());
+        assertEquals(FingerprintRecords.encode(b), fake.records.get(b.getHashString()));
+    }
+
+    /** A sync while jr-fingerprints is known to be down does nothing, says so, and the next one works. */
+    @Test
+    void syncWhileDownIsSkippedVisiblyAndTheNextOneMigrates() throws Exception {
+        Fingerprint a = create("down-a");
+        enable(Mode.PRIMARY);
+        select();
+        fake.down = true;
+        FingerprintsConnection.get().probe();
+        assertTrue(FingerprintsConnection.get().describeHealth().startsWith("DOWN"));
+        int calls = fake.calls.get();
+
+        FingerprintSync.Result r = FingerprintSync.run(StreamTaskListener.fromStdout());
+        assertNotNull(r.aborted, r.toString());
+        assertTrue(r.aborted.contains("not up") && r.aborted.contains("DOWN"), r.aborted);
+        assertEquals(0, r.migrated + r.skipped, r.toString());
+        assertTrue(FingerprintSync.lastResult().contains("not run"), FingerprintSync.lastResult());
+        assertTrue(JrFingerprintStorage.stockFile(a.getHashString()).isFile(), "the stock file stays the truth");
+        assertEquals(calls, fake.calls.get(), "no fingerprint call while known to be down");
+
+        fake.down = false;
+        FingerprintsConnection.get().probe();
+        r = FingerprintSync.run(StreamTaskListener.fromStdout());
+        assertEquals(1, r.migrated, r.toString());
+        assertFalse(JrFingerprintStorage.stockFile(a.getHashString()).exists());
+    }
+
     @Test
     void primaryFallsBackToStockFilesAndFailsLoudlyOtherwise() throws Exception {
         Fingerprint stockOnly = create("stock-only");

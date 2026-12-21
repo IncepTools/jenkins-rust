@@ -265,6 +265,26 @@ starts one run. Never two at once.
   (`Fingerprint.load`), which moves it into jr-fingerprints and deletes the file. Core's stock
   cleanup does the same for live fingerprints at its next daily run; this makes it happen now.
 
+**A run needs jr-fingerprints up, and waits for the first probe.** Before it reads any file, a
+run checks the adapter's health. If no probe of the configured address has finished yet (the
+health is `UNKNOWN`, as in the first seconds after Jenkins starts), the run waits for one probe:
+two calls, each with the configured deadline, so **at most twice the deadline** (default 10 s).
+The run is on its own thread (a timer thread, or the periodic work's), holds no Jenkins lock, and
+does not delay startup. If the service is then `DOWN` or `INCOMPATIBLE` the run does nothing: the
+stock storage stays the truth, **Last sync** says `stopped: not run, jr-fingerprints is not up
+(...)`, the system log has a warning, and the next run (daily, or **Sync now**) tries again. A
+known `DOWN` is not probed again by the run; the 30 s health probe updates it. If the service goes
+down during a migration run, each file left in place is counted as `skipped`, and a warning in the
+log gives the count.
+
+Before 2026-12 the run did not wait: in the S benchmark on Jenkins 2.595 a run right after
+startup saw `UNKNOWN`, every `Fingerprint.load` served the stock file, and all 10,800 files were
+counted as `skipped` with no other sign; only a manual **Sync now** migrated them. The shared
+startup probe ([jr-logd](logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback)) now
+also answers before builds start, so per-call decisions (`load`, `isReady`, the shadow copy) see a
+real health too. Tests: `syncBeforeTheFirstProbeWaitsForItAndMigrates`,
+`syncWhileDownIsSkippedVisiblyAndTheNextOneMigrates`.
+
 ### Rollback and monitor
 
 Same rule and settings as `jr-logd` (`autoRollback`, `mismatchThresholdPercent` default 0,

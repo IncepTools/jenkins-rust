@@ -144,6 +144,12 @@ run at once. **Status → Last sync** shows the time and the result: `stock file
 `copied`, `repaired` (copies that differed and were copied again; mismatches from `VERIFY` up),
 `orphans deleted` (copies whose stock file is gone), `migrated` (stage 3), `skipped` and `errors`.
 
+A run needs the service. If no health probe has answered yet (right after Jenkins starts), the
+run waits for one, at most twice the configured deadline (default 10 s). If the service is down
+or incompatible, the run does nothing and **Last sync** says `stopped: not run, jr-fingerprints
+is not up (...)`; the next run tries again. In stage 3, files left in place because the service
+went down during a run are counted as `skipped` and logged as a warning.
+
 Loading a stock file through the stock storage deletes it if it is empty or not valid XML. That is
 the stock storage's own behaviour, which its daily cleanup applies anyway.
 
@@ -183,6 +189,9 @@ is no trace context.
 | **Mode** is `PRIMARY` but the stock files are still used | `jrFingerprintStorage` is not selected; `PRIMARY` then behaves as `VERIFY` | Expected; select the storage only when ready ([Stage 3 is one-way](#stage-3-is-one-way)) |
 | **Sync now** says `Enable the adapter and set an address first (and save).` | The settings were not saved | Save, then press it again |
 | **Sync now** says `A sync is already running.` | The daily or an earlier run is still going | Wait; the result appears under **Last sync** |
+| **Last sync**: `stopped: not run, jr-fingerprints is not up (DOWN ...)` | The service was down or incompatible when the run started | Fix the service, then press **Sync now** (or wait for the daily run) |
+| **Last sync**: `stopped: not run, jr-fingerprints is not up (UNKNOWN ...)` | The service did not answer the probe within twice the deadline | Check the service and the address; press **Sync now** |
+| **Last sync** in stage 3 shows `skipped` above 0 | The service went down during the run; those stock files stay and are served from disk | Press **Sync now** once the service is back |
 | **Last sync** shows `repaired` above 0 | Copies differed from the stock files | In `VERIFY` each one is a mismatch and rolls back. Look for a plugin writing fingerprints in a way the copy misses; report it |
 | System log: `copy of fingerprint ... failed` | A `Save` failed, for example the service was down or the record was over `max_record_bytes` | Check the service log and `jr_fingerprints_rpc_errors_total`; the next sync copies it again |
 | Builds fail recording fingerprints after stage 3 | The service is unreachable: saves have no fallback | Restore the service; there is no automatic fallback by design |
