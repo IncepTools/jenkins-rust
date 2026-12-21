@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use jr_bench_gen::logs::{MAX_NOTE_PAYLOAD, NOTE_MAC_LEN};
 use jr_bench_gen::{LogShape, Preset, Spec, generate};
 use sha2::{Digest, Sha256};
 
@@ -221,6 +222,97 @@ fn log_shapes_and_pipeline_index() {
             assert!(end > start && end <= log.len());
         }
     }
+}
+
+/// Strict standard base64 decoding (`java.util.Base64.getDecoder()`), or `None`.
+fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
+    const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if text.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for group in text.chunks(4) {
+        let pad = group.iter().rev().take_while(|b| **b == b'=').count();
+        let mut n: u32 = 0;
+        for (i, c) in group.iter().enumerate() {
+            let v = if i >= 4 - pad {
+                0
+            } else {
+                B64.iter().position(|b| b == c)? as u32
+            };
+            n = (n << 6) | v;
+        }
+        let bytes = n.to_be_bytes();
+        out.extend_from_slice(&bytes[1..4 - pad]);
+    }
+    Some(out)
+}
+
+/// What `hudson.console.ConsoleNote.readFrom` would allocate for one encoded note body (the
+/// text between `PREAMBLE_STR` and `POSTAMBLE_STR`): `(macSz, sz)`. Like `readFrom`, it reads
+/// the length fields before anything else, so a huge `sz` is reported as such. Panics if a
+/// length is out of bounds or the note isn't well-formed: strict base64, the signed layout,
+/// and a payload length that matches the bytes present.
+fn read_note(body: &[u8], max_mac: usize, max_payload: usize) -> (usize, usize) {
+    // The length fields first, from the whole base64 groups (Java decodes as a stream).
+    let head = decode_base64(&body[..body.len() / 4 * 4]).expect("note body is not base64");
+    let int = |raw: &[u8], at: usize| i32::from_be_bytes(raw[at..at + 4].try_into().unwrap());
+    // readFrom: macSz = -readInt(); > 0 means the signed format.
+    let mac_sz = -i64::from(int(&head, 0));
+    assert!(
+        mac_sz > 0 && mac_sz <= i64::try_from(max_mac).unwrap(),
+        "MAC length {mac_sz} out of bounds"
+    );
+    let mac_sz = usize::try_from(mac_sz).unwrap();
+    assert!(
+        head.len() >= 4 + mac_sz + 4,
+        "note shorter than its MAC field"
+    );
+    let sz = int(&head, 4 + mac_sz);
+    assert!(
+        sz >= 0 && usize::try_from(sz).unwrap() <= max_payload,
+        "payload length {sz} out of bounds (readFrom would allocate it)"
+    );
+    let sz = usize::try_from(sz).unwrap();
+    let raw = decode_base64(body).expect("note body is not strict base64");
+    assert_eq!(
+        raw.len(),
+        4 + mac_sz + 4 + sz,
+        "payload length field doesn't match the bytes present"
+    );
+    (mac_sz, sz)
+}
+
+/// Regression: the generator once wrote random base64 after the preamble, so the payload
+/// length Jenkins decodes was random and `readFrom` allocated up to 2 GiB per note. Every note
+/// must now be well-formed, with a 32-byte MAC field and a payload of at most 256 bytes.
+#[test]
+fn console_notes_are_well_formed_and_bounded() {
+    let mut notes = 0;
+    for seed in 0..8 {
+        let mut spec = Spec::preset(Preset::Tiny);
+        spec.log_shape = LogShape::Pipeline;
+        spec.pipeline_percent = 100;
+        let (_d, home) = gen_into(&spec, seed);
+        for (path, log) in files(&home) {
+            if !path.ends_with("/log") {
+                continue;
+            }
+            let mut rest = log.as_slice();
+            while let Some(at) = rest.windows(7).position(|w| w == b"\x1b[8mha:") {
+                let after = &rest[at + 7..];
+                let end = after
+                    .windows(4)
+                    .position(|w| w == b"\x1b[0m")
+                    .unwrap_or_else(|| panic!("{path}: note without postamble"));
+                let (mac_sz, _) = read_note(&after[..end], NOTE_MAC_LEN, MAX_NOTE_PAYLOAD);
+                assert_eq!(mac_sz, NOTE_MAC_LEN, "{path}");
+                notes += 1;
+                rest = &after[end + 4..];
+            }
+        }
+    }
+    assert!(notes > 100, "only {notes} notes checked");
 }
 
 /// The tiny preset with seed 1, pinned file by file. Regenerate after an intended format

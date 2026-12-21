@@ -17,7 +17,8 @@ pub enum LogShape {
     /// that colour their output).
     Ansi,
     /// ANSI colour plus hidden console notes (`ESC[8mha:...ESC[0m`) and `[Pipeline]` step
-    /// lines in Pipeline builds, the way Pipeline writes its logs.
+    /// lines in Pipeline builds, the way Pipeline writes its logs. The notes are well-formed
+    /// but carry a MAC that doesn't verify, so Jenkins drops them cheaply (see [`crate::logs`]).
     Pipeline,
 }
 
