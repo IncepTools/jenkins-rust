@@ -81,6 +81,20 @@ All notable changes to this project are documented here. The format follows
   (8 of 12 before the fixes below).
 - jr-diff steps can send a `Range` request header.
 
+### Fixed (Java adapters, startup)
+
+- Adapters fell back to stock right after Jenkins started. Health stayed `UNKNOWN` until the
+  first periodic probe (core starts it at a random time within 30 s) and was read as "down", so
+  builds started in that window used stock for their whole life (jr-logd 5 of 400 builds in the S
+  benchmark; jr-artifacts had the same gap), and a jr-fingerprints sync in that window skipped
+  every file with no warning (all 10,800). Every enabled adapter now probes its service while
+  Jenkins starts, before any build can start; startup waits at most the largest configured
+  deadline (default 5 s), and only when a service does not answer. A decision that still finds no
+  answer uses stock and starts a probe at once. The fingerprint sync waits for the first probe (at
+  most twice the deadline); if the service is down it does nothing, reports
+  `not run, jr-fingerprints is not up`, and the next run tries again. In stages 1 and 2 a sync no
+  longer runs while the service is known to be down.
+
 ### Fixed (Rust)
 
 - Security review of jr-events (service and adapter, Native mode included), recorded in
