@@ -35,7 +35,7 @@ shows that the planned components wouldn't help, the plan changes. That is the p
 | 0.5 | Profiling runs | JFR + async-profiler (CPU, alloc, lock, wall) for each scenario |
 | 0.6 | Baseline report | `bench/reports/baseline-<jenkins-version>.md`: numbers, flame graphs, top 5 bottlenecks |
 
-**Status (2026-12-16):**
+**Status (2026-12-21):**
 
 | # | Status |
 |---|---|
@@ -43,7 +43,7 @@ shows that the planned components wouldn't help, the plan changes. That is the p
 | 0.2 | Done: `jr-bench-gen` ([bench/README](https://github.com/IncepTools/jenkins-rust/blob/main/bench/README.md)); no multibranch jobs, actions limited to causes |
 | 0.3 | Done: `bench/plugins.txt` holds the top 100 by install count (Jenkins Statistics snapshot 2026-03-01), versions pinned |
 | 0.4 | Done: `jr-bench-driver` (builds, pages, signed webhooks); k6 is not scripted |
-| 0.5, 0.6 | Started: a tiny-home smoke profile ran on a real controller with all 100 plugins ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-tiny-smoke.md)); the S/M/L runs need a benchmark host or volume with more disk |
+| 0.5, 0.6 | Done for size S: stock Jenkins 2.595, B1–B7, 5 runs each, JFR and async-profiler ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md)). Not run: sizes M and L, B8, the LTS line (the pinned plugins need 2.589 or later), JDK 25 |
 
 ### Exit gate
 

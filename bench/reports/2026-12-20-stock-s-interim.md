@@ -1,5 +1,8 @@
 # Phase 0 S benchmark: stock Jenkins and Rust-service comparison
 
+> **Superseded** by [baseline-2.595.md](baseline-2.595.md), the final report of these runs. It
+> corrects the console-page and B4 findings below and answers the B7 question.
+
 **Interim comparison, updated 2026-12-20 after syncing the latest run data.** Stock baseline
 scenarios are complete where noted below; B2 has three valid runs. The Rust services were
 benchmarked directly, without Jenkins adapters in the request path. This is not yet a

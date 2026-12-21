@@ -1,7 +1,9 @@
 # Benchmarks
 
-Status: **Phase 0 tools built** (roadmap 0.1–0.4). The benchmark plugin set is now ranked and
-pinned (roadmap 0.3). Profiling runs (0.5) and the baseline report (0.6) have not been run yet.
+Status: **Phase 0 done for size S** (roadmap 0.1–0.6). The stock baseline for Jenkins 2.595 with
+the pinned plugins, scenarios B1–B7 with JFR and async-profiler, is in
+[`reports/baseline-2.595.md`](reports/baseline-2.595.md). Not run yet: sizes M and L, B8, the LTS
+line (the pinned plugins need Jenkins 2.589 or later) and JDK 25.
 
 The rules and scenarios are in [docs/06-benchmarking.md](../docs/06-benchmarking.md). No
 performance claim is made without a report in [`reports/`](reports/).
@@ -119,10 +121,10 @@ an answer, not a success in disguise; check `ok` against your expectations.
 Tests run the driver only against a local fake server (axum on `127.0.0.1`); nothing contacts
 a real Jenkins or the network.
 
-## Profiling runs and the baseline (not done yet)
+## Profiling runs and the baseline
 
-These need a real Jenkins, downloaded plugins and a machine reserved for the run, so they wait
-for approval. The commands, for when they run (`<...>` are placeholders):
+The S baseline ran on a dedicated VM ([report](reports/baseline-2.595.md), which lists the
+setup in full). The core commands (`<...>` are placeholders):
 
 ```sh
 # 1. Data (size S, without the 20 GiB of artifacts for the non-artifact scenarios).
@@ -148,3 +150,14 @@ asprof -e wall  -d 120 -f results/<scenario>-wall.html  <jenkins-pid>
 
 Run each scenario at least 5 times (docs/06 §6.1) and keep JFR files and flame graphs out of
 git (release assets).
+
+Lessons from the S run:
+
+- The `pipeline` log shape writes console notes with random payloads. `ConsoleNote.readFrom`
+  sizes an array from those bytes, so the HTML console page of such a log allocates up to GiBs.
+  Measure `/console` on a home generated with `--log-shape ansi` or `plain`.
+- `archiveArtifacts` stores a symbolic link as a link. Copy the file into the workspace for B4.
+- B7 deletes nothing when every fingerprint points at an existing build; it then measures the
+  scan only.
+- Attaching async-profiler makes the JVM recompile; the first CPU window is mostly C2 compiler
+  threads. Read Java-thread samples, or profile later in the run.
