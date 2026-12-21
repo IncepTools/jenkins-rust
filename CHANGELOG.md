@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (benchmarks)
+
+- Phase 0 baseline for size S: stock Jenkins 2.595, B1–B7 with 5 runs each, JFR and
+  async-profiler, plus each Rust service called directly over gRPC
+  (`bench/reports/baseline-2.595.md`). Every service call has a p99 under 3.3 ms. The interim
+  report's "saturated console page" came from the data generator writing random bytes as console
+  notes; on note-free logs the console page has a 66 ms p99.
+
 ### Added (operator guide)
 
 - An operator guide for the four Phase 1 components (`docs/user-guide/`, a new "User guide"

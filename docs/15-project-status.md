@@ -47,8 +47,8 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 | 0.2 | Data generator (`jr-bench-gen`) | ✅ | 100% | Deterministic; stock formats checked against `jenkins/`; no multibranch jobs |
 | 0.3 | Plugin set (`bench/plugins.txt`) | ✅ | 100% | Top 100 by install count (snapshot 2026-03-01), versions pinned |
 | 0.4 | Load driver (`jr-bench-driver`) | ✅ | 100% | Builds, pages, signed webhooks; p50/p95/p99 JSON report |
-| 0.5 | Profiling runs | 🟡 | 40% | Tiny-home smoke run done ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-tiny-smoke.md)); S baseline running on a dedicated 24 vCPU VM: B1, B5 and part of B6 measured with JFR and async-profiler ([interim report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-s-interim.md)); M/L not started |
-| 0.6 | Baseline report | ❌ | 0% | Method written in [Benchmarking](06-benchmarking.md) |
+| 0.5 | Profiling runs | 🟡 | 70% | Size S done on a dedicated 24 vCPU VM: B1–B7, 5 runs each, JFR and async-profiler ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md)). Not run: sizes M and L, B8, the LTS line, JDK 25 |
+| 0.6 | Baseline report | 🟡 | 70% | [Stock Jenkins 2.595, size S](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md): numbers and top 5 bottlenecks (artifact and log transfer over remoting, Jelly rendering and console annotation, XStream record loading, Pipeline per-build overhead). M and L to do |
 
 ### Shared foundation
 
@@ -188,7 +188,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | `jr-artifacts` before stage 4: a byte budget for uncommitted uploads; a manifest byte limit; a copy key that survives job renames | [artifacts.md](components/artifacts.md) |
 | `jr-events` security review open items: refuse Native mode over a plaintext adapter connection? Bound memory for unauthenticated bodies (byte budget, smaller defaults, or GitLab token before body)? Replay accepted for stage 1 | [events.md](components/events.md) |
 | `jr-events` Native mode: who ships the per-SCM-plugin `NativeEventFactory` (each plugin, or a bridge plugin), and whether the new public extension point needs an ADR | [events.md](components/events.md) |
-| Rollback latency budget: 5 ms default is the §10.7 estimate until the Phase 0 baseline sets one per component | [Migration plan](10-migration-plan.md) |
+| Rollback latency budget: the 5 ms §10.7 estimate holds (every measured service call has a p99 under 3.3 ms, [baseline](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md)); set a per-call budget from these numbers? | [Migration plan](10-migration-plan.md) |
 | OpenTelemetry plugin exception: the adapter stays active while the plugin's log export is off | [logd.md](components/logd.md) |
 | Write tokens: keep HMAC v1 now, move to Ed25519 before agents write directly? `jr-artifacts` now accepts tokens too, which ADR-0005 names as a trigger | [ADR-0005](adr/0005-logd-write-tokens.md) |
 | `jr-artifacts`: bytes go through the service and the adapter proxies downloads; presigned direct-to-storage URLs not built (decide before stage 4). Archives over 10,000 files commit in several atomic steps | [artifacts.md](components/artifacts.md) |
@@ -206,7 +206,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | # | Task | State |
 |---|---|---|
 | 1 | `jr-logd` adapter: TLS/mTLS and `traceparent` | ✅ Done |
-| 2 | Phase 0 tools: data generator, load driver | ✅ Done; plugin set ranked and pinned; tiny smoke profile done; S/M/L baseline needs a benchmark host |
+| 2 | Phase 0 tools: data generator, load driver | ✅ Done; plugin set ranked and pinned; S baseline done. Generator bug: synthetic console notes are random bytes, which made the stock console page look saturated; fix before M/L |
 | 3 | Close coverage gaps | ✅ Done; CI minimum 89% of lines |
 | 4 | `jr-artifacts` Rust service | ✅ Done |
 | 5 | `jr-fingerprints` Rust service | ✅ Done |
@@ -229,7 +229,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 21 | `jr-events` Native mode | ✅ Done (stage and extension point; no SCM plugin factory ships yet) |
 | 22 | Security review: `jr-events` (including Native mode) | ✅ Done (6 fixed, 1 High; open: Native mode over plaintext, memory for unauthenticated bodies, replay) |
 | 23 | User docs for all four components: install, configure (UI and JCasC), operate, troubleshoot | ✅ Done ([User guide](user-guide/README.md); JCasC examples loaded in tests) |
-| 24 | Phase 0 S/M/L baseline (0.5, 0.6), then Phase 1 benchmarks, PCT and ATH | In progress (S baseline running on a 24 vCPU / 62 GiB benchmark VM; interim: the stock console page saturates at about 2.6 requests/s, p99 about 24 s) |
+| 24 | Phase 0 S/M/L baseline (0.5, 0.6), then Phase 1 benchmarks, PCT and ATH | S baseline done ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md)); stock-versus-migrated comparison running; M/L, PCT and ATH next |
 | 25 | `jr-jenkinsfile` milestone 2: step catalogue, SARIF output, comparison with the controller's validator | ✅ Done (15 remaining looser cases documented in [jenkinsfile.md](components/jenkinsfile.md)) |
 
 ## 15.6 How to refresh this page
