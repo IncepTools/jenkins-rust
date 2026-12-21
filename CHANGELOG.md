@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added (benchmarks)
 
+- jr-bench-gen: Pipeline console notes are now well-formed with bounded lengths (32-byte MAC,
+  payload at most 256 bytes), so Jenkins no longer allocates up to GiBs per generated note when
+  rendering `/console`. Regenerate older benchmark homes.
 - Phase 0 baseline for size S: stock Jenkins 2.595, B1–B7 with 5 runs each, JFR and
   async-profiler, plus each Rust service called directly over gRPC
   (`bench/reports/baseline-2.595.md`). Every service call has a p99 under 3.3 ms. The interim

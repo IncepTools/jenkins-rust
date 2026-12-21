@@ -72,7 +72,7 @@ can't change with a dependency update).
 | `nextBuildNumber` | `Job.onLoad` reads it with `readTrim`; test resources hold `"<n>\n"` |
 | `builds/<n>/log`, `archive/` | `Run.getLogFile` (`log`), `Run.getArtifactsDir` (`archive`) and the default `StandardArtifactManager` |
 | Fingerprints | `FileFingerprintStorage.save` (fast path, written line by line) and `getFingerprintFile` (`xx/yy/<rest>.xml`); `RangeSet` serialization; date pattern from XStream 1.4.21's `DateConverter` (`yyyy-MM-dd HH:mm:ss.S z`, UTC) |
-| Console notes | `ConsoleNote.PREAMBLE_STR`/`POSTAMBLE_STR` framing. The payload is random base64, not a serialized, signed note, so Jenkins drops it when rendering |
+| Console notes | `ConsoleNote` (`encodeToBytes`/`readFrom`): `PREAMBLE_STR`/`POSTAMBLE_STR` around base64 of the signed layout (MAC length -32, a 32-byte MAC, payload length, payload). Lengths are consistent and the payload is at most 256 bytes. The MAC and payload are random, because the signing key is the controller's secret, so Jenkins fails the MAC check and drops the note cheaply |
 | Pipeline `config.xml`, `build.xml`, `flowNodeStore.xml`, `log-index` | Not in `jenkins/` (plugins). Checked against the workflow-support 1035 **test resources** (sample `JENKINS_HOME`s inside its tests jar), `javap` on the workflow-job 1624, workflow-api 1429 and workflow-cps 4403 jars (`flow-build` alias, `FlowEndNode`/`BlockEndNode`/`StepStartNode` fields, `CpsFlowExecution` fields and the `workflow-completed` directory name), and the `log-index` reader in workflow-api's `FileLogStorage` |
 | Folder `config.xml` | **Not checked** against source (only the compiled cloudbees-folder jar was available). Minimal: description, properties, health metrics; the plugin is expected to fill in default views |
 
@@ -153,9 +153,9 @@ git (release assets).
 
 Lessons from the S run:
 
-- The `pipeline` log shape writes console notes with random payloads. `ConsoleNote.readFrom`
-  sizes an array from those bytes, so the HTML console page of such a log allocates up to GiBs.
-  Measure `/console` on a home generated with `--log-shape ansi` or `plain`.
+- Before a024626 the `pipeline` log shape wrote console notes with random payloads.
+  `ConsoleNote.readFrom` sized arrays from those bytes, so the HTML console page allocated up to
+  GiBs. Notes are now well-formed and bounded. Regenerate older homes before measuring `/console`.
 - `archiveArtifacts` stores a symbolic link as a link. Copy the file into the workspace for B4.
 - B7 deletes nothing when every fingerprint points at an existing build; it then measures the
   scan only.

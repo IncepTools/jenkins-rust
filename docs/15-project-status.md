@@ -206,7 +206,7 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | # | Task | State |
 |---|---|---|
 | 1 | `jr-logd` adapter: TLS/mTLS and `traceparent` | ✅ Done |
-| 2 | Phase 0 tools: data generator, load driver | ✅ Done; plugin set ranked and pinned; S baseline done. Generator bug: synthetic console notes are random bytes, which made the stock console page look saturated; fix before M/L |
+| 2 | Phase 0 tools: data generator, load driver | ✅ Done; plugin set ranked and pinned; S baseline done. Generator console notes fixed (they were random bytes, which made the stock console page look saturated); older homes must be regenerated |
 | 3 | Close coverage gaps | ✅ Done; CI minimum 89% of lines |
 | 4 | `jr-artifacts` Rust service | ✅ Done |
 | 5 | `jr-fingerprints` Rust service | ✅ Done |
