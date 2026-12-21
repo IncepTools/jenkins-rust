@@ -20,7 +20,11 @@ import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckRequest;
 import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckResponse;
 import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthGrpc;
 import io.github.jenkinsrust.shaded.io.grpc.stub.AbstractStub;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.util.Timer;
@@ -31,8 +35,16 @@ import jenkins.util.Timer;
  *
  * <p>Health is probed in the background (a {@link ServiceHealthProbe}, after a configuration
  * change, and on demand from the "Test connection" button). Code that decides something for a
- * build only reads the cached result ({@link #isUp()}), so it never does network I/O, and never
- * does it while a Jenkins lock may be held (docs/03-architecture.md §3.7).
+ * build only reads the cached result ({@link #isUpForDecision()}), so it never does network I/O,
+ * and never does it while a Jenkins lock may be held (docs/03-architecture.md §3.7).
+ *
+ * <p>The cached health is {@link ServiceHealth#UNKNOWN} until the first probe of the configured
+ * address. So that a decision taken right after Jenkins starts does not see UNKNOWN and fall back
+ * to stock for no reason, {@link StartupHealthProbe} probes every active adapter while Jenkins
+ * starts and waits for the answer for at most the configured deadline ({@link #awaitHealth}).
+ * A decision that still finds no answer for the configured address (the startup wait timed out,
+ * or the address was changed without the configuration page, for example by a JCasC reload)
+ * falls back to stock as before and starts one probe in the background.
  *
  * <p>Building a channel does no network I/O and is done outside this object's lock; the old
  * channel is shut down outside the lock too. Every stub prepared by {@link #withCallDefaults}
@@ -53,6 +65,9 @@ public abstract class ServiceConnection {
     private volatile ServiceHealth health = ServiceHealth.UNKNOWN;
     private volatile String healthDetail = "not checked yet";
     private volatile String healthAddress = "";
+
+    /** The probe started by {@link #probeShared()} and not finished yet, or null. */
+    private final AtomicReference<CompletableFuture<Void>> sharedProbe = new AtomicReference<>();
 
     private final ServiceCallMonitor calls = new ServiceCallMonitor(this::nanoTime);
 
@@ -295,6 +310,104 @@ public abstract class ServiceConnection {
      */
     public boolean isUp() {
         return health == ServiceHealth.UP && healthAddress.equals(configuration().getAddress());
+    }
+
+    /**
+     * True if the cached health is an answer about the configured address: a probe of that address
+     * finished (UP, DOWN or INCOMPATIBLE). False before the first probe, after the address changed
+     * without a probe, and while the adapter is off. Never does network I/O.
+     *
+     * @return whether the health is known
+     */
+    public boolean isHealthKnown() {
+        return health != ServiceHealth.UNKNOWN && healthAddress.equals(configuration().getAddress());
+    }
+
+    /**
+     * {@link #isUp()} for code that takes a decision on it. Never does network I/O and never waits.
+     * When the health is not known yet for the configured address (see {@link #isHealthKnown()})
+     * it answers false, so the caller falls back to stock as when the service is down, and starts
+     * one background probe (unless one is already running), so a decision taken a moment later has
+     * an answer instead of waiting for the next periodic probe.
+     *
+     * @return whether the service was reachable and compatible at the last probe
+     */
+    public boolean isUpForDecision() {
+        if (isUp()) {
+            return true;
+        }
+        if (configuration().isActive() && !isHealthKnown()) {
+            try {
+                probeShared();
+            } catch (RuntimeException e) {
+                // For example the timer is gone while Jenkins stops; the periodic probe still runs.
+                logger().log(Level.FINE, "could not start a probe", e);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Waits for an answer about the configured address, for at most {@code timeoutMillis}. If the
+     * health is already known (UP, DOWN or INCOMPATIBLE) it returns at once without a probe: a
+     * known DOWN stays DOWN until the next probe. Otherwise it starts a probe on a Jenkins timer
+     * thread (or joins the one already running) and waits for it. A probe makes two calls, each
+     * with the configured deadline; if it has not finished when the wait ends, it goes on in the
+     * background and this returns false. Call off any Jenkins lock, never on a request thread.
+     *
+     * @param timeoutMillis the longest wait, in milliseconds
+     * @return {@link #isUp()} after the wait
+     */
+    public boolean awaitHealth(long timeoutMillis) {
+        if (!configuration().isActive()) {
+            return false;
+        }
+        if (!isHealthKnown()) {
+            try {
+                probeShared().get(Math.max(0, timeoutMillis), TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                logger().log(Level.INFO, "{0}: no health answer within {1} ms; the probe goes on in the background",
+                        new Object[] {serviceName(), timeoutMillis});
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException | RuntimeException e) {
+                logger().log(Level.FINE, "health probe failed", e);
+            }
+        }
+        return isUp();
+    }
+
+    /**
+     * Starts a probe on a Jenkins timer thread unless one started here is still running.
+     *
+     * @return completes when that probe has finished
+     */
+    @NonNull
+    CompletableFuture<Void> probeShared() {
+        while (true) {
+            CompletableFuture<Void> running = sharedProbe.get();
+            if (running != null) {
+                return running;
+            }
+            CompletableFuture<Void> mine = new CompletableFuture<>();
+            if (sharedProbe.compareAndSet(null, mine)) {
+                try {
+                    Timer.get().execute(() -> {
+                        try {
+                            probe();
+                        } finally {
+                            sharedProbe.compareAndSet(mine, null);
+                            mine.complete(null);
+                        }
+                    });
+                } catch (RuntimeException e) {
+                    sharedProbe.compareAndSet(mine, null);
+                    mine.complete(null);
+                    throw e;
+                }
+                return mine;
+            }
+        }
     }
 
     /** @return a one-line description of the last probe, starting with the {@link ServiceHealth} name */

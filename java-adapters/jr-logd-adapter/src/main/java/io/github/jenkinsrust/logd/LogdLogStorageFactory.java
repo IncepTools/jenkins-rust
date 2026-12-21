@@ -126,9 +126,10 @@ public class LogdLogStorageFactory implements LogStorageFactory {
 
     /** Runs once per running build, without network I/O. */
     private Object decide(String id, Run<?, ?> run, BuildRef ref, File dir, File log, Mode mode) {
-        if (!LogdConnection.get().isUp()) {
+        if (!LogdConnection.get().isUpForDecision()) {
             ShadowStats.get().stockFallbacks.incrementAndGet();
-            LOGGER.log(Level.INFO, "jr-logd not reachable at start of {0}: using stock log storage only", id);
+            LOGGER.log(Level.INFO, "jr-logd not up at start of {0} ({1}): using stock log storage only",
+                    new Object[] {id, LogdConnection.get().describeHealth()});
             return STOCK;
         }
         if (log.length() > 0) {

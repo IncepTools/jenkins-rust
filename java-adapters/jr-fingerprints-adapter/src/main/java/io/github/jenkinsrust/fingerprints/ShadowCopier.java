@@ -79,7 +79,7 @@ final class ShadowCopier {
         if (!cfg.isActive() || JrFingerprintStorage.isSelected()) {
             return;
         }
-        if (!FingerprintsConnection.get().isUp()) {
+        if (!FingerprintsConnection.get().isUpForDecision()) {
             skipped.incrementAndGet();
             return;
         }

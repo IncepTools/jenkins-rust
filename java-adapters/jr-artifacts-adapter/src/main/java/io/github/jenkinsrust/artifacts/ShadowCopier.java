@@ -397,7 +397,7 @@ final class ShadowCopier {
 
     private void compare(String id, BuildKey key, VirtualFile stockRoot) {
         ArtifactsConnection conn = ArtifactsConnection.get();
-        if (!JrArtifactsConfiguration.get().isActive() || !conn.isUp()) {
+        if (!JrArtifactsConfiguration.get().isActive() || !conn.isUpForDecision()) {
             compared.remove(id); // try again at the next access
             return;
         }

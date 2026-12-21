@@ -266,6 +266,14 @@ listing `jr.artifacts.v1`. It reads only cached state: core calls it under the b
 does no I/O. Otherwise the build gets `JrArtifactManager`, which wraps the build's
 `StandardArtifactManager`.
 
+The choice is saved in `build.xml`, so a build that got the stock manager keeps it. Right after
+Jenkins starts, the health is not `UNKNOWN` when the first builds archive: the shared startup
+probe answers first, waiting at most the configured deadline (default 5 s); see
+[jr-logd: health right after Jenkins starts](logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback). Before 2026-12 the first periodic
+probe ran at a random delay of up to 30 s, and builds that archived before it got the stock
+manager. If the health is still not known for the configured address when a build archives, that
+build gets the stock manager and the adapter starts one probe at once. Tests: `StartupHealthTest`.
+
 ### What each stage does
 
 In **every** stage the stock manager archives first, unchanged (same transfer from the agent,

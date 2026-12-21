@@ -42,7 +42,7 @@ public class JrArtifactManagerFactory extends ArtifactManagerFactory {
         if (!cfg.isActive()) {
             return null;
         }
-        if (!ArtifactsConnection.get().isUp()) {
+        if (!ArtifactsConnection.get().isUpForDecision()) {
             ArtifactsStats.get().stockFallbacks.incrementAndGet();
             return null;
         }

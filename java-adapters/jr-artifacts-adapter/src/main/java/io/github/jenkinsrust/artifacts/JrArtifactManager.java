@@ -83,7 +83,7 @@ public final class JrArtifactManager extends ArtifactManager {
             case PRIMARY:
                 CopyState s = ShadowCopier.state(build);
                 if (s != null && s.state == CopyState.State.VERIFIED && s.isFor(build)
-                        && ArtifactsConnection.get().isUp() && !stockOnly(s, stockRoot)) {
+                        && ArtifactsConnection.get().isUpForDecision() && !stockOnly(s, stockRoot)) {
                     return new RustVirtualFile(BuildKey.of(s), "", stockRoot);
                 }
                 return stockRoot;

@@ -102,7 +102,10 @@ unclassified:
 The choice is made once per build, when it starts writing its log, from cached state (no network
 call). A build uses stock log storage only when any of these is true:
 
-- the adapter is off, has no address, or the last health probe was not `UP`;
+- the adapter is off, has no address, or the last health probe was not `UP`. While Jenkins
+  starts, the adapter probes the service before any build can start, and waits for at most the
+  configured deadline (default 5 s) if the service does not answer
+  ([Health at startup](README.md#health-at-startup));
 - the build resumed after a controller restart with a non-empty log;
 - 256 builds are already being copied;
 - a copy of an earlier build with the same job name and number is still running;
@@ -184,7 +187,8 @@ copy ([overview](README.md#backup-and-restore)). Keep `token_key_file` with your
 | Symptom | Cause | Fix |
 |---|---|---|
 | `started` stays 0 while Pipelines run | Adapter not `UP`, or another `LogStorageFactory` (for example the OpenTelemetry plugin with log export on) | Check **Status → Health**; see [Which builds use jr-logd](#which-builds-use-jr-logd) |
-| System log: `jr-logd not reachable at start of ...: using stock log storage only` | The service was down when the build started | Fix the service; later builds use it again |
+| System log: `jr-logd not up at start of ... (DOWN ...): using stock log storage only` | The service was down when the build started | Fix the service; later builds use it again |
+| System log: `jr-logd not up at start of ... (UNKNOWN ...)` | No answer from the service yet: it did not answer within the startup wait, or the address changed without a save in the UI (JCasC reload) | Nothing to do if it is rare: a probe starts at once and later builds use it. If it happens on every start, check the service's startup time and the deadline ([Health at startup](README.md#health-at-startup)) |
 | System log: `jr-logd copy MISMATCH for ...`, then a rollback | The copy differs from the stock log | Keep the stock log and the service log for the build; report it. Reset only after the cause is known |
 | System log: `jr-logd compared read MISMATCH for ... at offset ...` | Stage 2 or 3 read differs from the stock log | As above |
 | System log: `jr-logd copy of ... abandoned: ...` | Spill limit, queue full, the service refused the log, or a long outage | See [When jr-logd is down](#when-jr-logd-is-down). One-off abandons count towards the 1 % threshold |

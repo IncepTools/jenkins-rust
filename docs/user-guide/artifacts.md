@@ -118,7 +118,8 @@ unclassified:
 Core picks a build's artifact manager the first time the build archives, and saves the choice in
 the build's `build.xml`. The adapter claims the build only if it is enabled, has an address, and
 the last health probe found the service `UP`. Otherwise the build gets the stock manager (counted
-as `stockFallbacks`). Builds that never archive are not affected.
+as `stockFallbacks`). Builds that never archive are not affected. While Jenkins starts, the
+adapter probes the service before any build can start ([Health at startup](README.md#health-at-startup)).
 
 ### Stages
 

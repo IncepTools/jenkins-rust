@@ -226,6 +226,12 @@ it makes no gRPC call, starts no thread and installs no servlet filter, so webho
 plugin endpoints exactly as in stock Jenkins. Shared code (channel, TLS, health and version
 probe, rollback rule, monitor base) comes from `jr-common-adapter`.
 
+Health right after Jenkins starts: the subscriber thread probes on its own before it opens the
+stream, and no webhook decision reads the health (the stock webhook filter follows the mode), so
+the adapter had no startup gap. The shared startup probe
+([jr-logd](logd.md#java-adapter-implemented-stages-1-to-3-automatic-rollback)) still probes it,
+and the status poller starts a probe instead of reporting `not polled: UNKNOWN` for up to 30 s.
+
 ### Stages
 
 | Stage (`mode`) | jr-events `mode` | What the adapter does |

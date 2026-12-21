@@ -55,7 +55,7 @@ public class EventsStatusPoller extends AsyncPeriodicWork {
             return;
         }
         EventsConnection conn = EventsConnection.get();
-        if (!conn.isUp()) {
+        if (!conn.isUpForDecision()) {
             lastStatus = "not polled: " + conn.describeHealth();
             return;
         }

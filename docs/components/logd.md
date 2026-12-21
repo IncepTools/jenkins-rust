@@ -404,6 +404,23 @@ connection** button, so `forBuild` itself never does network I/O and never waits
 Jenkins lock. The choice for a running build is made once and remembered until the build is
 finalized.
 
+**Health right after Jenkins starts.** The first periodic probe runs at a random delay of up to
+30 s (`PeriodicWork.getInitialDelay` in `core/src/main/java/hudson/model/PeriodicWork.java`). Until 2026-12 nothing else probed at startup, so
+the health was `UNKNOWN` for those seconds, `forBuild` treated it as down, and every build that
+started then used stock storage for its whole life (5 of 400 builds in the S benchmark on Jenkins
+2.595). Now `StartupHealthProbe` in `jr-common-adapter` (an `@Initializer` after
+`SYSTEM_CONFIG_ADAPTED`, before `COMPLETED`) probes every active adapter while Jenkins starts,
+in parallel, and waits for the answers for **at most the largest configured deadline** (default
+5 s). The wait is that long only if a service does not answer at all; a refused connection or an
+answer ends it at once. Builds cannot start earlier: core creates executors only after
+initialization (`core/src/main/java/jenkins/model/Jenkins.java`, the constructor calls
+`executeReactor` and then `updateComputerList`). If the wait ends without an answer, the probe goes
+on in the background. A decision that still finds no answer for the configured address (the wait
+timed out, or the address was changed without the configuration page, for example by a JCasC
+reload) uses stock for that build, as before, and starts one probe at once instead of waiting for
+the next periodic one. A service that is down at startup is `DOWN`, and builds use stock as
+before. Tests: `StartupHealthTest`.
+
 **Health and minimum-version check.** A probe makes two calls, each with the deadline: the
 standard `grpc.health.v1.Health/Check` for `jr.logd.v1.LogService` must answer `SERVING`, and
 `jr.common.v1.InfoService/GetInfo` must list `jr.logd.v1` in its API packages (see

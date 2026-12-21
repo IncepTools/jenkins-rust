@@ -187,6 +187,8 @@ setting needs the Administer permission. The settings below are the same in ever
 - The adapter is in use only when it is enabled **and** has an address.
 - **Test connection** probes the service with the values in the form, before you save, and names
   the problem if there is one.
+- Health is probed every 30 s, after a save in the UI, and once while Jenkins starts
+  ([Health at startup](#health-at-startup)).
 - The rollback state (stage rolled back to, reason, time) is saved with the settings but has **no
   JCasC key**: YAML can't set or clear it ([Reset after review](#reset-after-review)).
 - Every adapter's JCasC example in this guide is loaded by a test of that adapter
@@ -308,6 +310,27 @@ Health** shows the result:
 
 **Status → Service calls** shows the counts in the error-rate and latency windows.
 
+### Health at startup
+
+Each adapter decides from the **last health probe** whether to use its service (for example,
+whether a build's log goes to `jr-logd`). The periodic probe runs every 30 s, and its first run
+comes at a random time within the first 30 s. So that the first builds after a restart do not
+fall back to stock for no reason, every enabled adapter also probes its service while Jenkins
+starts, before any build can start:
+
+- All enabled adapters are probed in parallel.
+- Jenkins waits for the answers for **at most the largest `deadlineSeconds`** among them
+  (default 5 s). It waits that long only if a service does not answer at all; a refused
+  connection or an answer ends the wait at once. A disabled adapter adds nothing.
+- If the wait ends without an answer, the probe finishes in the background. A build that starts
+  before it has finished uses stock, and the adapter starts another probe at once.
+- A service that is down at startup is `DOWN`: builds use stock, exactly as when it goes down
+  later.
+
+The system log shows one line per enabled adapter, for example `jr-logd at startup: UP (...)`.
+The same "probe at once" applies after a JCasC reload that changes an address, which does not
+go through the configuration page.
+
 ### Metrics
 
 Each service exports Prometheus metrics at `GET /metrics` on its HTTP port. Labels never carry
@@ -428,6 +451,7 @@ Problems common to every component. Each component page has its own table.
 | Service exits: `reading token key file ...` or `token key file ...` | File missing, unreadable, or shorter than 32 bytes | Fix the path and permissions (uid 65532 in the container); make a 32-byte key |
 | Service exits: `opening data directory ...` | The directory can't be created or written | In the container, mount a volume owned by uid 65532 at `/var/lib/<service>` |
 | Status: `DOWN ...: <service> not reachable` | Wrong address, service down, or a firewall | Check `address` and the service's `grpc_listen`; use **Test connection** |
+| System log at startup: `<service>: no health answer within ... ms; the probe goes on in the background` | The service did not answer within the deadline while Jenkins started; the first builds may use stock | Check that the service starts before Jenkins, and its address ([Health at startup](#health-at-startup)) |
 | Status: `DOWN ...: adapter TLS configuration: plaintext to ... is refused because it is not a loopback address` | TLS off and a non-loopback address | Turn on TLS (recommended), or tick **Allow plaintext** |
 | `TLS handshake with <service> failed: ... (<service> requires a client certificate ...)` | Mutual TLS on the service; no client certificate, or one from another CA | Choose a certificate credential signed by the service's `client_ca_file` CA |
 | `TLS handshake ... (the server certificate is not signed by the configured server CA)` | Wrong or missing `tlsServerCaCertificate` | Paste the CA that signed the server certificate |

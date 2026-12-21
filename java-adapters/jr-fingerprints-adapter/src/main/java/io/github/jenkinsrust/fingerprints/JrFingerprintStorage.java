@@ -125,7 +125,7 @@ public class JrFingerprintStorage extends FingerprintStorage {
 
     private static boolean usable() {
         JrFingerprintsConfiguration cfg = JrFingerprintsConfiguration.get();
-        return cfg.isActive() && FingerprintsConnection.get().isUp();
+        return cfg.isActive() && FingerprintsConnection.get().isUpForDecision();
     }
 
     private static IOException failure(String what, String id, StatusRuntimeException e) {
