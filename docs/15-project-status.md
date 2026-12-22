@@ -74,7 +74,7 @@ M9 go/no-go ADR ([Roadmap §4.5](04-roadmap.md#45-phase-3-standalone-rust-contro
 Done for every component: stock-versus-migrated equivalence (12 of 12 scenarios equal), the §10.3
 automatic rollback triggers, a security review (open items are listed in each component doc),
 and an [operator guide](user-guide/README.md). Still missing for every component: benchmark
-against the baseline, PCT and ATH.
+against the baseline (the [first comparison](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-vs-migrated-s.md) shows no gain yet and three slower pages), PCT and ATH.
 
 PCT is the Jenkins Plugin Compatibility Tester; ATH is the Acceptance Test Harness (see the
 [Glossary](glossary.md)).
@@ -229,8 +229,13 @@ Well covered (93–100%): `token.rs`, `tls.rs`, `manifest.rs`, `build_ref.rs`, `
 | 21 | `jr-events` Native mode | ✅ Done (stage and extension point; no SCM plugin factory ships yet) |
 | 22 | Security review: `jr-events` (including Native mode) | ✅ Done (6 fixed, 1 High; open: Native mode over plaintext, memory for unauthenticated bodies, replay) |
 | 23 | User docs for all four components: install, configure (UI and JCasC), operate, troubleshoot | ✅ Done ([User guide](user-guide/README.md); JCasC examples loaded in tests) |
-| 24 | Phase 0 S/M/L baseline (0.5, 0.6), then Phase 1 benchmarks, PCT and ATH | S baseline done ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md)); stock-versus-migrated comparison running; M/L, PCT and ATH next |
+| 24 | Phase 0 S/M/L baseline (0.5, 0.6), then Phase 1 benchmarks, PCT and ATH | S baseline done; first stock-versus-migrated run done ([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-vs-migrated-s.md)): same on 6 of 9 pages, **worse** on the 3 served from Rust (artifact download p99 7.2×, console text 3.5×, console 1.7×), webhook intake better, fingerprint cleanup 3.2× slower, event forwarding ~30/s. M/L, PCT and ATH next |
 | 25 | `jr-jenkinsfile` milestone 2: step catalogue, SARIF output, comparison with the controller's validator | ✅ Done (15 remaining looser cases documented in [jenkinsfile.md](components/jenkinsfile.md)) |
+| 26 | Fix the artifact read path: 1 MiB download p50 11 → 62 ms through jr-artifacts ([comparison](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-vs-migrated-s.md)) | Next |
+| 27 | Parallel or pipelined event forwarding in the jr-events adapter (one serial thread forwards ~30 events/s against 200/s intake) | Next |
+| 28 | Batch fingerprint loads during cleanup (one blocking `Load` per record: 39 s vs 12.5 s for 10,800 records) | Next |
+| 29 | Adapter-side latency budget: measure p99 under load and set per-call budgets (the 5 ms default rolled jr-artifacts back twice under load); investigate the constant ~45 ms p99 rise (delayed-ACK lead) | Next |
+| 30 | Re-run the stock-versus-migrated comparison at a commit with 26–29 and the startup health fix | After 26–29 |
 
 ## 15.6 How to refresh this page
 

@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added (benchmarks)
 
+- First stock-versus-migrated comparison, size S, same VM, 5 alternating runs each
+  (`bench/reports/2026-12-20-stock-vs-migrated-s.md`). At commit 3432f97 the migrated controller
+  is not faster: the same on 6 of 9 page types, worse on the three served from a Rust service
+  (artifact download p99 14 → 104 ms, console text 19 → 66 ms, console 70 → 118 ms), better on
+  webhook intake (p99 5.2 → 3.5 ms). Fingerprint cleanup took 3.2× longer, jr-events forwarding
+  drained 24,000 events in 10–15 minutes, and the 5 ms latency budget rolled jr-artifacts back
+  twice under load. The baseline report's latency budget section is corrected accordingly.
 - jr-bench-gen: Pipeline console notes are now well-formed with bounded lengths (32-byte MAC,
   payload at most 256 bytes), so Jenkins no longer allocates up to GiBs per generated note when
   rendering `/console`. Regenerate older benchmark homes.
