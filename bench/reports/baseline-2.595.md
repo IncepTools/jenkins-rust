@@ -28,7 +28,7 @@ on the controller, the data path and the whole user request all count.
 | B5 page and API reads | JSON API and fingerprint pages p99 10–12 ms; job page, build history and artifact list p99 28–33 ms; console HTML p99 66 ms (see [the correction](#the-console-page-correction)) |
 | B6 webhook storm | 200 webhooks/s for 120 s: 120,000 of 120,000 accepted, p99 4.25 ms; page p99 unchanged during the storm |
 | B7 fingerprint cleanup | 10,000 records scanned in 4.0 s (9.0 s from a cold cache); nothing deleted, by construction ([why](#b7-fingerprint-cleanup)) |
-| Rust services directly | 7 calls at 500/s: p99 0.60–3.25 ms; supports the 5 ms rollback latency budget |
+| Rust services directly | 7 calls at 500/s: p99 0.60–3.25 ms service-side; the adapter-side latency trigger still fired under load ([budget](#rollback-latency-budget)) |
 | Improvement from the Rust adapters | **Not measured in this report** (question C) |
 
 ## Setup
@@ -287,11 +287,17 @@ same host:
 | `jr-fingerprints` | `Load`, `Save` | 3.25 ms | 3.28 ms |
 | `jr-events` | `GetStatus` (`Ack` not measured) | 2.91 ms | 2.94 ms |
 
-The 5 ms estimate holds on this machine: every measured p99 is under 3.3 ms, so the trigger at
-10 ms sits about 3× above normal behaviour. These are service-side numbers at 500 calls/s on
-loopback; the adapter's own measurement adds its client and JVM scheduling. Keep 5 ms as the
-default; a per-call budget of 4 ms would also clear every measured call. A service on another
-host still needs a higher budget.
+Service-side, the 5 ms estimate holds: every measured p99 is under 3.3 ms, so the trigger at
+10 ms sits about 3× above the services' own behaviour.
+
+**Adapter-side, it does not.** In the stock-versus-migrated runs on the same VM
+([report](2026-12-20-stock-vs-migrated-s.md)), the `jr-artifacts` adapter rolled itself back
+from `PRIMARY` with the default budget twice: "4 of 100 calls (4.00 %) in the last 15 min took
+longer" than 10 ms while builds ran at 2 builds/s, and "73 of 800 calls (9.13 %)" under 20 page
+reads/s. The adapter's time includes its gRPC client, the controller's thread scheduling and
+CPU contention, none of which the direct `ghz` test sees. So these numbers are not enough to set
+the budget. Do not lower it below 5 ms, and measure the adapter-side p99 under load before
+relying on the latency trigger for `jr-artifacts`.
 
 ## Profiles
 
