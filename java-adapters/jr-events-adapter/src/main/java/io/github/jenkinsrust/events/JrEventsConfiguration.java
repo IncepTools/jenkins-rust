@@ -50,6 +50,9 @@ public class JrEventsConfiguration extends AbstractServiceConfiguration {
     /** Default and largest timeout of one forwarded HTTP request, in seconds. */
     static final int DEFAULT_FORWARD_TIMEOUT_SECONDS = 30;
     static final int MAX_FORWARD_TIMEOUT_SECONDS = 300;
+    /** Default and largest number of forwarder threads. */
+    static final int DEFAULT_FORWARD_CONCURRENCY = 8;
+    static final int MAX_FORWARD_CONCURRENCY = 64;
 
     private Mode mode = Mode.OBSERVE;
     private boolean autoRollback = true;
@@ -59,6 +62,7 @@ public class JrEventsConfiguration extends AbstractServiceConfiguration {
     private int maxInFlight = DEFAULT_MAX_IN_FLIGHT;
     private String forwardBaseUrl = "";
     private int forwardTimeoutSeconds = DEFAULT_FORWARD_TIMEOUT_SECONDS;
+    private int forwardConcurrency = DEFAULT_FORWARD_CONCURRENCY;
     private String githubPath = "";
     private String gitlabPath = "";
     private String giteaPath = "";
@@ -217,6 +221,26 @@ public class JrEventsConfiguration extends AbstractServiceConfiguration {
         this.forwardTimeoutSeconds = value <= 0 ? DEFAULT_FORWARD_TIMEOUT_SECONDS
                 : Math.min(value, MAX_FORWARD_TIMEOUT_SECONDS);
         save();
+    }
+
+    /**
+     * @return how many events are handled at once, 1 to 64. Events of one repository are always
+     *     handled one at a time, in queue order; this many repositories proceed in parallel.
+     *     Default 8.
+     */
+    public int getForwardConcurrency() {
+        return clampConcurrency(forwardConcurrency);
+    }
+
+    /** @param value forwarder threads, 1 to 64; other values are clamped (0 or less means the default) */
+    @DataBoundSetter
+    public void setForwardConcurrency(int value) {
+        this.forwardConcurrency = clampConcurrency(value);
+        save();
+    }
+
+    private static int clampConcurrency(int v) {
+        return v <= 0 ? DEFAULT_FORWARD_CONCURRENCY : Math.min(v, MAX_FORWARD_CONCURRENCY);
     }
 
     /** @return GitHub endpoint path below the base URL, for example {@code github-webhook/}; empty for none */

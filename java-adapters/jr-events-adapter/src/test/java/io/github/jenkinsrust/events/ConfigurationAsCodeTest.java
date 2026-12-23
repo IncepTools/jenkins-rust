@@ -33,6 +33,7 @@ class ConfigurationAsCodeTest {
         assertEquals(128, cfg.getMaxInFlight());
         assertEquals("http://localhost:8080/", cfg.getForwardBaseUrl());
         assertEquals(12, cfg.getForwardTimeoutSeconds());
+        assertEquals(16, cfg.getForwardConcurrency());
         assertEquals("github-webhook/", cfg.getGithubPath());
         assertEquals("gitlab-hook/", cfg.getGitlabPath());
         assertEquals("gitea-hook/", cfg.getGiteaPath());
@@ -74,7 +75,7 @@ class ConfigurationAsCodeTest {
         for (String element : new String[] {"enabled", "address", "deadlineSeconds", "tlsEnabled",
                 "tlsServerCaCertificate", "tlsClientCredentialsId", "allowPlaintext", "mode", "autoRollback",
                 "mismatchThresholdPercent", "incompleteThresholdPercent", "minEventsForRates", "maxInFlight",
-                "forwardBaseUrl", "forwardTimeoutSeconds", "githubPath", "gitlabPath", "giteaPath", "bitbucketPath",
+                "forwardBaseUrl", "forwardTimeoutSeconds", "forwardConcurrency", "githubPath", "gitlabPath", "giteaPath", "bitbucketPath",
                 "gitlabTokenCredentialsId"}) {
             assertTrue(xml.contains("<" + element + ">"), element + " in " + xml);
         }

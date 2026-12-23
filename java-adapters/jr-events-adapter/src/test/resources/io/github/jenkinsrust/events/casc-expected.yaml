@@ -2,11 +2,13 @@ address: "localhost:1"
 allowPlaintext: true
 autoRollback: false
 bitbucketPath: "bitbucket-hook/"
+bulkLatencyBudgetMillis: 25
 deadlineSeconds: 9
 enabled: true
 errorRateThresholdPercent: "0.5"
 errorRateWindowMinutes: 10
 forwardBaseUrl: "http://localhost:8080/"
+forwardConcurrency: 16
 forwardTimeoutSeconds: 12
 giteaPath: "gitea-hook/"
 githubPath: "github-webhook/"

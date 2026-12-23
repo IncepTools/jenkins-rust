@@ -10,7 +10,10 @@ import io.github.jenkinsrust.proto.events.v1.EventServiceGrpc;
 import io.github.jenkinsrust.proto.events.v1.GetStatusRequest;
 import io.github.jenkinsrust.proto.events.v1.GetStatusResponse;
 import io.github.jenkinsrust.proto.events.v1.SubscribeRequest;
+import io.github.jenkinsrust.shaded.io.grpc.Grpc;
+import io.github.jenkinsrust.shaded.io.grpc.InsecureServerCredentials;
 import io.github.jenkinsrust.shaded.io.grpc.Server;
+import io.github.jenkinsrust.shaded.io.grpc.ServerBuilder;
 import io.github.jenkinsrust.shaded.io.grpc.Status;
 import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckRequest;
 import io.github.jenkinsrust.shaded.io.grpc.health.v1.HealthCheckResponse;
@@ -64,11 +67,26 @@ final class FakeEventService extends EventServiceGrpc.EventServiceImplBase {
     volatile boolean observeOnlyMode = true;
 
     /** In-process name; starts with "localhost:" so the adapter treats it as a loopback address. */
-    final String name = "localhost:jr-events-fake-" + UUID.randomUUID();
+    volatile String name = "localhost:jr-events-fake-" + UUID.randomUUID();
     private Server server;
 
     void start() throws IOException {
-        server = InProcessServerBuilder.forName(name)
+        server = register(InProcessServerBuilder.forName(name)).build().start();
+        EventsConnection.channelFactory = t -> InProcessChannelBuilder.forName(t.address()).build();
+    }
+
+    /**
+     * Starts on a loopback TCP port instead, so the adapter uses its production channel (Netty,
+     * HTTP/2 over TCP) and calls cost a real round trip, as they do against jr-events.
+     */
+    void startTcp() throws IOException {
+        server = register(Grpc.newServerBuilderForPort(0, InsecureServerCredentials.create())).build().start();
+        name = "localhost:" + server.getPort();
+        EventsConnection.channelFactory = EventsConnection.DEFAULT_CHANNEL_FACTORY;
+    }
+
+    private ServerBuilder<?> register(ServerBuilder<?> b) {
+        return b
                 .addService(this)
                 .addService(new HealthGrpc.HealthImplBase() {
                     @Override
@@ -95,10 +113,7 @@ final class FakeEventService extends EventServiceGrpc.EventServiceImplBase {
                                 .addApiPackages("jr.events.v1").build());
                         o.onCompleted();
                     }
-                })
-                .build()
-                .start();
-        EventsConnection.channelFactory = t -> InProcessChannelBuilder.forName(t.address()).build();
+                });
     }
 
     void stop() {

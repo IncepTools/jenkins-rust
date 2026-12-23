@@ -31,6 +31,9 @@
     <f:entry title="Forward base URL" field="forwardBaseUrl">
       <f:textbox />
     </f:entry>
+    <f:entry title="Forward concurrency" field="forwardConcurrency">
+      <f:number clazz="positive-number" min="1" max="64" default="8" />
+    </f:entry>
     <f:entry title="Forward timeout (seconds)" field="forwardTimeoutSeconds">
       <f:number clazz="positive-number" min="1" max="300" default="30" />
     </f:entry>

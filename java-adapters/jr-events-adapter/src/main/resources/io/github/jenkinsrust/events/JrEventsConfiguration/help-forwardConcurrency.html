@@ -1,0 +1,7 @@
+<div>
+  How many events the adapter forwards (or fires, in Native mode) at once, 1 to 64. Default 8.
+  Events of the same repository are always handled one at a time, in queue order, and the next one
+  waits until the earlier one is acknowledged; events of different repositories run in parallel.
+  1 handles every event one at a time. Higher values drain a backlog faster but put that many
+  webhook requests on the controller at once. Keep it below <em>Events in flight</em>.
+</div>

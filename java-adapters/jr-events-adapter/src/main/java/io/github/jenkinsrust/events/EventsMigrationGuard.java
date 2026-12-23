@@ -84,24 +84,46 @@ public final class EventsMigrationGuard {
         return INSTANCE;
     }
 
-    void recordForwarded() {
-        guard.recordMatch();
+    /*
+     * Forward and native outcomes come from several forwarder threads at once. Each is judged
+     * against the stage that produced it: once that stage was left (a rollback, or an
+     * administrator's change), its late outcomes are no longer evidence, so two failures that
+     * were in flight together drop one stage, not two. Recording is serialised so that a
+     * judgement and the rollback it causes are one step.
+     */
+
+    synchronized void recordForwarded(@NonNull Mode handledIn) {
+        if (current(handledIn)) {
+            guard.recordMatch();
+        }
     }
 
-    void recordRejected(@NonNull String event, int status) {
-        guard.recordMismatch("forward of " + event + " was answered HTTP " + status);
+    synchronized void recordRejected(@NonNull String event, int status, @NonNull Mode handledIn) {
+        if (current(handledIn)) {
+            guard.recordMismatch("forward of " + event + " was answered HTTP " + status);
+        }
     }
 
-    void recordForwardFailed(@NonNull String event, @NonNull String reason) {
-        guard.recordIncomplete("forward of " + event + " failed (" + reason + ")");
+    synchronized void recordForwardFailed(@NonNull String event, @NonNull String reason, @NonNull Mode handledIn) {
+        if (current(handledIn)) {
+            guard.recordIncomplete("forward of " + event + " failed (" + reason + ")");
+        }
     }
 
-    void recordNativeFired() {
-        guard.recordMatch();
+    synchronized void recordNativeFired(@NonNull Mode handledIn) {
+        if (current(handledIn)) {
+            guard.recordMatch();
+        }
     }
 
-    void recordNativeFailed(@NonNull String event, @NonNull String reason) {
-        guard.recordIncomplete("native delivery of " + event + " failed (" + reason + ")");
+    synchronized void recordNativeFailed(@NonNull String event, @NonNull String reason, @NonNull Mode handledIn) {
+        if (current(handledIn)) {
+            guard.recordIncomplete("native delivery of " + event + " failed (" + reason + ")");
+        }
+    }
+
+    private static boolean current(Mode handledIn) {
+        return JrEventsConfiguration.get().getEffectiveMode() == handledIn;
     }
 
     /**

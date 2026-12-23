@@ -1,4 +1,5 @@
 <div>
   Most events jr-events sends before they are acknowledged, 1 to 1024 (jr-events caps it at its own
-  maximum). The adapter handles events one at a time, in queue order.
+  maximum). Events of one repository are handled one at a time, in queue order; up to
+  <em>Forward concurrency</em> repositories at once.
 </div>

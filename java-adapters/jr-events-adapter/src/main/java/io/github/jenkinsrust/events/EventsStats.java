@@ -6,6 +6,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * Counters since Jenkins started (or since the last reset), for the configuration page, the
@@ -34,6 +35,16 @@ final class EventsStats {
     final AtomicLong forwardedArrivals = new AtomicLong();
     final AtomicLong subscriptions = new AtomicLong();
     private volatile String lastError;
+
+    /**
+     * Where the subscriber's time goes, summed since the last reset: waiting for the next event on
+     * the stream, forwarding (the HTTP request, retries included), and {@code Ack} calls.
+     */
+    final LongAdder waitNanos = new LongAdder();
+    final LongAdder forwardNanos = new LongAdder();
+    final LongAdder forwardCalls = new LongAdder();
+    final LongAdder ackNanos = new LongAdder();
+    final LongAdder ackCalls = new LongAdder();
 
     /** Sequences received and deliberately not acknowledged, oldest first. */
     private final LinkedHashMap<Long, String> held = new LinkedHashMap<>(); // guarded by itself
@@ -106,7 +117,20 @@ final class EventsStats {
                 heldCount(), nativeFired.get(), nativeFailures.get(), nativeFallbacks.get(),
                 nativeFallbackReason == null ? "" : " (last: " + nativeFallbackReason + ")",
                 stockArrivals.get(), stockRefused.get(), subscriptions.get(),
-                lastError == null ? "" : "; last problem: " + lastError);
+                lastError == null ? "" : "; last problem: " + lastError) + timing();
+    }
+
+    /** @return the average forward and {@code Ack} times, or empty before the first forward or Ack */
+    @NonNull
+    String timing() {
+        long f = forwardCalls.sum();
+        long a = ackCalls.sum();
+        if (f == 0 && a == 0) {
+            return "";
+        }
+        return String.format(Locale.ROOT, "; time: forward %.2f ms avg over %d, Ack %.2f ms avg over %d calls, "
+                + "waiting for events %.1f s", f == 0 ? 0.0 : forwardNanos.sum() / 1e6 / f, f,
+                a == 0 ? 0.0 : ackNanos.sum() / 1e6 / a, a, waitNanos.sum() / 1e9);
     }
 
     /** Clears every counter (after an administrator reviewed a problem, and in tests). */
@@ -115,6 +139,9 @@ final class EventsStats {
                 nativeFired, nativeFailures, nativeFallbacks, stockArrivals, stockRefused, stockArrivalsWhileDelivering,
                 forwardedArrivals, subscriptions}) {
             a.set(0);
+        }
+        for (LongAdder a : new LongAdder[] {waitNanos, forwardNanos, forwardCalls, ackNanos, ackCalls}) {
+            a.reset();
         }
         synchronized (held) {
             held.clear();

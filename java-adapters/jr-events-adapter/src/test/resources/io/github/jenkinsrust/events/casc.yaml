@@ -8,6 +8,7 @@ unclassified:
     maxInFlight: 128
     forwardBaseUrl: "http://localhost:8080/"
     forwardTimeoutSeconds: 12
+    forwardConcurrency: 16
     githubPath: "github-webhook/"
     gitlabPath: "gitlab-hook/"
     giteaPath: "gitea-hook/"
