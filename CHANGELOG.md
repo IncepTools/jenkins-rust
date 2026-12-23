@@ -24,10 +24,18 @@ All notable changes to this project are documented here. The format follows
   tonic ignores `tcp_nodelay(true)`, so small replies waited about 40 ms. New
   `jr_common::grpc_incoming` sets `TCP_NODELAY` on every accepted connection, and all five
   services use it, each with a regression test. Measured locally: jr-logd Read p50 41 ms → 0.38
-  ms; jr-events Ack 23.7 ms before the fix (after-number pending). This is the likely cause of most of the slower page
+  ms; jr-events Ack 23.7 → 0.89 ms. This is the likely cause of most of the slower page
   times in the first stock-versus-migrated comparison; the VM re-run will confirm.
 - jr-artifacts hashes chunks with `ring` instead of `sha2` (1 MiB Read p50 2.54 → 1.12 ms locally,
   every chunk still verified) and sends Read data as slices of the verified chunk.
+- jr-events webhook forwarding keeps up with intake. The adapter forwards with a pool of
+  `forwardConcurrency` threads (default 8, 1–64, UI and JCasC) and batches Acks. Events of one
+  repository go one at a time, in queue order, each after the earlier one is acknowledged;
+  repositories proceed in parallel (stock Jenkins keeps no order at all). Failures leave later
+  events unacknowledged so jr-events redelivers them in order, and failures in flight together
+  roll back one stage, not two. Locally, 3,000 signed pushes: 38 events/s before, 518 with
+  `TCP_NODELAY` alone, about 1,400 with 8 forwarders. B6 still has to be re-run on the benchmark
+  VM.
 
 ### Added (releases)
 
