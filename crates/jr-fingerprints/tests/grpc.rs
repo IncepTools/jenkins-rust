@@ -217,6 +217,7 @@ async fn list_pages_cover_every_id_once() {
             default_page_size: 5,
             max_page_size: 9,
             max_concurrent_streams: 16,
+            ..FingerprintServiceConfig::default()
         },
     )
     .await;
@@ -258,4 +259,153 @@ async fn list_pages_cover_every_id_once() {
         }
         assert_eq!(seen, ids, "page_size {page_size}");
     }
+}
+
+fn hex_id(n: u32) -> String {
+    format!("{n:08x}{}", "0123456789abcdef01234567")
+}
+
+async fn load_batch(
+    c: &mut Client,
+    ids: &[String],
+) -> Result<pb::LoadBatchResponse, tonic::Status> {
+    c.load_batch(pb::LoadBatchRequest { ids: ids.to_vec() })
+        .await
+        .map(tonic::Response::into_inner)
+}
+
+/// `LoadBatch` answers every id in request order, the same as one `Load` per id: found records
+/// unchanged, missing ones `found = false`, repeats answered each time.
+#[tokio::test]
+async fn load_batch_matches_load_in_request_order() {
+    let mut c = start().await;
+    let mut ids: Vec<String> = (0..50).map(hex_id).collect();
+    for id in ids.iter().step_by(2) {
+        save(&mut c, fingerprint(id)).await.unwrap();
+    }
+    ids.reverse();
+    ids.push(ids[0].clone());
+    let got = load_batch(&mut c, &ids).await.unwrap();
+    assert_eq!(got.results.len(), ids.len());
+    for (id, r) in ids.iter().zip(&got.results) {
+        let one = load(&mut c, id).await;
+        assert_eq!(&r.id, id);
+        assert!(!r.failed);
+        assert_eq!(r.found, one.found, "{id}");
+        assert_eq!(r.fingerprint, one.fingerprint, "{id}");
+    }
+    let empty = load_batch(&mut c, &[]).await.unwrap();
+    assert_eq!(empty.results.len(), 0);
+}
+
+/// More ids than `max_batch_ids`, or any invalid id, refuses the whole call.
+#[tokio::test]
+async fn load_batch_rejects_too_many_or_invalid_ids() {
+    let (mut c, _) = start_with(
+        StoreOptions::default(),
+        FingerprintServiceConfig {
+            max_batch_ids: 3,
+            ..FingerprintServiceConfig::default()
+        },
+    )
+    .await;
+    let ids: Vec<String> = (0..4).map(hex_id).collect();
+    let err = load_batch(&mut c, &ids).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+    assert!(load_batch(&mut c, &ids[..3]).await.is_ok());
+    let err = load_batch(&mut c, &[hex_id(1), "../x".into()])
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument);
+}
+
+/// The response stops before the record that would take it over `max_batch_bytes`, always
+/// holds at least one result (even a record larger than the budget), and asking again for the
+/// rest covers every id exactly once.
+#[tokio::test]
+async fn load_batch_bounds_response_bytes_and_resumes() {
+    let (mut c, _) = start_with(
+        StoreOptions::default(),
+        FingerprintServiceConfig {
+            max_batch_bytes: 3000,
+            batch_read_concurrency: 4,
+            ..FingerprintServiceConfig::default()
+        },
+    )
+    .await;
+    let ids: Vec<String> = (0..20).map(hex_id).collect();
+    for (i, id) in ids.iter().enumerate() {
+        let mut fp = fingerprint(id);
+        // Record 7 alone is larger than the whole budget.
+        fp.facets = vec![vec![b'x'; if i == 7 { 10_000 } else { 900 }]];
+        save(&mut c, fp).await.unwrap();
+    }
+    let mut seen = Vec::new();
+    let mut rest = &ids[..];
+    let mut calls = 0;
+    while !rest.is_empty() {
+        let got = load_batch(&mut c, rest).await.unwrap();
+        calls += 1;
+        assert!(!got.results.is_empty(), "never an empty answer");
+        assert!(got.results.len() <= rest.len());
+        let bytes: usize = got.results.iter().map(prost::Message::encoded_len).sum();
+        assert!(
+            got.results.len() == 1 || bytes <= 3000,
+            "{} results, {bytes} bytes",
+            got.results.len()
+        );
+        for r in &got.results {
+            assert!(r.found && !r.failed);
+            assert_eq!(
+                r.fingerprint.as_ref().map(|f| f.id.as_str()),
+                Some(r.id.as_str())
+            );
+            seen.push(r.id.clone());
+        }
+        rest = &rest[got.results.len()..];
+    }
+    assert_eq!(seen, ids);
+    assert!(calls > 2, "the budget split the batch ({calls} calls)");
+}
+
+/// A record that can't be read does not fail the batch: its result says `failed`, the others
+/// are answered, and `Load` for that id gives the error (`DATA_LOSS`).
+#[tokio::test]
+async fn load_batch_reports_unreadable_records_per_id() {
+    use jr_storage::BlobStore as _;
+    let backend = MemoryStore::new();
+    let store = FingerprintStore::new(backend.clone(), StoreOptions::default());
+    let service = FingerprintsService::new(store, FingerprintServiceConfig::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(jr_fingerprints::serve(
+        listener,
+        service,
+        ServeOptions::default(),
+        std::future::pending(),
+    ));
+    let mut c = FingerprintServiceClient::connect(addr).await.unwrap();
+    let ids: Vec<String> = (0..3).map(hex_id).collect();
+    save(&mut c, fingerprint(&ids[0])).await.unwrap();
+    save(&mut c, fingerprint(&ids[2])).await.unwrap();
+    let key = jr_fingerprints::FingerprintId::parse(&ids[1])
+        .unwrap()
+        .key()
+        .unwrap();
+    backend
+        .put(&key, bytes::Bytes::from_static(b"\xff\xff\xff"))
+        .await
+        .unwrap();
+
+    let got = load_batch(&mut c, &ids).await.unwrap();
+    assert_eq!(got.results.len(), 3);
+    assert!(got.results[0].found && !got.results[0].failed);
+    assert!(got.results[1].failed && !got.results[1].found);
+    assert!(got.results[1].fingerprint.is_none());
+    assert!(got.results[2].found && !got.results[2].failed);
+    let err = c
+        .load(pb::LoadRequest { id: ids[1].clone() })
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::DataLoss);
 }

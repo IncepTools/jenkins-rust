@@ -1267,6 +1267,7 @@ dependencies = [
  "axum",
  "bytes",
  "clap",
+ "futures-util",
  "jr-common",
  "jr-proto",
  "jr-storage",

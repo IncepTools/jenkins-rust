@@ -36,6 +36,16 @@ service FingerprintService {
   // (FingerprintStorage.iterateAndCleanupFingerprints). Fingerprints saved or deleted during an
   // iteration do not make it skip or repeat any other id.
   rpc List(ListRequest) returns (ListResponse);
+
+  // Returns the fingerprints with these ids, in request order: `Load` for many ids in one call.
+  // The cleanup and the sync use it so they don't make one round trip per record.
+  //
+  // The response can cover only a prefix of `ids` (at least one): the server bounds the bytes of
+  // one response. The caller asks again for the rest. An id whose record can't be read (corrupt,
+  // storage error or timeout) does not fail the call: its result has `failed = true`, and the
+  // caller calls `Load` for it to get the error. More ids than the server's limit, or any
+  // invalid id, is `INVALID_ARGUMENT`. A server older than this RPC answers `UNIMPLEMENTED`.
+  rpc LoadBatch(LoadBatchRequest) returns (LoadBatchResponse);
 }
 
 // A build: Jenkins `Fingerprint.BuildPtr`. `job` is the job's full name ("folder/my-job").
@@ -114,4 +124,25 @@ message ListResponse {
   repeated string ids = 1;
   // Empty when the iteration is complete.
   string next_page_token = 2;
+}
+
+message LoadBatchRequest {
+  // Fingerprint ids, each 32 lowercase hex characters. Repeats are allowed.
+  repeated string ids = 1;
+}
+
+message LoadBatchResponse {
+  // One result per id, in request order, for a prefix of the requested ids.
+  repeated LoadBatchResult results = 1;
+}
+
+// The answer for one id of a `LoadBatchRequest`.
+message LoadBatchResult {
+  string id = 1;
+  // Same meaning as `LoadResponse.found`. False when `failed` is true.
+  bool found = 2;
+  // Set when `found` is true.
+  Fingerprint fingerprint = 3;
+  // The record could not be read; call `Load` for this id to get the error.
+  bool failed = 4;
 }

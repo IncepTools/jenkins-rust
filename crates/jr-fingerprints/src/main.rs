@@ -49,6 +49,12 @@ struct Config {
     max_page_size: u32,
     /// Most first-level shards (of 256) one `List` call reads.
     max_shards_per_list: usize,
+    /// Most ids one `LoadBatch` request may name.
+    max_batch_ids: u32,
+    /// Bytes of records one `LoadBatch` response aims to stay under.
+    max_batch_bytes: usize,
+    /// Storage reads one `LoadBatch` call runs at the same time.
+    batch_read_concurrency: u32,
     /// Timeout for each storage operation.
     storage_timeout_secs: u64,
     /// Maximum concurrent HTTP/2 streams per gRPC connection.
@@ -76,6 +82,9 @@ impl Default for Config {
             default_page_size: api.default_page_size,
             max_page_size: api.max_page_size,
             max_shards_per_list: store.max_shards_per_list,
+            max_batch_ids: api.max_batch_ids,
+            max_batch_bytes: api.max_batch_bytes,
+            batch_read_concurrency: api.batch_read_concurrency,
             storage_timeout_secs: store.storage_timeout.as_secs(),
             grpc_max_concurrent_streams: api.max_concurrent_streams,
             shutdown_grace_secs: 30,
@@ -100,6 +109,9 @@ impl Config {
             default_page_size: self.default_page_size,
             max_page_size: self.max_page_size,
             max_concurrent_streams: self.grpc_max_concurrent_streams,
+            max_batch_ids: self.max_batch_ids,
+            max_batch_bytes: self.max_batch_bytes,
+            batch_read_concurrency: self.batch_read_concurrency,
         }
     }
 }

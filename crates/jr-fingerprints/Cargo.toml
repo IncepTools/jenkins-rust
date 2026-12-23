@@ -13,6 +13,7 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 bytes = { workspace = true }
 clap = { workspace = true }
+futures-util = { workspace = true }
 jr-common = { workspace = true }
 jr-proto = { workspace = true }
 jr-storage = { workspace = true }

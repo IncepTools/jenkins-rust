@@ -4,7 +4,8 @@
 //! Contract: `proto/jr/fingerprints/v1/fingerprints.proto`. Design and limits:
 //! `docs/components/fingerprints.md`. Every call is a single request and response; there are
 //! no streams and no in-memory state besides the configuration, so a failed call leaves
-//! nothing behind.
+//! nothing behind. `LoadBatch` reads its records with bounded concurrency and bounds the bytes
+//! of its response.
 
 use std::fmt;
 use std::future::Future;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt as _;
 use jr_proto::common::v1::info_service_server::InfoServiceServer;
 use jr_proto::fingerprints::v1 as pb;
 use jr_storage::{BlobStore, StorageError};
@@ -35,8 +37,12 @@ const MESSAGE_OVERHEAD: usize = 64 * 1024;
 /// Upper bound on the encoded size of one id in a `ListResponse` (32 characters plus framing).
 const LISTED_ID_BYTES: usize = 40;
 
+/// Upper bound on the protobuf framing of one `LoadBatchResult` inside a `LoadBatchResponse`
+/// (field tag plus length prefix).
+const BATCH_RESULT_FRAMING: usize = 8;
+
 /// The RPC names used as the `method` label.
-const METHODS: [&str; 5] = ["save", "load", "delete", "is_ready", "list"];
+const METHODS: [&str; 6] = ["save", "load", "delete", "is_ready", "list", "load_batch"];
 
 /// Registers help text for the metrics above and creates the request counter of every method
 /// at 0, so `/metrics` lists them before the first call. Call once after installing a recorder.
@@ -65,6 +71,13 @@ pub struct FingerprintServiceConfig {
     pub max_page_size: u32,
     /// Maximum concurrent HTTP/2 streams (calls) per client connection.
     pub max_concurrent_streams: u32,
+    /// Most ids one `LoadBatch` request may name; more is `INVALID_ARGUMENT`.
+    pub max_batch_ids: u32,
+    /// Bytes of records one `LoadBatch` response aims to stay under. The response always holds
+    /// at least one result, so one record up to `max_record_bytes` still fits.
+    pub max_batch_bytes: usize,
+    /// Storage reads one `LoadBatch` call runs at the same time.
+    pub batch_read_concurrency: u32,
 }
 
 impl Default for FingerprintServiceConfig {
@@ -73,6 +86,9 @@ impl Default for FingerprintServiceConfig {
             default_page_size: 1000,
             max_page_size: 10_000,
             max_concurrent_streams: 256,
+            max_batch_ids: 1000,
+            max_batch_bytes: 4 * 1024 * 1024,
+            batch_read_concurrency: 16,
         }
     }
 }
@@ -82,6 +98,9 @@ impl FingerprintServiceConfig {
         self.max_page_size = self.max_page_size.max(1);
         self.default_page_size = self.default_page_size.clamp(1, self.max_page_size);
         self.max_concurrent_streams = self.max_concurrent_streams.max(1);
+        self.max_batch_ids = self.max_batch_ids.max(1);
+        self.max_batch_bytes = self.max_batch_bytes.max(1);
+        self.batch_read_concurrency = self.batch_read_concurrency.max(1);
         self
     }
 }
@@ -142,9 +161,15 @@ impl<S: BlobStore> FingerprintsService<S> {
         let page = usize::try_from(self.inner.cfg.max_page_size)
             .unwrap_or(usize::MAX)
             .saturating_mul(LISTED_ID_BYTES);
+        let batch_ids = usize::try_from(self.inner.cfg.max_batch_ids)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(LISTED_ID_BYTES);
+        // A LoadBatch response stays under `max_batch_bytes`, or holds one result whose record
+        // is at most `max_record_bytes`.
+        let batch = self.inner.cfg.max_batch_bytes.max(record);
         FingerprintServiceServer::new(self)
-            .max_decoding_message_size(record.saturating_add(MESSAGE_OVERHEAD))
-            .max_encoding_message_size(record.max(page).saturating_add(MESSAGE_OVERHEAD))
+            .max_decoding_message_size(record.max(batch_ids).saturating_add(MESSAGE_OVERHEAD))
+            .max_encoding_message_size(record.max(page).max(batch).saturating_add(MESSAGE_OVERHEAD))
     }
 }
 
@@ -238,6 +263,13 @@ impl<S: BlobStore> FingerprintService for FingerprintsService<S> {
     ) -> Result<Response<pb::ListResponse>, Status> {
         observe("list", self.inner.list(request.into_inner())).await
     }
+
+    async fn load_batch(
+        &self,
+        request: Request<pb::LoadBatchRequest>,
+    ) -> Result<Response<pb::LoadBatchResponse>, Status> {
+        observe("load_batch", self.inner.load_batch(request.into_inner())).await
+    }
 }
 
 impl<S: BlobStore> Inner<S> {
@@ -307,6 +339,63 @@ impl<S: BlobStore> Inner<S> {
                 .map(|id| id.as_str().to_owned())
                 .unwrap_or_default(),
         })
+    }
+}
+
+impl<S: BlobStore> Inner<S> {
+    /// Reads the records of `req.ids` in request order, `batch_read_concurrency` at a time, and
+    /// stops before the result that would take the response over `max_batch_bytes` (never
+    /// before the first). Reads still running when it stops are dropped (cancelled).
+    async fn load_batch(&self, req: pb::LoadBatchRequest) -> Result<pb::LoadBatchResponse, Status> {
+        let max = usize::try_from(self.cfg.max_batch_ids).unwrap_or(usize::MAX);
+        if req.ids.len() > max {
+            return Err(Status::invalid_argument(format!(
+                "LoadBatch names {} ids; at most {max} are allowed",
+                req.ids.len()
+            )));
+        }
+        let ids = req
+            .ids
+            .iter()
+            .map(|id| parse_id(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let concurrency = usize::try_from(self.cfg.batch_read_concurrency).unwrap_or(1);
+        let mut reads = futures_util::stream::iter(ids)
+            .map(|id| async move {
+                let loaded = self.store.load(&id).await;
+                (id, loaded)
+            })
+            .buffered(concurrency);
+        let mut results = Vec::with_capacity(req.ids.len());
+        let mut bytes = 0usize;
+        while let Some((id, loaded)) = reads.next().await {
+            let result = match loaded {
+                Ok(fp) => pb::LoadBatchResult {
+                    id: id.as_str().to_owned(),
+                    found: fp.is_some(),
+                    fingerprint: fp,
+                    failed: false,
+                },
+                Err(err) => {
+                    // The same mapping (and warning) Load would give; the caller gets the
+                    // error itself by calling Load for this id.
+                    let _ = status_from(&err);
+                    pb::LoadBatchResult {
+                        id: id.as_str().to_owned(),
+                        found: false,
+                        fingerprint: None,
+                        failed: true,
+                    }
+                }
+            };
+            let size = prost::Message::encoded_len(&result).saturating_add(BATCH_RESULT_FRAMING);
+            if !results.is_empty() && bytes.saturating_add(size) > self.cfg.max_batch_bytes {
+                break;
+            }
+            bytes = bytes.saturating_add(size);
+            results.push(result);
+        }
+        Ok(pb::LoadBatchResponse { results })
     }
 }
 
@@ -440,15 +529,22 @@ mod tests {
             default_page_size: 0,
             max_page_size: 0,
             max_concurrent_streams: 0,
+            max_batch_ids: 0,
+            max_batch_bytes: 0,
+            batch_read_concurrency: 0,
         }
         .normalised();
         assert_eq!(cfg.default_page_size, 1);
         assert_eq!(cfg.max_page_size, 1);
         assert_eq!(cfg.max_concurrent_streams, 1);
+        assert_eq!(cfg.max_batch_ids, 1);
+        assert_eq!(cfg.max_batch_bytes, 1);
+        assert_eq!(cfg.batch_read_concurrency, 1);
         let capped = FingerprintServiceConfig {
             default_page_size: 50,
             max_page_size: 10,
             max_concurrent_streams: 1,
+            ..FingerprintServiceConfig::default()
         }
         .normalised();
         assert_eq!(capped.default_page_size, 10);

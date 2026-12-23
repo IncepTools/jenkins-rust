@@ -11,6 +11,9 @@ max_record_bytes = 4194304       # largest encoded fingerprint accepted by Save 
 default_page_size = 1000         # ids per List page when the request asks for 0
 max_page_size = 10000            # cap on the List page size
 max_shards_per_list = 32         # first-level shards (of 256) one List call reads
+max_batch_ids = 1000             # most ids one LoadBatch request may name
+max_batch_bytes = 4194304        # records per LoadBatch response stay under this (4 MiB; one record always fits)
+batch_read_concurrency = 16      # storage reads one LoadBatch call runs at once
 grpc_max_concurrent_streams = 256  # HTTP/2 streams per gRPC connection
 
 # Timeouts, in seconds.
