@@ -113,16 +113,15 @@ configuration, a `WARNING` is logged, and the adapter's migration monitor shows 
 | Incomplete copies | Abandoned copies / finished copies | above 1 % after 20 copies; `jr-events`: above 5 % after 20 forwards (`incompleteThresholdPercent`) |
 | Service error rate | Every gRPC call the adapter makes, and every 30 s health probe. A call fails when the service answers `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNKNOWN`, `DATA_LOSS`, `RESOURCE_EXHAUSTED`, `UNIMPLEMENTED`, `UNAUTHENTICATED` or `PERMISSION_DENIED`; answers a contract defines (`NOT_FOUND`, `FAILED_PRECONDITION`, ...) and the adapter's own cancellations are not failures | above 1 % (`errorRateThresholdPercent`) over 5 min (`errorRateWindowMinutes`), judged once the window holds 100 calls (`minCallsForServiceRates`) |
 | Service down | Every call failed for one whole error window, with calls throughout (the probe alone makes one every 30 s). This is the error rate at 100 %, judged without the 100-call minimum, so a service that is down rolls back even on an idle controller | as the error rate |
-| p99 latency | Unary calls that got an answer and whose time does not grow with the data (`jr-logd` `Read` is left out; streams always are). A call is "slow" when it took longer than budget × multiplier, the limit in force when it ended. With nearest-rank p99, p99 is above the limit exactly when more than 1 % of calls are slow, so no histogram is kept | above 2 × (`latencyBudgetMultiplier`) a 5 ms budget (`latencyBudgetMillis`) over 15 min (`latencyWindowMinutes`), judged once the window holds 100 calls |
+| p99 latency | Calls that got an answer, in two kinds judged apart ([below](#latency-budgets)): **control-plane calls** (unary calls whose time does not grow with the data, such as `Stat` or `Open`), timed whole; and **bulk reads** (a page or chunk of at most 1 MiB, such as `jr-logd` `Read`), timed to their first response message. Writes whose time grows with the data and long-lived streams are not timed. A call is "slow" when it took longer than its kind's budget × multiplier, the limit in force when it ended. With nearest-rank p99, p99 is above the limit exactly when more than 1 % of calls are slow, so no histogram is kept. The rule judges a **sustained** regression: the slow calls must also fall in at least 3 separate buckets (30 s each) of the window | control calls above 2 × (`latencyBudgetMultiplier`) a 10 ms budget (`latencyBudgetMillis`); bulk reads above 2 × a 25 ms budget (`bulkLatencyBudgetMillis`); over 15 min (`latencyWindowMinutes`), judged once the window holds 100 calls of that kind |
 | Version mismatch | The last health probe found the service `INCOMPATIBLE` (it does not report the adapter's health name, `NOT_FOUND`/`UNIMPLEMENTED`, or `GetInfo` does not list the adapter's API package), or a call within the error window was answered `UNIMPLEMENTED` | always on |
 
-- **The latency budget is not a measured number.** No stage or component has a documented latency
-  budget yet. The default is the initial per-service budget in
-  [§10.7](#107-optimisation-playbook), "p99 control-plane call under 5 ms on the same host", an
-  estimate until Phase 0 reports replace it. A service on another host needs a higher
-  `latencyBudgetMillis`. There is one budget per adapter, for every stage.
+- **The budgets are adapter-side and per kind of call.** They are measured where the trigger
+  measures: in the adapter, so they include the gRPC client, the controller's scheduling and
+  CPU contention, not only the service. See [Latency budgets](#latency-budgets). There is one
+  pair of budgets per adapter, for every stage.
 - **Bounded memory.** Each window is 30 fixed buckets (10 s for the error window, 30 s for the
-  latency window) holding two counters each. At any time a window covers between 29/30 of its
+  latency windows) holding two counters each. At any time a window covers between 29/30 of its
   length and its whole length; a sample drops out with its bucket. The clock is monotonic; if it
   ever went backwards the windows keep the latest time seen, and a jump forward past the window
   empties them.
@@ -145,6 +144,66 @@ configuration, a `WARNING` is logged, and the adapter's migration monitor shows 
   storage, jr-fingerprints holds the only copy, so no trigger drops that stage; the monitor shows
   the problem instead.
 - With `autoRollback: false` every trigger only shows the monitor.
+
+#### Latency budgets
+
+The first defaults (5 ms × 2 for every unary call) were the §10.7 estimate of the *service's*
+time. The [stock-versus-migrated comparison](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-vs-migrated-s.md#the-two-automatic-rollbacks)
+showed that this does not fit the time the adapter sees: `jr-artifacts` rolled back from
+`PRIMARY` twice under ordinary load ("4 of 100 calls" at 2 builds/s, "73 of 800" at 20 page
+reads/s) while the service's own p99 stayed under 3.3 ms. Two causes were found and fixed:
+
+1. **A real defect: Nagle's algorithm on the services' sockets.** The services serve gRPC with
+   tonic's `serve_with_incoming_shutdown`, which ignores the builder's `tcp_nodelay(true)`. A
+   unary answer is several small TCP writes (headers, data, trailers); Nagle held the last one
+   until the client's acknowledgement, which Linux delays by up to 40 ms. That was the constant
+   ~45 ms p99 step on console reads, and a likely source of the slow `jr-artifacts` calls.
+   `jr_common::grpc_incoming` now sets `TCP_NODELAY` on every accepted connection.
+2. **A design gap: one budget for every call, judged on any 1 % of calls.** A 1 MiB read was
+   judged by the budget of a `Stat`, and one JVM pause that slowed every call in flight could trip
+   the trigger by itself in a fresh window.
+
+As built:
+
+| Kind (`CallKind`) | Sample | Default budget × 2 = limit | Setting |
+|---|---|---|---|
+| `CONTROL`: small unary calls | the whole call | 10 ms × 2 = **20 ms** | `latencyBudgetMillis` |
+| `BULK`: a page or chunk of at most 1 MiB | time to the first response message | 25 ms × 2 = **50 ms** | `bulkLatencyBudgetMillis` |
+| `UNTIMED`: writes that grow with the data (`Append`), waiting streams (`Tail`, `Subscribe`) | — | — | — |
+
+Each kind has its own window, so slow bulk reads never hide behind many fast `Stat` calls, and a
+normal 1 MiB page never counts against the control budget. Each adapter says which of its calls
+are bulk reads (`ServiceConnection.callKind`); in `jr-logd` that is `Read`.
+
+**Sustained, not one burst.** Besides p99 above the limit (more than 1 % slow) and at least
+`minCallsForServiceRates` samples of that kind, the slow samples must fall in at least 3 separate
+30-second buckets of the 15-minute window. A real regression slows calls all the time, so it
+fills buckets quickly (in the test with 3 % of control calls at 40 ms, within minutes); one pause
+fills one bucket.
+
+**How the defaults were chosen.** From these numbers. They are local measurements on a
+developer machine (Linux container, loopback, the Rust gRPC client, 600 sequential calls), not a
+benchmark report. The re-run of the comparison on the benchmark VM is what confirms or replaces
+them:
+
+| Call | Before the `TCP_NODELAY` fix, p50 / p99 | After, p50 / p99 |
+|---|---|---|
+| `jr-logd` `Stat` | 0.41 / 2.86 ms | 0.19–0.25 / 0.57–0.93 ms |
+| `jr-logd` `Read`, 150 KB log | 41.02 / 50.07 ms | 0.38 / 1.22 ms |
+| `jr-logd` `Read`, 20 KB log | — | 0.30 / 1.43 ms |
+| `jr-logd` `Read`, 1 MiB page | — | 1.23 / 3.48 ms |
+
+- Control: the services' own p99 is under 3.3 ms on the benchmark VM
+  ([baseline, section B](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md#b-rust-services-called-directly)),
+  and under 1 ms on loopback after the fix. A 10 ms budget (20 ms limit) leaves about 6× that
+  for the adapter's gRPC client, the controller's scheduling and garbage collection, and still
+  catches a 40 ms step like the Nagle defect (the trigger tests check this).
+- Bulk: a 1 MiB page took 3.5 ms at p99 on loopback. On a 1 Gbit/s network moving 1 MiB alone
+  takes about 8 ms. A 25 ms budget (50 ms limit) covers that with room for a busy controller.
+
+**Upgrading.** A configuration saved before this change holds `latencyBudgetMillis` 5, the old
+default. On load, a saved 5 without the new `triggerDefaultsVersion` marker becomes 10; any other
+saved value is kept, and a 5 saved after the change is kept too.
 
 ### Control
 
