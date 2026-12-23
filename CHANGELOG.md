@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (design: stage 4 agent-direct writes)
+
+- [ADR-0007](docs/adr/0007-agent-direct-writes.md) (Proposed): agents write logs and artifacts
+  straight to `jr-logd` and `jr-artifacts` over HTTPS with the JDK HTTP client, so those bytes no
+  longer cross Remoting to the controller (the two largest stock costs in the Phase 0 baseline).
+  Tokens are adapter-signed Ed25519 v2, scoped to one build, one operation and one service, and
+  short-lived. Every failure falls back to the controller path and is counted. Stage 4 splits into
+  `DIRECT` (a stock copy is still exported) and `ONLY`, with milestones S4-M0 to S4-M6 in
+  migration plan §10.4. Upstream finding: durable-task watch mode is off by default, so `sh`
+  output reaches an agent-side log listener only when the operator turns it on. Six questions for
+  the owner are listed in the ADR. Docs only; no code changed.
+
 ### Added (benchmarks)
 
 - bench: M and L presets redefined to fit the 150 GB benchmark VM (M ≈ 30 GiB / 2.3M inodes,
