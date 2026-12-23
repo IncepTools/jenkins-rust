@@ -9,6 +9,7 @@ const PROTOS: &[&str] = &[
     "jr/artifacts/v1/artifacts.proto",
     "jr/fingerprints/v1/fingerprints.proto",
     "jr/events/v1/events.proto",
+    "jr/history/v1/history.proto",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

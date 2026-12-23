@@ -1288,6 +1288,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "jr-history"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "bytes",
+ "clap",
+ "jr-common",
+ "jr-proto",
+ "jr-storage",
+ "metrics",
+ "proptest",
+ "prost",
+ "rustls",
+ "serde",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-stream",
+ "toml",
+ "tonic",
+ "tonic-health",
+ "tracing",
+]
+
+[[package]]
 name = "jr-jenkinsfile"
 version = "0.0.0"
 dependencies = [

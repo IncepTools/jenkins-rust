@@ -1,0 +1,262 @@
+// Build history index service (jr-history), version 1.
+//
+// Design: docs/components/history.md. Rules for this file: docs/03-architecture.md §3.4.
+// Backwards compatible within v1: add fields, never renumber or remove them.
+//
+// The index is a derived, read-side copy of build summaries. Jenkins' own `build.xml` files stay
+// the record of truth; the index can be dropped and rebuilt from them at any time.
+//
+// Caller: only the Java adapter on the controller. It feeds the index from public listener
+// events (`RunListener`, `SaveableListener`, `ItemListener`) and a backfill, and reads it to serve
+// its own pages. Jenkins has already checked permissions before any call (AGENTS.md rule 3):
+// the service never decides who may see a build. A read names the jobs it may return builds of;
+// the service never returns a build of a job the request did not name. There are no write
+// tokens: the gRPC port is meant to require mutual TLS, so only the controller can call it.
+
+syntax = "proto3";
+
+package jr.history.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.jenkinsrust.proto.history.v1";
+option java_outer_classname = "HistoryProto";
+
+service HistoryService {
+  // Stores the summary of one build, replacing the stored one with the same job and number.
+  // Idempotent. Two rules keep late or repeated events from moving the index backwards:
+  // a summary with `building = true` never replaces one with `building = false` (a finished
+  // build never runs again), and a summary with a lower non-zero `revision` than the stored one
+  // is ignored. Either way `applied` is false and the call succeeds.
+  rpc PutBuild(PutBuildRequest) returns (PutBuildResponse);
+
+  // Removes one build (`RunListener.onDeleted`). Removing a missing build is not an error.
+  rpc DeleteBuild(DeleteBuildRequest) returns (DeleteBuildResponse);
+
+  // Removes a job and all its builds (`ItemListener.onDeleted`). Missing is not an error.
+  rpc DeleteJob(DeleteJobRequest) returns (DeleteJobResponse);
+
+  // Moves every build of `old_job` to `new_job` (`ItemListener.onLocationChanged`, which Jenkins
+  // fires once for each job whose full name changed). `FAILED_PRECONDITION` if `new_job` already
+  // has builds. Retrying after a failure is safe.
+  rpc RenameJob(RenameJobRequest) returns (RenameJobResponse);
+
+  // Records whether the index of a job is complete: the adapter sets it after a backfill and
+  // clears it when it knows an event was lost. Reads report it; the adapter serves a job from
+  // the index only while it is set.
+  rpc SetJobIndexed(SetJobIndexedRequest) returns (SetJobIndexedResponse);
+
+  // State of one job's index: whether it exists, whether it is complete, and its size.
+  rpc GetJob(GetJobRequest) returns (GetJobResponse);
+
+  // One build's summary, or `found = false`.
+  rpc GetBuild(GetBuildRequest) returns (GetBuildResponse);
+
+  // Builds of one job, newest (highest number) first, that match a filter. Paged by build
+  // number; every call does bounded work, so a page can be short, even empty, and still have
+  // a next page.
+  rpc ListBuilds(ListBuildsRequest) returns (ListBuildsResponse);
+
+  // Builds of several named jobs that match a filter, newest (latest `timestamp_millis`) first.
+  // Every call does bounded work; a query that would need more is refused with
+  // `too_broad = true` rather than answered from part of the data.
+  rpc SearchBuilds(SearchBuildsRequest) returns (SearchBuildsResponse);
+
+  // Whether the service can serve requests now: storage answers and it is not shutting down.
+  // Never fails because storage is down; it returns `ready = false`.
+  rpc IsReady(IsReadyRequest) returns (IsReadyResponse);
+}
+
+// A value that the history search string is matched against, as Jenkins'
+// `jenkins.widgets.HistoryPageFilter` matches it.
+message SearchValue {
+  // `Object.toString()` of the value.
+  string text = 1;
+  // `text.toLowerCase(Locale.ROOT)` as computed by the adapter; empty when equal to `text`.
+  // Case folding is done in Java so that it is exactly the folding Jenkins does.
+  string folded = 2;
+  // True when the value is a `java.lang.Number`: Jenkins then matches it only when the whole
+  // search string equals `text`, never as a substring and never case-folded.
+  bool exact = 3;
+}
+
+// Summary of one build: the fields Jenkins' build history search and status filter read, and
+// the fields a history page or trend shows. Every field is a copy of what Jenkins reports.
+message BuildSummary {
+  // Full name of the job (`Item.getFullName()`), for example "folder/my-job".
+  string job = 1;
+  // `Run.getNumber()`. At least 1.
+  int32 number = 2;
+  // `Run.getQueueId()`.
+  int64 queue_id = 3;
+  // `Run.getDisplayName()`: the custom name, or the default "#<number>".
+  string display_name = 4;
+  // `display_name.toLowerCase(Locale.ROOT)`; empty when equal to `display_name`.
+  string display_name_folded = 5;
+  // `Run.getDescription()`, raw (not rendered). Unset when Jenkins returns null.
+  optional string description = 6;
+  // `description.toLowerCase(Locale.ROOT)`; empty when equal to `description`.
+  string description_folded = 7;
+  // `Run.getResult().toString()`: SUCCESS, UNSTABLE, FAILURE, NOT_BUILT or ABORTED. Empty
+  // when Jenkins returns null (a build in progress that has not set a result).
+  string result = 8;
+  // `Run.isBuilding()`.
+  bool building = 9;
+  // `Run.getTimeInMillis()`: when the build was scheduled, in milliseconds since the epoch.
+  int64 timestamp_millis = 10;
+  // `Run.getStartTimeInMillis()`.
+  int64 start_time_millis = 11;
+  // `Run.getDuration()`, in milliseconds; 0 while building.
+  int64 duration_millis = 12;
+  // Name of the node the build ran on (`AbstractBuild.getBuiltOnStr()`); empty for the built-in
+  // node or when not known.
+  string built_on = 13;
+  // Further values the history search matches: non-sensitive parameter values
+  // (`ParameterValue.isSensitive()` false) and, for freestyle builds, non-sensitive build
+  // variables. The adapter never sends a sensitive value.
+  repeated SearchValue search_values = 14;
+  // Adapter-assigned order of updates to this build; 0 means "no order given". See PutBuild.
+  uint64 revision = 15;
+}
+
+message PutBuildRequest {
+  BuildSummary build = 1;
+}
+
+message PutBuildResponse {
+  // False when the stored summary was kept (see PutBuild).
+  bool applied = 1;
+}
+
+message DeleteBuildRequest {
+  string job = 1;
+  int32 number = 2;
+}
+
+message DeleteBuildResponse {}
+
+message DeleteJobRequest {
+  string job = 1;
+}
+
+message DeleteJobResponse {}
+
+message RenameJobRequest {
+  string old_job = 1;
+  string new_job = 2;
+}
+
+message RenameJobResponse {}
+
+message SetJobIndexedRequest {
+  string job = 1;
+  bool indexed = 2;
+}
+
+message SetJobIndexedResponse {}
+
+message GetJobRequest {
+  string job = 1;
+}
+
+message GetJobResponse {
+  // False when the index holds nothing for this job.
+  bool exists = 1;
+  // Set by SetJobIndexed. False for a job the index has never been told is complete.
+  bool indexed = 2;
+  // Number of builds held. After a crash it can be off until the job's builds are next
+  // changed; it is not used to decide anything.
+  uint64 build_count = 3;
+  // Highest and lowest build number held; 0 when there are none.
+  int32 newest_number = 4;
+  int32 oldest_number = 5;
+}
+
+message GetBuildRequest {
+  string job = 1;
+  int32 number = 2;
+}
+
+message GetBuildResponse {
+  bool found = 1;
+  // Set when `found` is true.
+  BuildSummary build = 2;
+}
+
+// What a build must match. All conditions must hold; an unset condition matches everything.
+message BuildFilter {
+  // The history search string. Unset means no search. Matching follows
+  // `HistoryPageFilter.fitsSearchParams` (see docs/components/history.md).
+  optional string search = 1;
+  // True when the user's search is case-insensitive (`UserSearchProperty.isCaseInsensitive()`).
+  bool case_insensitive = 2;
+  // `search.toLowerCase(Locale.ROOT)`, computed by the adapter; empty when equal to `search`.
+  // Used only when `case_insensitive` is true.
+  string search_folded = 3;
+  // Status filter, as `HistoryPageFilter.setStatuses`: a build matches when it matches any one.
+  // Each is BUILDING or a result name. Empty matches every build.
+  repeated string statuses = 4;
+  // Only builds with `timestamp_millis >= since_millis`. 0 means no lower bound.
+  int64 since_millis = 5;
+  // Only builds with `timestamp_millis < until_millis`. 0 means no upper bound.
+  int64 until_millis = 6;
+}
+
+message ListBuildsRequest {
+  string job = 1;
+  BuildFilter filter = 2;
+  // Only builds with a number below this one. 0 starts at the newest build.
+  int32 older_than = 3;
+  // Most builds to return. 0 means the server default; larger values are capped by the server.
+  uint32 limit = 4;
+  // Leave `description` and `search_values` out of the returned summaries (smaller answers
+  // for trend graphs and lists that do not show them).
+  bool summaries_only = 5;
+}
+
+message ListBuildsResponse {
+  // Matching builds, highest number first.
+  repeated BuildSummary builds = 1;
+  // Pass as `older_than` for the next page. 0 when no older build is left to look at.
+  int32 next_older_than = 2;
+  // Whether the job's index is complete (see SetJobIndexed).
+  bool indexed = 3;
+}
+
+// Position in SearchBuilds results: the last build of the previous page.
+message SearchCursor {
+  int64 timestamp_millis = 1;
+  string job = 2;
+  int32 number = 3;
+}
+
+message SearchBuildsRequest {
+  // Jobs whose builds may be returned: the jobs the user may read, chosen by the adapter.
+  // Duplicates are ignored. Must not be empty; at most the server's limit.
+  repeated string jobs = 1;
+  BuildFilter filter = 2;
+  // Only results after this position. Unset starts at the newest.
+  SearchCursor after = 3;
+  // Most builds to return. 0 means the server default; larger values are capped by the server.
+  uint32 limit = 4;
+  bool summaries_only = 5;
+}
+
+message SearchBuildsResponse {
+  // Matching builds ordered by `timestamp_millis` descending, then job ascending (by UTF-8
+  // bytes), then number descending.
+  repeated BuildSummary builds = 1;
+  // Pass as `after` for the next page. Unset when there are no more results.
+  SearchCursor next = 2;
+  // True when answering would need more work than one call may do. `builds` is then empty:
+  // narrow the jobs or the time range.
+  bool too_broad = 3;
+  // Named jobs whose index is not complete (see SetJobIndexed), in request order. Their builds
+  // are included as far as the index holds them.
+  repeated string not_indexed = 4;
+}
+
+message IsReadyRequest {}
+
+message IsReadyResponse {
+  bool ready = 1;
+}
