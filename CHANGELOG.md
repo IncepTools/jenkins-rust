@@ -26,8 +26,14 @@ All notable changes to this project are documented here. The format follows
   services use it, each with a regression test. Measured locally: jr-logd Read p50 41 ms → 0.38
   ms; jr-events Ack 23.7 → 0.89 ms. This is the likely cause of most of the slower page
   times in the first stock-versus-migrated comparison; the VM re-run will confirm.
-- jr-artifacts hashes chunks with `ring` instead of `sha2` (1 MiB Read p50 2.54 → 1.12 ms locally,
-  every chunk still verified) and sends Read data as slices of the verified chunk.
+- jr-artifacts read path: chunks are hashed with `ring` instead of portable `sha2` (1.80 → 0.31 ms
+  per MiB locally; every chunk a Read touches is still verified), Read data goes out as zero-copy
+  slices of the verified chunk, and the adapter reads 4 MiB chunk-aligned windows instead of 1 MiB
+  (it was fetching and verifying each chunk four times; a 32 MiB file 75 → 31 ms locally) and
+  copies each window once. The adapter's trigger judges `Read` as a bulk call. Locally, `PRIMARY`
+  artifact download went from about 2.5× stock at p50 (p99 46–82 ms) to stock + 1.3–2.1 ms (p99
+  11–20 ms; at the B5 request rate it overlaps stock's range, back to back it is still about 1.5×
+  stock). The VM comparison has not been re-run.
 - jr-events webhook forwarding keeps up with intake. The adapter forwards with a pool of
   `forwardConcurrency` threads (default 8, 1–64, UI and JCasC) and batches Acks. Events of one
   repository go one at a time, in queue order, each after the earlier one is acknowledged;
