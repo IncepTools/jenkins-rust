@@ -28,8 +28,12 @@ sha256sum pct.jar jenkins-plugin-manager.jar jenkins.war
 
 cd "$WORK"
 if [[ ! -d mega-plugins ]]; then
+  # configuration-as-code is not in the top 100, but many plugins have an old version of it as a
+  # test dependency, and credentials (which the adapters need) refuses to start next to one older
+  # than it asks for. In the megawar, PCT raises that test dependency to this version.
   java -jar tools/jenkins-plugin-manager.jar --war tools/jenkins.war \
-    --plugin-file "$SRC/bench/plugins.txt" -d mega-plugins > logs/plugin-manager.log 2>&1
+    --plugin-file "$SRC/bench/plugins.txt" --plugins configuration-as-code \
+    -d mega-plugins > logs/plugin-manager.log 2>&1
 fi
 sha256sum "$SRC/bench/plugins.txt"
 
