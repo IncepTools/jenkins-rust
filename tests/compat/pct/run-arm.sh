@@ -27,8 +27,10 @@ RESULTS=${RESULTS:-$WORK/results}
 # Extra Maven properties for the test run, for example "test=SomeTest" for a pilot.
 read -r -a EXTRA <<< "${EXTRA_D:-}"
 HERE=$(cd "$(dirname "$0")" && pwd)
-# Arms run in parallel and share ~/.m2: let Maven's resolver lock the local repository.
-export MAVEN_OPTS="${MAVEN_OPTS:-} -Daether.syncContext.named.factory=file-lock -Daether.syncContext.named.nameMapper=file-gav"
+# Arms run in parallel and share ~/.m2: let Maven's resolver lock the local repository. A
+# download that stalls fails after 2 minutes instead of the resolver's default 30 (one stalled
+# connection held an arm for 30 minutes in the first run); the next pass retries the plugin.
+export MAVEN_OPTS="${MAVEN_OPTS:-} -Daether.syncContext.named.factory=file-lock -Daether.syncContext.named.nameMapper=file-gav -Daether.connector.requestTimeout=120000"
 
 case $arm in
   base) idx=0 stage=off ;;

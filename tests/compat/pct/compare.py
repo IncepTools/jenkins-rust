@@ -44,6 +44,27 @@ def outcomes(plugin_dir: Path) -> dict:
     return out
 
 
+def evidence(plugin_dir: Path) -> str:
+    """Jenkins starts that loaded the adapters, were configured, and saw every service UP.
+
+    Counted from the surefire *-output.txt files run-arm.sh copies: every JenkinsRule
+    start runs tests/compat/pct/init.groovy, which logs one "JR-PCT stage=" line and, when it
+    configures the adapters, one "JR-PCT configured" line with the health of each service.
+    """
+    starts = loaded = configured = all_up = 0
+    for f in plugin_dir.rglob("*-output.txt"):
+        for line in f.read_text(errors="replace").splitlines():
+            if "JR-PCT stage=" in line:
+                starts += 1
+                if "jr-logd-adapter" in line and "inactive" not in line:
+                    loaded += 1
+            elif "JR-PCT configured" in line:
+                configured += 1
+                if line.count("UP (") == 4:
+                    all_up += 1
+    return f"{starts}/{loaded}/{configured}/{all_up}"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("results")
@@ -85,6 +106,13 @@ def main() -> int:
             if diff:
                 report[plugin]["diffs"][arm] = diff
                 details.append((plugin, arm, diff))
+    print()
+    print("Jenkins starts / with adapters loaded / configured / all four services UP:")
+    print()
+    print("| Plugin | " + " | ".join(arms) + " |")
+    print("|---|" + "---|" * len(arms))
+    for plugin in plugins:
+        print(f"| {plugin} | " + " | ".join(evidence(root / arm / plugin) for arm in arms) + " |")
     print()
     for plugin, arm, diff in details:
         print(f"### {plugin}: {a.baseline} vs {arm}")
