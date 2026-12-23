@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (releases)
+
+- Tag-driven release workflow (`.github/workflows/release.yml`). Pushing a `vX.Y.Z` tag builds
+  and tests everything, publishes the four service images to GHCR
+  (`ghcr.io/inceptools/jenkins-rust/<service>:X.Y.Z`, amd64 and arm64, immutable tags, BuildKit
+  SBOM and provenance), and creates a GitHub Release with the five adapter plugins, static musl
+  binaries for x86_64 and aarch64, one SPDX SBOM per asset and `SHA256SUMS`. Keyless cosign
+  signing and provenance attestations run on a private repository only with
+  `RELEASE_SIGNING=true`. Running the workflow by hand is a dry run that publishes nothing.
+  [docs/16-releases.md](docs/16-releases.md) covers versioning and the release checklist; the
+  operator guide explains how to download and verify a release. Not yet proven end to end: the
+  first dry run on `main` has to show the multi-arch merge, signing and Maven release versioning
+  work.
+
 ### Added (design: stage 4 agent-direct writes)
 
 - [ADR-0007](docs/adr/0007-agent-direct-writes.md) (Proposed): agents write logs and artifacts
