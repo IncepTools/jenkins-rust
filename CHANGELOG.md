@@ -43,6 +43,16 @@ All notable changes to this project are documented here. The format follows
   intervals of the 15-minute window, so one JVM pause no longer rolls a healthy service back (it
   rolled jr-artifacts back twice during the first comparison). See migration plan §10.3,
   "Latency budgets".
+- Fingerprint cleanup no longer makes a round trip per record. New `LoadBatch` RPC on
+  jr-fingerprints (records in request order, bounded by `max_batch_ids` 1000, `max_batch_bytes`
+  4 MiB and `batch_read_concurrency` 16; unreadable records reported per id). The adapter reads
+  each `List` page with it and answers core's own loads from the batch, so core's
+  `cleanFingerprint` still makes every decision. A write that ends after a batch read sends that
+  load back to the service, so a usage recorded during the scan is never lost. An older service,
+  a refused batch size or a mid-scan failure falls back to one `Load` per record. The sync's stock
+  comparison is batched the same way. Locally, 10,000 records in the B7 shape (warm-run medians,
+  laptop): 0.87 s / 0.52 s controller CPU, against 2.32 s / 1.52 s before and 1.47 s / 0.76 s for
+  stock files. B7 still has to be re-run on the benchmark VM.
 
 ### Added (releases)
 
