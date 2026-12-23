@@ -29,7 +29,7 @@ use jr_proto::logd::v1 as pb;
 use jr_storage::{BlobStore, StorageError};
 use pb::log_service_server::{LogService, LogServiceServer};
 use tokio::sync::{Mutex, Semaphore, mpsc, watch};
-use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
+use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Code, Request, Response, Status, Streaming};
 
 use crate::tls::has_client_cert;
@@ -322,7 +322,8 @@ pub async fn serve<S: BlobStore>(
             jr_common::set_parent_from_headers(&span, req.headers());
             span
         })
-        .tcp_nodelay(true)
+        // TCP_NODELAY is set by `jr_common::grpc_incoming` below: tonic's `tcp_nodelay` builder
+        // option is ignored by `serve_with_incoming_shutdown`.
         .http2_keepalive_interval(Some(Duration::from_secs(30)))
         .http2_keepalive_timeout(Some(Duration::from_secs(10)))
         .max_concurrent_streams(Some(max_streams));
@@ -344,7 +345,7 @@ pub async fn serve<S: BlobStore>(
         .add_service(service.into_server())
         .add_service(health.health_server())
         .add_service(InfoServiceServer::new(InfoServiceImpl))
-        .serve_with_incoming_shutdown(TcpListenerStream::new(listener), shutdown)
+        .serve_with_incoming_shutdown(jr_common::grpc_incoming(listener), shutdown)
         .await;
     stopper.stop_streams();
     // The flush task ends after one last pass; each flush is bounded by the storage timeout.
