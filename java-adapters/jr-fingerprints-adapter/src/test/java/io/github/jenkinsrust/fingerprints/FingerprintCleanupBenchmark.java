@@ -33,9 +33,10 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
  * class name does not end in {@code Test}); it runs only when
  * {@code -Djr.cleanupBench.grpc=host:port} names a real jr-fingerprints and
  * {@code -Djr.cleanupBench.http=host:port} its HTTP port (for the RPC counters). Records per side:
- * {@code -Djr.cleanupBench.records} (default 10,000).
+ * {@code -Djr.cleanupBench.records} (default 10,000); runs per side: {@code -Djr.cleanupBench.runs}
+ * (default 3).
  *
- * <p>Three sides, each on its own fresh set of ids, three runs each: the stock file storage,
+ * <p>Three sides, each on its own fresh set of ids, {@code RUNS} runs each: the stock file storage,
  * jr-fingerprints one {@code Load} per load (as before {@code LoadBatch}), and jr-fingerprints
  * batched. Run 1 starts with core's in-memory fingerprint map cold for that set; runs 2 and 3 find
  * it warm, so core's second load per record ({@code Jenkins._getFingerprint}) is skipped. Time is
@@ -45,7 +46,7 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 @WithJenkins
 class FingerprintCleanupBenchmark {
 
-    private static final int RUNS = 3;
+    private static final int RUNS = Integer.getInteger("jr.cleanupBench.runs", 3);
 
     @Test
     void measure(JenkinsRule j) throws Exception {

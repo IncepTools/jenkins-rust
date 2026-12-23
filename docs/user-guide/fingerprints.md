@@ -33,6 +33,9 @@ which lists every key with its default. Besides the [keys every service has](REA
 | `default_page_size` | 1000 | Ids per `List` page when the request asks for 0 |
 | `max_page_size` | 10000 | Cap on the `List` page size |
 | `max_shards_per_list` | 32 | First-level shards (of 256) one `List` call reads |
+| `max_batch_ids` | 1000 | Ids one `LoadBatch` request may name (cleanup and sync read records in batches) |
+| `max_batch_bytes` | 4194304 (4 MiB) | Records in one `LoadBatch` response stay under this; one record always fits |
+| `batch_read_concurrency` | 16 | Storage reads one `LoadBatch` call runs at once |
 
 **There are no write tokens.** Only the controller's adapter calls this service, so access
 control is the transport. In production set `cert_file`, `key_file` **and** `client_ca_file`
@@ -153,6 +156,15 @@ went down during a run are counted as `skipped` and logged as a warning.
 Loading a stock file through the stock storage deletes it if it is empty or not valid XML. That is
 the stock storage's own behaviour, which its daily cleanup applies anyway.
 
+### Cleanup
+
+Core's daily fingerprint cleanup works as with stock files and gives the same result. With
+`jrFingerprintStorage` selected it reads each page of fingerprints with one `LoadBatch` call. If
+the service is older than that call, refuses the batch size, or fails during the cleanup, the
+rest of that cleanup reads one fingerprint per call and its log says `jr-fingerprints: LoadBatch
+...; the rest was read one record per call`. Update the service before or together with the
+plugin to get the batched cleanup.
+
 ### Status counters
 
 **Status → Copies since start** (reset at every Jenkins start): `queued`, `verified`,
@@ -165,7 +177,8 @@ the next sync catches up, and they don't count for the threshold) and `waiting`.
 Same rule as the other adapters ([overview](README.md#automatic-rollback)): with the defaults any
 mismatch, or more than 1 % failed copies after 20, drops one stage (`PRIMARY` → `VERIFY` →
 `SHADOW`), except once `jrFingerprintStorage` is selected (above). Latency samples are `Save`,
-`Load`, `Delete`, `IsReady` and `List`. Monitor: **jr-fingerprints migration health**. Reset:
+`Load`, `Delete`, `IsReady` and `List`. `LoadBatch` (the batched cleanup and sync read) is not
+recorded for any trigger: a service older than that call is not a version mismatch. Monitor: **jr-fingerprints migration health**. Reset:
 [Reset after review](README.md#reset-after-review).
 
 ### Files

@@ -51,6 +51,9 @@ Checked in the pinned `jenkins/` submodule (commit `579a6e1b5202`). Paths are re
 | `Fingerprint.load(id)`: if the configured (non-file) storage returns null and the file storage is ready, the file record is loaded, saved to the configured storage and deleted from disk: **lazy migration is built into core** | `Fingerprint.java` (`load`) |
 | `Fingerprint.save()` and `Fingerprint.delete(id)` also delete the file copy when another storage is configured and the file storage is ready | `Fingerprint.java` (`save`, `delete`) |
 | With no persisted facets, `FileFingerprintStorage.save` writes a hand-built XML fast path (JENKINS-16301); otherwise XStream through `XmlFile` | `FileFingerprintStorage.java` |
+| `FileFingerprintStorage.iterateAndCleanupFingerprints` walks `fingerprints/xx/yy/*.xml` and, per file, reads it (`loadFingerprint`, XStream) and then, unless it deletes it, calls `getFingerprint(fp)` = `Jenkins._getFingerprint(id)` = `FingerprintMap.get(id)`, which reads the record **a second time** through `Fingerprint.load(id)` when core's in-memory map does not hold it. Its private `cleanFingerprint(File, …)` is the stock twin of the public `cleanFingerprint(Fingerprint, …)` | `FileFingerprintStorage.java`; `core/src/main/java/hudson/model/FingerprintMap.java`; `core/src/main/java/hudson/util/KeyedDataStorage.java` |
+| What a storage can override for cleanup: `iterateAndCleanupFingerprints` (abstract, public), `cleanFingerprint(Fingerprint, TaskListener)` (public, not final) and `getFingerprint(Fingerprint)` (protected). Core calls only `iterateAndCleanupFingerprints`; the adapter overrides that one and keeps core's `cleanFingerprint` | `FingerprintStorage.java`; `FingerprintCleanupThread.java` |
+| `Fingerprint.trim()` saves the record (`Fingerprint.save()` → configured storage `save`) only when it changed something; `cleanFingerprint` deletes through `Fingerprint.delete(id)` → configured storage `delete` | `Fingerprint.java` |
 
 Not verified (no source in this repository): the Redis and PostgreSQL JEP-226 plugins; how
 core reacts when `save()` throws during fingerprint recording. The earlier claim that "core
@@ -91,6 +94,7 @@ service `jr.fingerprints.v1.FingerprintService`. The port also serves `grpc.heal
 | `Delete(id)` | `delete` | Deleting a missing id is not an error |
 | `IsReady()` | `isReady` | Live storage check; `ready = false` when storage fails or shutdown has begun. Never an error |
 | `List(page_token, page_size)` | `iterateAndCleanupFingerprints` | Ids in ascending order, by continuation token |
+| `LoadBatch(ids)` | `load`, for many ids (cleanup, sync) | Results in request order, for a prefix of the ids (at least one); the caller asks again for the rest. A record that can't be read is `failed = true` in its result, not an error of the call. More than `max_batch_ids` ids, or any invalid id: `INVALID_ARGUMENT`. Added 2026-12; an older service answers `UNIMPLEMENTED` |
 
 Record fields: `id`, `timestamp_millis`, `original {job, number}` (unset = none), `file_name`,
 `usages [{job, ranges [{start, end}]}]` (end exclusive, in the order sent), `facets [bytes]`.
@@ -142,6 +146,9 @@ sizes and shard caps, and by a delete-while-iterating test.
 | `max_record_bytes` | 4 MiB | Largest encoded record; the gRPC decode limit is this plus 64 KiB |
 | `default_page_size` / `max_page_size` | 1000 / 10000 | `List` page size for 0 / cap |
 | `max_shards_per_list` | 32 | Storage `list` calls per `List` |
+| `max_batch_ids` | 1000 | Ids one `LoadBatch` request may name |
+| `max_batch_bytes` | 4 MiB | Records in one `LoadBatch` response stay under this; one record up to `max_record_bytes` always fits |
+| `batch_read_concurrency` | 16 | Storage reads one `LoadBatch` call runs at the same time (in request order) |
 | `storage_timeout_secs` | 30 | Each storage operation |
 | `grpc_max_concurrent_streams` | 256 | Calls in flight per connection |
 | `shutdown_grace_secs` | 30 | Running calls after `SIGTERM` |
@@ -153,7 +160,8 @@ Ports: HTTP `7430` (`/healthz`, `/readyz`, `/metrics`), gRPC `7431`. All keys:
 ### Metrics
 
 `jr_fingerprints_rpc_requests_total{method}`, `jr_fingerprints_rpc_errors_total{method,code}`,
-`jr_fingerprints_rpc_duration_seconds{method}`. No ids or job names in labels.
+`jr_fingerprints_rpc_duration_seconds{method}`; `method` is `save`, `load`, `delete`, `is_ready`,
+`list` or `load_batch`. No ids or job names in labels.
 
 ### Security note: no write tokens
 
@@ -172,7 +180,8 @@ Fingerprint ids and job names are not secrets but are kept out of metric labels 
 `store.rs` (round trip on memory and local disk, byte-exact facets, size limit, corrupt and
 foreign records, pinned format, pagination property test, delete while iterating),
 `ranges.rs` (Jenkins examples and model property tests), `grpc.rs` (end to end over
-`127.0.0.1:0`), `binary.rs` (real binary: start, `/readyz`, `/metrics`, gRPC, `SIGTERM`, bad
+`127.0.0.1:0`; `LoadBatch` against `Load`, its id limit, byte budget and resume, and an
+unreadable record reported per id), `binary.rs` (real binary: start, `/readyz`, `/metrics`, gRPC, `SIGTERM`, bad
 configs).
 
 ### Known limits
@@ -226,12 +235,94 @@ JCasC `unclassified: fingerprints: storage: jrFingerprintStorage`. The adapter n
   delete the stock copy right after it.
 - `isReady()`: cached health or stock files present; never a network call (core calls it while
   rendering pages).
-- `iterateAndCleanupFingerprints`: pages through `List`, loads each fingerprint through core and
-  calls core's `cleanFingerprint`, so liveness and facet decisions stay in Jenkins. Core's
-  cleanup thread still runs the stock storage's cleanup too while stock files exist.
+- `iterateAndCleanupFingerprints`: pages through `List`, reads the records of each page with
+  `LoadBatch`, then per id does what core does for any storage: `Fingerprint.load(id)` and core's
+  `cleanFingerprint`, so liveness, trimming and facet decisions stay in Jenkins. See
+  [cleanup](#cleanup-one-call-per-page). Core's cleanup thread still runs the stock storage's
+  cleanup too while stock files exist.
 - Selected while the adapter is off, or while the mode is not `PRIMARY`: the administrative
   monitor says so. jr-fingerprints stays authoritative, because it holds the only copy of
   migrated fingerprints.
+
+### Cleanup: one call per page
+
+Before 2026-12 the cleanup made one blocking `Load` per record, and usually two: core's
+`cleanFingerprint` reads the record again through `Jenkins._getFingerprint` when its in-memory map
+does not hold it ([upstream facts](#upstream-facts-verified)). In the S comparison on Jenkins 2.595
+that made the cleanup of 10,800 records take 39.3 s against 12.5 s for stock files, with the
+controller's CPU nearly doubled (`bench/reports/2026-12-20-stock-vs-migrated-s.md`, B7).
+
+Now, per `List` page:
+
+1. **One `LoadBatch`** (`BatchReader`) reads the page's records, at most 256 ids per call. If the
+   service answers a prefix (its byte budget), the rest is asked for again. At most one response
+   is held in memory.
+2. **Per id, core's own path.** The adapter calls `Fingerprint.load(id)` and core's
+   `cleanFingerprint`. Both of core's loads of that id reach `JrFingerprintStorage.load`, which
+   answers from the batch (`ScanCache`) instead of calling `Load`. The record is decoded each time,
+   as the stock storage parses its file each time, so core gets fresh objects exactly as before.
+   Deletes and trims go through core (`Fingerprint.delete`, `Fingerprint.trim` → `save`) as before.
+
+What keeps it safe:
+
+| Risk | Guard |
+|---|---|
+| A record changed after the batch read it (a build recorded a usage during the scan) | While a scan runs, every `save` and `delete` through the storage is numbered when its call ends. A batch record is served only if no write of its id ended after the batch call started; otherwise the load goes to `Load`. Test: `saveAfterTheBatchReadIsNotOverwrittenByTheStaleCopy` |
+| Other threads | Only the cleanup thread sees batch records, and only for the id it is processing |
+| Service older than `LoadBatch`, or a smaller `max_batch_ids` | `UNIMPLEMENTED` / `INVALID_ARGUMENT`: the rest of the run reads one record per call, as before, and the cleanup log says so |
+| Deadline or outage mid-scan | The rest of the run reads one record per call. Nothing is deleted or saved on the strength of a batch alone: a delete or trim happens only through core, and fails as an `IOException` if the service is down (logged `Failed to process <id>`, the record is left) |
+| A record the service can't read | Its result is `failed`; that id is loaded with `Load`, which reports the same error as before |
+
+`LoadBatch` is not recorded for the [service triggers](#rollback-and-monitor): an older service
+answers it `UNIMPLEMENTED`, which the triggers would take as a version mismatch and roll back for,
+and its time grows with the number of records. The per-record calls the adapter falls back to are
+recorded as usual. The sync's comparison (stock storage configured) reads the
+jr-fingerprints records the same way, 1,000 stock files at a time; a difference is always read
+again with `Load` before it counts.
+
+Tests (`FingerprintCleanupTest`): the same data cleaned by the stock storage and by
+jr-fingerprints gives the same deleted fingerprints, the same trimmed records and the same count,
+with no `Load` (`cleanupMatchesTheStockStorageOnTheSameData`, covering a missing job, a job
+without builds, builds below the first one, kept builds, an all-kept job, a dead original build, a
+blocking and a non-blocking facet); 600 records in pages of 100 take 6 `LoadBatch` calls and no
+`Load`; odd page, request and answer sizes process every id exactly once; refused batch size, a
+service without `LoadBatch`, a deadline mid-scan, an outage mid-scan and an unreadable record all
+end with the stock result or with the record left untouched; the sync compares 30 files with one
+`LoadBatch`.
+
+#### Local measurement (not a benchmark report)
+
+**Local numbers, labelled as such:** a developer laptop (Apple silicon, 10 cores, Docker Desktop),
+2026-12-23, not the benchmark VM. `FingerprintCleanupBenchmark` (run only when its system
+properties are set) cleans 10,000 records per side in the B7 shape: every record points at an
+existing build, so each is loaded, trimmed to no change and kept. Controller: `JenkinsRule` on JDK
+21 in a Maven container. Service: the release build of `jr-fingerprints` at `bca0290`, plaintext
+on loopback in its own container (the controller container shares its network namespace), data on
+`tmpfs`. Each side has its own fresh ids. Run 1 finds core's in-memory fingerprint map cold for
+that set (core reads every record twice); later runs find it warm (once). Time is the wall clock of
+`iterateAndCleanupFingerprints`; CPU is the whole controller JVM's process CPU over that interval.
+The stock side runs first, so its run 1 also pays for JIT warm-up. Page cache not dropped.
+
+| Side | Run 1: time / CPU | Runs 2–6, median: time / CPU | `Load` calls per run | `LoadBatch` calls per run |
+|---|---|---|---|---|
+| Stock files | 4.72 s / 2.06 s | 1.47 s / 0.76 s | 0 | 0 |
+| jr-fingerprints, one `Load` per load (before) | 5.83 s / 3.47 s | 2.32 s / 1.52 s | 20,000 (run 1), 10,000 | 0 |
+| jr-fingerprints, `LoadBatch` (now) | 1.53 s / 1.07 s | 0.87 s / 0.52 s | 0 | 40 |
+
+Ranges over runs 2–6: stock 1.23–1.99 s, before 2.25–2.33 s, now 0.87–0.99 s. The 20,000 `Load`
+calls of a cold run confirm that core reads each record twice. A first, shorter run of the same
+benchmark (3 runs per side) during heavy load from other builds on the same laptop was noisier:
+now 1.38 and 1.85 s against stock 1.34 and 1.47 s in runs 2 and 3, with 0.87 and 1.32 s of CPU
+against 0.78 and 0.79 s. So on this laptop the batched cleanup is about as fast as stock files or
+faster, and uses about as much controller CPU or less. It was not run on the benchmark VM.
+The B7 numbers in the comparison report are for the code before this change; a re-run there is
+still needed.
+
+To repeat it, start `jr-fingerprints` and run, from `java-adapters/`, where the controller can
+reach both of its ports: `mvn -pl jr-fingerprints-adapter -am verify -Dtest=FingerprintCleanupBenchmark
+-Dsurefire.failIfNoSpecifiedTests=false -Djr.cleanupBench.grpc=127.0.0.1:7431
+-Djr.cleanupBench.http=127.0.0.1:7430 -Djr.cleanupBench.runs=6`. The table is written to
+`jr-fingerprints-adapter/target/cleanup-bench.txt`.
 
 ### Record mapping
 
@@ -330,6 +421,12 @@ service has no write tokens ([security note](#security-note-no-write-tokens)).
 - `SaveableListener` is not fired by the adapter's own `save` (core leaves it to each storage;
   there is no `XmlFile` to pass). Same as other non-file storages.
 - Every record is a full save over the network; an `AddUsage` call is still an open question.
+- Saves and deletes made by the cleanup (trimmed or dead records) are still one call each: they
+  happen inside core's `trim()` and `Fingerprint.delete`. In the benchmark shape nothing changes,
+  so there are none; a deletion-heavy cleanup has not been measured.
+- The shadow copier (stages 1 and 2) still makes a `Save` and a read-back `Load` per stock save,
+  and the stage 3 migration one `Save` per stock file (core's lazy migration in
+  `Fingerprint.load`). Both run once per save or once per file, not on every scan.
 - Calls carry no `traceparent`: `FingerprintStorage` methods are not given the build.
 
 ## Security review
