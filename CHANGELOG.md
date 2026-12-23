@@ -36,6 +36,13 @@ All notable changes to this project are documented here. The format follows
   roll back one stage, not two. Locally, 3,000 signed pushes: 38 events/s before, 518 with
   `TCP_NODELAY` alone, about 1,400 with 8 forwarders. B6 still has to be re-run on the benchmark
   VM.
+- The adapters' p99 latency rollback trigger judges two kinds of call separately: control-plane
+  calls (`latencyBudgetMillis`, default 10 ms, was 5; a saved 5 is upgraded) and bulk reads timed
+  to their first page (`bulkLatencyBudgetMillis`, new, default 25 ms). It rolls back only on a
+  sustained regression: more than 1 % slow, with slow calls in at least 3 separate 30-second
+  intervals of the 15-minute window, so one JVM pause no longer rolls a healthy service back (it
+  rolled jr-artifacts back twice during the first comparison). See migration plan §10.3,
+  "Latency budgets".
 
 ### Added (releases)
 
