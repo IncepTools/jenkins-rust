@@ -27,7 +27,7 @@ which lists every key with its default. Besides the [keys every service has](REA
 
 | Key | Default | Meaning |
 |---|---|---|
-| `chunk_bytes` | 4194304 (4 MiB) | Bytes per stored chunk; memory per upload is about this |
+| `chunk_bytes` | 4194304 (4 MiB) | Bytes per stored chunk; memory per upload is about this. Keep the default: the adapter reads in 4 MiB windows aligned to it, and each read fetches and verifies every chunk it touches ([read path performance](../components/artifacts.md#read-path-performance)) |
 | `max_file_bytes` | 8589934592 (8 GiB) | Largest file accepted |
 | `max_files_per_build` | 100000 | Files in one build's archive |
 | `max_commit_uploads` | 10000 | Uploads named by one `Commit` |
@@ -162,8 +162,11 @@ queued is recorded `INCOMPLETE`) and one comparison thread with a queue of 100.
 
 With the defaults any mismatch, at finalization or on a read-back, rolls back one stage
 (`PRIMARY` → `VERIFY` → `SHADOW`), and so does more than 1 % incomplete copies after 20. A stage 3
-`Read` answered `DATA_LOSS` counts as a read mismatch. `Upload` and `Read` are streams and never
-latency samples. The stock archive is always kept, so a rollback loses nothing. Monitor:
+`Read` answered `DATA_LOSS` counts as a read mismatch. For the latency trigger, `BeginArchive`,
+`Commit`, `List`, `Stat` and `Delete` are control-plane calls (budget `latencyBudgetMillis`, default
+10 ms), and `Read` is a bulk read: the adapter reads windows of up to 4 MiB, each judged by the time
+to its first message against `bulkLatencyBudgetMillis` (default 25 ms). `Upload` is a stream and is
+not timed. The stock archive is always kept, so a rollback loses nothing. Monitor:
 **jr-artifacts migration health**. Reset: [Reset after review](README.md#reset-after-review).
 
 ### Files

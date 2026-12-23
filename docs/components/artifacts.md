@@ -99,7 +99,8 @@ artifacts/<hex(job full name)>/<build number>/uploads/<upload id>/c-000000   (4 
   4096 bytes. Paths live only inside the manifest; stored keys use the server's upload ids, so a
   path never becomes a storage key. Job names are hex-encoded, as in `jr-logd`.
 - **Content hashes.** Each chunk and each whole file has a SHA-256. `meta.json` lists the chunk
-  hashes; the manifest records each file's size and SHA-256. Hashing runs off the async runtime.
+  hashes; the manifest records each file's size and SHA-256. Hashing runs off the async runtime,
+  with `ring`'s SHA-256 (see [Read path performance](#read-path-performance)).
 - **Write order** ([R8](../12-rust-guidelines.md#121-the-top-rules-always-follow-these)): chunks,
   then `meta.json`, then the manifest. Each write is atomic in the store. A crash leaves at most
   invisible uploads, never a manifest that points at missing data. Commits and deletes of one build
@@ -156,6 +157,88 @@ build (100 000), uploads per commit (10 000), concurrent uploads (64; memory is 
 the chunk size) and reads (256), message sizes (1 MiB), list page (1000). Every storage call has
 a timeout (30 s); an idle `Upload` stream fails after 300 s, and a `Read` client that takes
 nothing for 300 s is dropped.
+
+### Read path performance
+
+The [2026-12-20 comparison](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-vs-migrated-s.md) found a 1 MiB
+artifact download (B5 ARTGET) through the adapter in `PRIMARY` at p50 61.5 ms and p99 103.6 ms,
+against 11.1 ms and 14.4 ms for stock, and the service spending about 13.8 ms of CPU per MiB
+served. Measuring the read path on one machine found three causes, all fixed without changing
+what is verified:
+
+| Cause | Evidence (local) | Fix |
+|---|---|---|
+| **Nagle's algorithm on the gRPC port.** tonic ignores its `tcp_nodelay` option for `serve_with_incoming_shutdown`, so accepted connections kept Nagle on. The last small write of an answer waited for the client's delayed TCP acknowledgement, up to 40 ms on Linux | In the comparison, a near-constant p99 step of about 45 ms on the pages read from `jr-logd` and `jr-artifacts`; local before and after below | `jr_common::grpc_incoming` sets `TCP_NODELAY` on every accepted connection. Test `answers_are_not_held_back_by_nagle` |
+| **Slow SHA-256.** Every read checks each stored chunk. The portable `sha2` code does not use the CPU's SHA or vector instructions | 1 MiB: `sha2` 1.80 ms, `ring` 0.31 ms. A whole 1 MiB `Read` through tonic: p50 2.54 → 1.12 ms | Hash with `ring` (already linked in for TLS). Same digest: known-answer tests and a comparison with `sha2` pin it |
+| **Read windows smaller than chunks.** The adapter read in 1 MiB windows; the service fetches and verifies the whole 4 MiB chunk for every `Read` that touches it, so each chunk was read and hashed four times | A 32 MiB file: 75 ms in 1 MiB windows, 31 ms in 4 MiB windows | The adapter reads in 4 MiB windows that end on multiples of 4 MiB, the default `chunk_bytes`. Test `primaryServesVerifiedBuildsFromJrArtifacts` checks the window ranges after a `skip()` |
+
+Two smaller copies went too: `Read` messages are slices of the verified chunk (`bytes::Bytes`)
+instead of a copy each (about 10 % less CPU in the harness), and the adapter keeps a window as the
+received protobuf `ByteString`s and copies it once, into the caller's buffer, instead of three
+times.
+
+**Integrity is unchanged.** Every `Read` still fetches each stored chunk it touches, checks its
+length and SHA-256 before sending any of its bytes, and ends the stream with `DATA_LOSS` on a
+mismatch; the adapter then serves the stock file and rolls back
+([§8](../08-security.md)). No hash is cached and nothing is verified less often, so there is no
+integrity trade-off to document. Tests `corrupted_chunk_ends_read_with_data_loss` and
+`stored_chunk_hash_mismatch_detected_on_read` still cover a tampered chunk.
+
+**Local numbers.** These are from one development machine (Apple M-series laptop, Docker Desktop
+for Linux), not the benchmark VM; they compare before and after on that machine only.
+
+The service alone (`read_latency` harness, macOS, 1,000 sequential reads after 100 warm-up):
+
+| Build | 1 MiB `Read` p50 | p99 |
+|---|---|---|
+| Before (`sha2`) | 2.54 ms | 2.80 ms |
+| After (`ring`) | 1.12 ms | 1.80 ms |
+
+The whole page, `ReadLatencyBenchTest` (Linux in Docker Desktop, 500 requests per side, the two
+sides alternating; each line is one run, and the machine was shared with other builds, so runs
+differ from each other):
+
+| Run | Pacing | Stock p50 / p99 | `PRIMARY` p50 / p99 |
+|---|---|---|---|
+| Before, run 1 | back to back | 5.07 / 34.68 ms | 12.51 / 60.93 ms |
+| Before, run 1 | one every 50 ms | 4.16 / 50.98 ms | 10.44 / 81.84 ms |
+| Before, run 2 | back to back | 2.08 / 6.29 ms | 5.23 / 46.04 ms |
+| Before, run 2 | one every 50 ms | 4.02 / 23.50 ms | 9.49 / 54.99 ms |
+| `ring`, `Bytes` and the adapter changes, Nagle still on | back to back | 1.55 / 3.12 ms | 2.68 / 6.61 ms |
+| `ring`, `Bytes` and the adapter changes, Nagle still on | one every 50 ms | 5.89 / 11.87 ms | 12.04 / 21.86 ms |
+| After, run 1 | back to back | 2.36 / 7.98 ms | 3.68 / 11.13 ms |
+| After, run 1 | one every 50 ms | 3.21 / 10.84 ms | 5.22 / 20.19 ms |
+| After, run 2 | back to back | 2.46 / 7.33 ms | 4.09 / 11.60 ms |
+| After, run 2 | one every 50 ms | 3.46 / 18.02 ms | 5.56 / 15.40 ms |
+
+What this shows, locally: before, `PRIMARY` was about 2.5× stock at p50 and its p99 was
+46–82 ms. After, its p99 is 11–20 ms. At one request every 50 ms (the B5 rate) the p99 overlaps
+stock's range across the two runs (stock 10.8–18.0 ms, `PRIMARY` 15.4–20.2 ms); back to back it is
+still about 1.5× stock's (11.1–11.6 against 7.3–8.0 ms). `PRIMARY` is still about
+1.3–2.1 ms slower than stock at p50: the `Stat` and `Read` round trips, and the whole 1 MiB moving
+over gRPC before the first byte goes out to the browser. In the one run without the `TCP_NODELAY` fix, the paced p50 was about 6 ms above stock.
+
+The same `Read` with Nagle on and off (`answers_are_not_held_back_by_nagle`, Linux in Docker):
+median small `Read` 40.8 ms with Nagle on; the test passes (under 8 ms) with the fix.
+
+**Reproduce.** The service alone (tonic client, in-process server over the local file system):
+
+```sh
+cargo test --release -p jr-artifacts --test read_latency -- --ignored --nocapture
+```
+
+The whole page (`/job/p/<n>/artifact/a-1.bin` over HTTP, stock archive and jr-artifacts in
+`PRIMARY` alternating on one controller, back to back and then one request every 50 ms) is
+`ReadLatencyBenchTest` in the adapter. It is skipped unless given a Linux `jr-artifacts` binary:
+
+```sh
+docker run --rm -v "$PWD":/src -v jr-m2-artifacts:/root/.m2 -v /path/to/bin:/b \
+  -w /src/java-adapters maven:3.9-eclipse-temurin-21 mvn -B -ntp -pl jr-artifacts-adapter -am \
+  verify -Dtest=ReadLatencyBenchTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Djr.bench.artifacts.binary=/b/jr-artifacts
+```
+
+The VM comparison has not been re-run with these changes.
 
 ### Errors
 
@@ -242,7 +325,8 @@ unclassified:
 | Copies before the incomplete rate is judged | `minBuildsForRates` | 20 |
 | Service error-rate threshold | `errorRateThresholdPercent` (0–100) | 1 |
 | Error-rate window | `errorRateWindowMinutes` (1–1440) | 5 |
-| p99 latency budget per control-plane call | `latencyBudgetMillis` (1–60000) | 5 (estimate, [§10.3](../10-migration-plan.md#automatic-rollback-triggers)) |
+| p99 latency budget per control-plane call | `latencyBudgetMillis` (1–60000) | 10 ([§10.3](../10-migration-plan.md#latency-budgets)) |
+| p99 latency budget per bulk read (`Read` of one window, time to the first message) | `bulkLatencyBudgetMillis` (1–60000) | 25 |
 | Roll back when p99 is above the budget times | `latencyBudgetMultiplier` (1–100) | 2 |
 | Latency window | `latencyWindowMinutes` (1–1440) | 15 |
 | Calls before the error rate and p99 are judged | `minCallsForServiceRates` | 100 |
@@ -307,9 +391,11 @@ off, or the controller restarted during the build). Stages 2 and 3 use only `VER
 **Stage 3 view.** Names, kinds, sizes, listings and bytes come from jr-artifacts. The view's
 identity (`getName`, `toURI`, so `equals`) is the stock file's, so URLs do not change. Timestamps
 and file modes come from the stock archive, because the v1 contract does not carry them. A path
-jr-artifacts does not know is looked up in the stock archive. Files are read in 1 MiB windows, one
-`Read` per window with the per-call deadline, so a slow browser never holds a call open; `skip()`
-moves the offset without reading, which serves ranged downloads. On any error the stream switches
+jr-artifacts does not know is looked up in the stock archive. Files are read in windows of up to
+4 MiB that end on multiples of 4 MiB (the default chunk size, so each stored chunk is fetched and
+verified once), one `Read` per window with the per-call deadline, so a slow browser never holds a
+call open; `skip()` moves the offset without reading, which serves ranged downloads. At most one
+window per open download is in the controller's memory. On any error the stream switches
 to the stock file at the same offset. `toExternalURL()` stays `null` (bytes are proxied through the
 controller, see open questions).
 
@@ -374,7 +460,7 @@ would call `BeginArchive` on the controller, pass the token to a callable on the
 | Copy differs at finalization | `MISMATCH`; any mismatch rolls back one stage (default threshold 0 %) |
 | Stage 2 read-back differs, or stage 3 `Read` answers `DATA_LOSS` | Counted as a read mismatch; rolls back one stage. The reader still gets the stock bytes |
 | jr-artifacts unavailable in stage 3 | That operation falls back to the stock archive; not a mismatch. It counts for the service error rate |
-| Service error rate above 1 % over 5 min, every call failing for 5 min, p99 of unary calls above 2 × the budget over 15 min, or an incompatible service | Rolls back one stage ("Rolled back from PRIMARY to VERIFY: ..."); the stock archive is always kept, so nothing is lost. `Upload` and `Read` are streams and never latency samples. Rules and defaults: [§10.3 as built](../10-migration-plan.md#automatic-rollback-triggers) |
+| Service error rate above 1 % over 5 min, every call failing for 5 min, p99 of a call kind above 2 × its budget over 15 min, or an incompatible service | Rolls back one stage ("Rolled back from PRIMARY to VERIFY: ..."); the stock archive is always kept, so nothing is lost. The unary calls are control calls; `Read` is a bulk read, timed to its first message; `Upload` is never a latency sample. Rules and defaults: [§10.3 as built](../10-migration-plan.md#automatic-rollback-triggers) |
 
 The migration monitor in **Manage Jenkins** shows threshold problems and rollbacks, with
 **Reset after review**. Every gRPC call has a deadline. All background work is bounded: two copy
@@ -384,7 +470,7 @@ comparison thread with a queue of 100 (a comparison that cannot be queued is cou
 ### Known limits of this version
 
 - Not covered: `stash`/`unstash` (`StashManager`) stays stock.
-- The latency budget (`latencyBudgetMillis`, default 5 ms) is an estimate from
+- The latency budgets (`latencyBudgetMillis`, default 10 ms; `bulkLatencyBudgetMillis`, default 25 ms) are estimates from
   [§10.7](../10-migration-plan.md#107-optimisation-playbook), not a measured number.
 - Stage 2 compares on first access per build since Jenkins started, the whole archive, not a
   sample per read.
@@ -569,7 +655,7 @@ Date: 2026-12-20. Scope: the service (`crates/jr-artifacts`) and the adapter
 | Input size limits on every endpoint | Pass, one open item | Message, file (8 GiB), files per build (100 000), uploads per commit, list page, token (4 KiB) and page token limits; idle timeouts on both streams. Open: no limit on the bytes of uncommitted uploads per token, and none on the manifest's size in bytes (below) |
 | Path and key validation for storage keys | Pass | `ArtifactPath` rejects empty, absolute, `.`/`..`, `\`, control characters, drives and overlong paths; paths live only in the manifest, never in a key. Upload ids are checked as 32 lowercase hex. Job names are hex-encoded |
 | TLS reviewed; insecure modes need an explicit flag | Pass | Plaintext only on loopback or with `allow_plaintext = true` and a warning. TLS without `client_ca_file` now starts with a warning too |
-| `cargo deny` and `cargo audit` clean; Maven check clean | Pass (CI) | No new dependencies. Both run in CI; SpotBugs runs on the adapter |
+| `cargo deny` and `cargo audit` clean; Maven check clean | Pass (CI) | No new dependencies in the build: `ring` (SHA-256 since the read path work) was already linked in through rustls. Both run in CI; SpotBugs runs on the adapter |
 | Fuzz target for every parser | **Open** | The token parser, `ArtifactPath`, and the manifest and upload record JSON have unit and property tests but no `cargo fuzz` target yet |
 
 Findings:
