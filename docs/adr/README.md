@@ -14,3 +14,4 @@ Use [the template](0000-template.md) for a new one.
 | [ADR-0004](0004-native-feature-scope.md) | Add missing CI/CD capabilities as opt-in components; platform replacements wait for Phase 3. |
 | [ADR-0005](0005-logd-write-tokens.md) | Write tokens for `jr-logd`: service-issued HMAC now, adapter-signed Ed25519 before agents write directly. |
 | [ADR-0006](0006-relocate-protobuf-and-grpc-in-adapters.md) | Accepted: relocate protobuf and gRPC inside the adapter plugins so other plugins' copies cannot break them. |
+| [ADR-0007](0007-agent-direct-writes.md) | Proposed: agents write logs and artifacts directly to the services over HTTPS with adapter-signed Ed25519 tokens, falling back to the controller path. |

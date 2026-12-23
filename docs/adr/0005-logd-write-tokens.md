@@ -1,6 +1,8 @@
 # ADR-0005: Write tokens for jr-logd: service-issued HMAC now, adapter-signed Ed25519 before agents write directly
 
-- **Status:** Proposed
+- **Status:** Proposed. The owner decided on 2026-12-23 to move to B (adapter-signed Ed25519)
+  before stage 4; the token format and key management are specified in
+  [ADR-0007](0007-agent-direct-writes.md#token-format-v2), which still needs two maintainers' review.
 - **Date:** 2026-12-16
 - **Deciders:** to be confirmed by two maintainers ([security §8.5](../08-security.md#85-security-review-checklist-per-component))
 
