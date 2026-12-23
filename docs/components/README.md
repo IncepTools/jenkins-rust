@@ -10,7 +10,7 @@ controller, as set out in [ADR-0002](../adr/0002-out-of-process-grpc-over-jni.md
 | Service | What it replaces |
 |---|---|
 | [`jr-logd`](logd.md) | Console log storage and streaming. |
-| [`jr-history`](history.md) | The build history index behind `AbstractLazyLoadRunMap`. |
+| [`jr-history`](history.md) | A derived build history index fed by listener events, for new history and search pages; service built (milestone 1), adapter not yet. |
 | [`jr-artifacts`](artifacts.md) | Artifact storage. |
 | [`jr-fingerprints`](fingerprints.md) | Fingerprint storage — the millions of tiny XML files. |
 | [`jr-cache`](cache.md) | A content-addressed dependency cache. |
