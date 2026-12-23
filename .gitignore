@@ -36,3 +36,6 @@ Thumbs.db
 
 # MkDocs build output.
 site/
+
+# Python bytecode from the compat harness scripts
+__pycache__/
