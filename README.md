@@ -286,8 +286,9 @@ Start at [docs/README.md](docs/README.md). The main documents:
 13. [Development setup](docs/13-development-setup.md): install, build, run, daily workflow, troubleshooting
 14. [Feature gap analysis](docs/14-feature-gap-analysis.md): what Jenkins core lacks, and which track each capability goes in
 15. [Project status](docs/15-project-status.md): every module, % done, tests and code coverage
-16. [Architecture decisions](docs/adr/)
-17. [Glossary](docs/glossary.md)
+16. [Releases](docs/16-releases.md): versions, what a release publishes, the release checklist
+17. [Architecture decisions](docs/adr/)
+18. [Glossary](docs/glossary.md)
 
 ## Contributing
 

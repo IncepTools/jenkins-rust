@@ -28,6 +28,7 @@ Status: **Draft**
 | Token signing key | Theft | Stored outside `JENKINS_HOME`; rotatable; old keys accepted only for the token lifetime |
 | Fingerprint XML | Unsafe deserialisation | Rust treats it as opaque bytes; only Jenkins' XStream (with its allow-lists) deserialises it |
 | Supply chain | Malicious crate | `cargo deny` (advisories, licences, sources), `cargo vet` for new dependencies, pinned `Cargo.lock`, reproducible builds |
+| Supply chain | Tampered release download or image | Release assets carry SHA-256 checksums and SBOMs; images, checksums and assets are signed keylessly (cosign) and have build provenance attestations (always on a public repository; see [§16.3](16-releases.md#163-the-workflow)), built by a release workflow with actions pinned by commit SHA and per-job permissions ([Releases](16-releases.md)) |
 
 **Webhooks in `jr-events` Native mode.** In the adapter's `NATIVE` stage, `jr-events` is the
 **only** signature check. The SCM plugin's endpoint never sees a natively delivered webhook, so

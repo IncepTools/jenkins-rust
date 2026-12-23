@@ -111,6 +111,7 @@ has. Every plugin keeps working, and every step can be measured and rolled back.
 | 13 | [Development setup](13-development-setup.md) | how to install, build, run and work on the project |
 | 14 | [Feature gap analysis](14-feature-gap-analysis.md) | what Jenkins core lacks, what we add as opt-in components, and what waits for Phase 3 |
 | 15 | [Project status](15-project-status.md) | how far the migration has got: every module, % done, tests and coverage |
+| 16 | [Releases](16-releases.md) | versions, the release workflow, what a release publishes and the release checklist |
 | – | [Architecture decisions](adr/README.md) | why key choices were made |
 | – | [Glossary](glossary.md) | Jenkins and project terms |
 

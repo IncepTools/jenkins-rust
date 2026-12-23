@@ -110,6 +110,7 @@ nav:
       - Migration plan: 10-migration-plan.md
       - Benchmarking: 06-benchmarking.md
       - Compatibility and testing: 07-compatibility-and-testing.md
+      - Releases: 16-releases.md
   - Contributing:
       - Contributing: 09-contributing.md
       - Development setup: 13-development-setup.md

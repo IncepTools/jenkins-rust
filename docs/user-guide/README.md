@@ -25,11 +25,15 @@ Every component has two parts:
 !!! warning "Before you start"
     - **Every adapter is off by default.** While it is off, Jenkins behaves exactly as stock
       ([migration plan §10.1](../10-migration-plan.md#101-what-no-functional-change-means)).
-    - **Nothing is published yet.** There are no released container images and no plugins in
-      the Jenkins update center. You build both from this repository (below).
-    - **The latency budget is an estimate.** The default rollback limit for latency (5 ms per
-      call) is not a measured number. Raise `latencyBudgetMillis` if the service runs on another
-      host ([§10.3](../10-migration-plan.md#automatic-rollback-triggers)).
+    - **Releases are on GitHub only.** Tagged releases publish container images to the GitHub
+      Container Registry and the plugins and binaries as GitHub Release assets
+      ([Download a release](#download-a-release)). Nothing is in the Jenkins update center. You
+      can also build everything from this repository (below).
+    - **The latency budgets were measured on one machine.** The defaults (10 ms per
+      control-plane call, 25 ms to the first page of a bulk read, each × 2) come from
+      adapter-side measurements with the services on the same host. Raise `latencyBudgetMillis`
+      and `bulkLatencyBudgetMillis` if the service runs on another host
+      ([§10.3](../10-migration-plan.md#latency-budgets)).
     - This is not an official Jenkins project.
 
 ## Install
@@ -46,6 +50,85 @@ Every component has two parts:
 
 The service binaries store data on local disk only (`LocalFsStore` in every `main.rs`). The
 `object_store` backend in `jr-storage` is not selectable from a service's configuration file yet.
+
+### Download a release
+
+Each release `vX.Y.Z` has, for the version `X.Y.Z` (the examples use `X.Y.Z`; put in a real one
+from the [releases page](https://github.com/IncepTools/jenkins-rust/releases)):
+
+| What | Where |
+|---|---|
+| Service images, `linux/amd64` and `linux/arm64` | `ghcr.io/inceptools/jenkins-rust/<service>:X.Y.Z` |
+| Service binaries, statically linked, any Linux | `<service>-X.Y.Z-x86_64-unknown-linux-musl.tar.gz`, `...-aarch64-unknown-linux-musl.tar.gz` |
+| Plugins | `jr-common-adapter.hpi` and one `.hpi` per adapter |
+| Checks | `SHA256SUMS`, `SHA256SUMS.sigstore.json` (signature), one `<asset>.spdx.json` SBOM per asset |
+
+`<service>` is `jr-logd`, `jr-artifacts`, `jr-fingerprints` or `jr-events`. The release notes list
+each image's digest. How releases are made: [Releases](../16-releases.md).
+
+```sh
+# Images: pin the digest from the release notes, not only the tag.
+docker pull ghcr.io/inceptools/jenkins-rust/jr-logd:X.Y.Z@sha256:<digest>
+
+# Binaries and plugins (or download them from the release page).
+gh release download vX.Y.Z --repo IncepTools/jenkins-rust \
+  --pattern 'jr-*-adapter.hpi' --pattern 'jr-logd-X.Y.Z-x86_64-*' --pattern 'SHA256SUMS*'
+tar -xzf jr-logd-X.Y.Z-x86_64-unknown-linux-musl.tar.gz
+```
+
+If the registry package or the repository is private, log in first (`docker login ghcr.io`,
+`gh auth login`) with an account that can read it.
+
+An image runs as described under [Services: container image](#services-container-image), a
+binary as under [Services: binary](#services-binary). Install the plugins as under
+[Adapter plugins](#adapter-plugins). Upgrade the services before the adapters
+([Upgrades](#upgrades)).
+
+### Verify a download
+
+Check every file before you install it. The commands need
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3 or newer and the
+[GitHub CLI](https://cli.github.com/). Signatures are keyless: they prove that the release
+workflow of this repository, run for tag `vX.Y.Z`, built the file.
+
+```sh
+# 1. Checksums (on macOS: shasum -a 256 --ignore-missing -c SHA256SUMS).
+sha256sum --ignore-missing -c SHA256SUMS
+
+# 2. The checksum file was signed by the release workflow.
+cosign verify-blob SHA256SUMS \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/IncepTools/jenkins-rust/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# 3. Build provenance of a plugin or binary archive.
+gh attestation verify jr-logd-adapter.hpi --repo IncepTools/jenkins-rust \
+  --signer-workflow IncepTools/jenkins-rust/.github/workflows/release.yml
+```
+
+For an image, verify the signature and the provenance of the digest you run:
+
+```sh
+IMAGE=ghcr.io/inceptools/jenkins-rust/jr-logd@sha256:<digest>
+cosign verify "$IMAGE" \
+  --certificate-identity "https://github.com/IncepTools/jenkins-rust/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify "oci://$IMAGE" --repo IncepTools/jenkins-rust \
+  --signer-workflow IncepTools/jenkins-rust/.github/workflows/release.yml
+
+# The image's SBOM (SPDX), attached by the build.
+docker buildx imagetools inspect "$IMAGE" --format '{{ json (index .SBOM "linux/amd64").SPDX }}'
+```
+
+!!! warning "A release without signatures"
+    While the repository is private, a release may be published without signatures and
+    attestations ([why](../16-releases.md#163-the-workflow)). Its release notes say so, and it
+    has no `SHA256SUMS.sigstore.json`. Then only step 1 applies, and it only proves the files
+    match `SHA256SUMS` from the same page.
+
+### Build from source
+
+The rest of this section builds the images, binaries and plugins yourself.
 
 ### Services: container image
 
@@ -79,6 +162,9 @@ HTTP port from outside (see [Health checks](#health-checks)).
 
 ### Services: binary
 
+A release has these binaries ready to download ([Download a release](#download-a-release)). To
+build them:
+
 ```sh
 cargo build --release --locked -p jr-logd -p jr-artifacts -p jr-fingerprints -p jr-events
 target/release/jr-logd --config /etc/jr-logd/config.toml
@@ -96,12 +182,16 @@ The service handles `SIGTERM`: it stops taking new calls and gives running calls
 
 ### Adapter plugins
 
+A release has the `.hpi` files ready to download ([Download a release](#download-a-release)). To
+build them:
+
 ```sh
 cd java-adapters
 ./mvnw -B -ntp package          # add -DskipTests to skip the test suites
 ```
 
-Each module writes `<module>/target/<module>.hpi`. Install `jr-common-adapter.hpi` and the
+Each module writes `<module>/target/<module>.hpi`. The version is `0.0.0-SNAPSHOT` unless you pass
+`-Dchangelist=X.Y.Z` ([versions](../16-releases.md#162-versions)). Install `jr-common-adapter.hpi` and the
 adapters you need:
 
 - **Plugin manager:** **Manage Jenkins → Plugins → Advanced settings → Deploy Plugin**, one file
@@ -176,10 +266,11 @@ setting needs the Administer permission. The settings below are the same in ever
 | Mismatch threshold (%) | `mismatchThresholdPercent` | 0 (any mismatch) | 0 to 100 |
 | Service error-rate threshold (%) | `errorRateThresholdPercent` | 1 | 0 to 100 |
 | Error-rate window (minutes) | `errorRateWindowMinutes` | 5 | 1 to 1440 |
-| Latency budget per control-plane call (ms) | `latencyBudgetMillis` | 5 (estimate) | 1 to 60000 |
+| Latency budget per control-plane call (ms) | `latencyBudgetMillis` | 10 (a saved 5, the old default, loads as 10) | 1 to 60000 |
+| Latency budget per bulk read, time to the first page (ms) | `bulkLatencyBudgetMillis` | 25 | 1 to 60000 |
 | Roll back when p99 is above the budget times | `latencyBudgetMultiplier` | 2 | 1 to 100 |
 | Latency window (minutes) | `latencyWindowMinutes` | 15 | 1 to 1440 |
-| Calls before the error rate and p99 are judged | `minCallsForServiceRates` | 100 | 1 or more |
+| Calls before the error rate and p99 are judged | `minCallsForServiceRates` | 100 (per kind of call for the p99) | 1 or more |
 
 - The UI checks each value as you type. JCasC does not refuse out-of-range numbers: the setters
   **clamp** them (a deadline of 0 or less becomes 5, a deadline above 300 becomes 300; a window
@@ -250,7 +341,7 @@ threshold is exceeded ([§10.3 as built](../10-migration-plan.md#automatic-rollb
 | Incomplete copies | Abandoned copies (failed forwards for `jr-events`) are above 1 % (5 % for `jr-events`) once 20 have finished | `incompleteThresholdPercent`, plus `minBuildsForRates`, `minCopiesForRates` or `minEventsForRates` |
 | Service error rate | More than 1 % of calls failed over 5 minutes, judged once the window holds 100 calls | `errorRateThresholdPercent`, `errorRateWindowMinutes`, `minCallsForServiceRates` |
 | Service down | Every call failed for a whole error window. The 30 s health probe alone is enough, so this fires on an idle controller too | as the error rate |
-| p99 latency | More than 1 % of timed calls took longer than 2 × 5 ms over 15 minutes, once the window holds 100 calls | `latencyBudgetMillis`, `latencyBudgetMultiplier`, `latencyWindowMinutes`, `minCallsForServiceRates` |
+| p99 latency | Control-plane calls: more than 1 % took longer than 2 × 10 ms over 15 minutes. Bulk reads: more than 1 % took longer than 2 × 25 ms to their first page. Each kind is judged on its own once its window holds 100 calls, and only when the slow calls fall in at least 3 separate 30-second intervals, so one pause that slows every call at once does not roll back | `latencyBudgetMillis`, `bulkLatencyBudgetMillis`, `latencyBudgetMultiplier`, `latencyWindowMinutes`, `minCallsForServiceRates` |
 | Version mismatch | The health probe finds the service `INCOMPATIBLE`, or a call is answered `UNIMPLEMENTED` | always on |
 
 What you see after a rollback:
@@ -460,7 +551,8 @@ Problems common to every component. Each component page has its own table.
 | `adapter TLS configuration: certificate credential '<id>' not found` | The ID does not exist, or is not a certificate credential | Create a certificate credential (Credentials plugin) and choose it |
 | Status: `INCOMPATIBLE ...: <service> is not compatible with this adapter: ...` | The service is older than the adapter, or the address points at another service | Upgrade the service; check the port |
 | Rolled back with `service error rate 100 % ...` | The service was down for a whole error window | Fix the service, then **Reset after review** |
-| Rolled back with `p99 latency is above ...` | The service is slower than 2 × 5 ms, often because it runs on another host | Raise `latencyBudgetMillis` to a value you measured, then reset |
+| Rolled back with `p99 latency is above ...` | Control-plane calls were slower than 2 × the budget, in a sustained way, often because the service runs on another host | Raise `latencyBudgetMillis` to a value you measured, then reset |
+| Rolled back with `p99 time to first byte of bulk reads is above ...` | Pages or chunks took longer than 2 × the bulk budget to start arriving: a slow disk or object store behind the service, or a slow network | Raise `bulkLatencyBudgetMillis` to a value you measured, then reset |
 | **Effective mode** stays below **Mode** after you raised `mode` | An older rollback is still recorded | **Reset after review** ([why](#reset-after-review)) |
 | The enable checkbox shows `Not enabled in practice: INCOMPATIBLE ...` | As `INCOMPATIBLE` above | Upgrade the service |
 | Keys that differ only by case overwrite each other in the service | Data directory on a case-insensitive file system | Use a case-sensitive file system |
