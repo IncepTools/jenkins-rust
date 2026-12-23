@@ -21,6 +21,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tonic_prost_build::configure()
         .build_client(true)
         .build_server(true)
+        // Artifact bytes are sent as slices of the verified chunk, without a copy per message.
+        .bytes(".jr.artifacts.v1.ReadResponse.data")
         .compile_fds(fds)?;
     Ok(())
 }

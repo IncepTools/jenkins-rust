@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use bytes::Bytes;
 use jr_proto::artifacts::v1 as pb;
 use jr_proto::common::v1::info_service_server::InfoServiceServer;
 use jr_storage::{BlobStore, StorageError};
@@ -641,7 +642,7 @@ impl<S: BlobStore> Inner<S> {
                 .send(
                     tx,
                     pb::ReadResponse {
-                        data: Vec::new(),
+                        data: Bytes::new(),
                         offset: pos,
                         size,
                     },
@@ -664,10 +665,11 @@ impl<S: BlobStore> Inner<S> {
                     .map_err(|_| Status::out_of_range("offset too large"))?;
                 let upto = usize::try_from(to - chunk_start)
                     .map_err(|_| Status::out_of_range("offset too large"))?;
-                let data = chunk
-                    .get(from..upto)
-                    .ok_or_else(|| Status::data_loss("a stored chunk is shorter than recorded"))?
-                    .to_vec();
+                if from > upto || upto > chunk.len() {
+                    return Err(Status::data_loss("a stored chunk is shorter than recorded"));
+                }
+                // A view into the verified chunk: no copy.
+                let data = chunk.slice(from..upto);
                 metrics::counter!(METRIC_READ_BYTES).increment(to - pos);
                 self.send(
                     tx,
