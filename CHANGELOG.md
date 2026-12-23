@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added (benchmarks)
 
+- bench: M and L presets redefined to fit the 150 GB benchmark VM (M ≈ 30 GiB / 2.3M inodes,
+  L ≈ 49 GiB / 4.6M inodes, down from ≈ 10 TiB and ≈ 1 PiB). Job and folder counts are kept; build
+  records, artifacts and fingerprints keep their counts, and full-size logs and artifacts are written
+  only on each job's newest builds (`--full-log-builds`, `--old-log-bytes`, `--artifact-builds`).
+  S is unchanged. `jr-bench-gen --dry-run` prints a tested size estimate and the preset budget.
 - First stock-versus-migrated comparison, size S, same VM, 5 alternating runs each
   (`bench/reports/2026-12-20-stock-vs-migrated-s.md`). At commit 3432f97 the migrated controller
   is not faster: the same on 6 of 9 page types, worse on the three served from a Rust service
