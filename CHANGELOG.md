@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (jr-history, milestone 1)
+
+- New service `jr-history`: a derived, read-side index of build summaries (`build.xml` stays the
+  record of truth). The gRPC API (`jr.history.v1.HistoryService`) gives paged, filtered history
+  per job using Jenkins' own history search and status rules, and a bounded search across the jobs
+  the caller names. Stored on `BlobStore` as per-job heads and 128-build chunks, with a write order
+  that is safe at every crash point, bounded work per call, health, metrics and mutual TLS. 61
+  tests. The design review in [docs/components/history.md](docs/components/history.md) checks every
+  upstream claim. Only new pages are possible today; faster stock pages and start-up need the
+  build-record storage JEP ([ADR-0008](docs/adr/0008-history-derived-read-index.md), Proposed).
+  The Java adapter is not built yet.
+
+### Fixed (latency)
+
+- Every service's gRPC port ran with Nagle's algorithm on: with `serve_with_incoming_shutdown`,
+  tonic ignores `tcp_nodelay(true)`, so small replies waited about 40 ms. New
+  `jr_common::grpc_incoming` sets `TCP_NODELAY` on every accepted connection, and all five
+  services use it, each with a regression test. Measured locally: jr-logd Read p50 41 ms → 0.38
+  ms; jr-events Ack 23.7 ms before the fix (after-number pending). This is the likely cause of most of the slower page
+  times in the first stock-versus-migrated comparison; the VM re-run will confirm.
+- jr-artifacts hashes chunks with `ring` instead of `sha2` (1 MiB Read p50 2.54 → 1.12 ms locally,
+  every chunk still verified) and sends Read data as slices of the verified chunk.
+
 ### Added (releases)
 
 - Tag-driven release workflow (`.github/workflows/release.yml`). Pushing a `vX.Y.Z` tag builds
