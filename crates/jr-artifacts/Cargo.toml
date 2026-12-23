@@ -19,6 +19,8 @@ jr-common = { workspace = true }
 jr-proto = { workspace = true }
 jr-storage = { workspace = true }
 metrics = { workspace = true }
+# SHA-256 of stored chunks. Already linked in through rustls; much faster than `sha2` (src/digest.rs).
+ring = { workspace = true }
 rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

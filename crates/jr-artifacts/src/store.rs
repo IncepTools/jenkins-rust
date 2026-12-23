@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use jr_storage::{BlobStore, Key};
-use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
+use crate::digest::{FileHasher, sha256};
 use crate::manifest::{UPLOAD_FORMAT, hex, is_upload_id};
 use crate::{
     ArtifactError, ArtifactPath, BuildRef, FileEntry, ListPage, MANIFEST_FORMAT, Manifest,
@@ -282,7 +282,7 @@ impl<S: BlobStore> ArtifactStore<S> {
             path,
             buf: Vec::new(),
             chunks: Vec::new(),
-            hasher: Some(Sha256::new()),
+            hasher: Some(FileHasher::default()),
             size: 0,
         })
     }
@@ -468,7 +468,7 @@ pub struct UploadWriter<S> {
     buf: Vec<u8>,
     chunks: Vec<String>,
     /// `None` only while a chunk is being hashed on the blocking pool.
-    hasher: Option<Sha256>,
+    hasher: Option<FileHasher>,
     size: u64,
 }
 
@@ -522,7 +522,7 @@ impl<S: BlobStore> UploadWriter<S> {
         // Hashing is CPU work: off the async runtime (R6).
         let (data, hasher, digest) = tokio::task::spawn_blocking(move || {
             hasher.update(&data);
-            let digest = Sha256::digest(&data);
+            let digest = sha256(&data);
             (data, hasher, digest)
         })
         .await?;
@@ -550,7 +550,7 @@ impl<S: BlobStore> UploadWriter<S> {
                 return Err(err);
             }
         }
-        let digest = self.hasher.take().unwrap_or_default().finalize();
+        let digest = self.hasher.take().unwrap_or_default().finish();
         if expected.is_some_and(|e| e.as_slice() != digest.as_slice()) {
             self.abort().await;
             return Err(ArtifactError::UploadHashMismatch);
@@ -649,7 +649,7 @@ impl<S: BlobStore> FileReader<S> {
             )));
         }
         let (data, actual) = tokio::task::spawn_blocking(move || {
-            let digest = hex(&Sha256::digest(&data));
+            let digest = hex(&sha256(&data));
             (data, digest)
         })
         .await?;

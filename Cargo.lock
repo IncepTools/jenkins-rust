@@ -1146,6 +1146,7 @@ dependencies = [
  "jr-proto",
  "jr-storage",
  "metrics",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

@@ -22,6 +22,7 @@
 //! Uploads that are never committed are deleted by [`UploadGc`] after a TTL.
 
 mod build_ref;
+mod digest;
 mod error;
 mod gc;
 mod grpc;
