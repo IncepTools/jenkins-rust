@@ -12,6 +12,7 @@ import io.github.jenkinsrust.common.ServiceConnection;
 import io.github.jenkinsrust.common.ServiceHealth;
 import io.github.jenkinsrust.proto.fingerprints.v1.FingerprintServiceGrpc;
 import io.github.jenkinsrust.shaded.io.grpc.ManagedChannel;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.logging.Logger;
 
@@ -102,6 +103,22 @@ public class FingerprintsConnection extends ServiceConnection {
     @NonNull
     FingerprintServiceGrpc.FingerprintServiceBlockingStub blocking() {
         return withCallDefaults(FingerprintServiceGrpc.newBlockingStub(channel()), null);
+    }
+
+    /**
+     * A stub for {@code LoadBatch} only: the configured deadline, but not recorded for the service
+     * rollback triggers. {@code LoadBatch} is an optimisation the adapter falls back from
+     * ({@link BatchReader}): a service older than it answers {@code UNIMPLEMENTED}, which the
+     * triggers would take as a version mismatch and roll the adapter back for. Its time also grows
+     * with the records it returns, so it is no latency sample. The per-record calls the adapter
+     * falls back to are recorded as usual.
+     *
+     * @return a blocking stub with the configured deadline; create one per call
+     */
+    @NonNull
+    FingerprintServiceGrpc.FingerprintServiceBlockingStub batchBlocking() {
+        return FingerprintServiceGrpc.newBlockingStub(channel())
+                .withDeadlineAfter(JrFingerprintsConfiguration.get().getDeadlineSeconds(), TimeUnit.SECONDS);
     }
 
     /** Shuts the channel down when Jenkins stops. */

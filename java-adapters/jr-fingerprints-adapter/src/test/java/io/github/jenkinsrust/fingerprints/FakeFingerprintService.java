@@ -11,6 +11,9 @@ import io.github.jenkinsrust.proto.fingerprints.v1.IsReadyRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.IsReadyResponse;
 import io.github.jenkinsrust.proto.fingerprints.v1.ListRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.ListResponse;
+import io.github.jenkinsrust.proto.fingerprints.v1.LoadBatchRequest;
+import io.github.jenkinsrust.proto.fingerprints.v1.LoadBatchResponse;
+import io.github.jenkinsrust.proto.fingerprints.v1.LoadBatchResult;
 import io.github.jenkinsrust.proto.fingerprints.v1.LoadRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.LoadResponse;
 import io.github.jenkinsrust.proto.fingerprints.v1.SaveRequest;
@@ -27,7 +30,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NavigableMap;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
@@ -35,7 +40,9 @@ import java.util.regex.Pattern;
 /**
  * In-process stand-in for jr-fingerprints that follows the v1 contract closely enough for the
  * adapter: ids must be 32 lowercase hex characters, records are stored and returned as sent,
- * List pages through ids in ascending order with the last id as the token.
+ * List pages through ids in ascending order with the last id as the token, LoadBatch answers a
+ * prefix of its ids in order (at most {@link #batchResultsPerCall}, standing in for the service's
+ * byte budget) and refuses more than {@link #maxBatchIds}.
  */
 final class FakeFingerprintService extends FingerprintServiceGrpc.FingerprintServiceImplBase {
 
@@ -51,6 +58,19 @@ final class FakeFingerprintService extends FingerprintServiceGrpc.FingerprintSer
     volatile boolean corruptLoads;
     /** Small pages, to exercise pagination. */
     volatile int pageSize = 2;
+    final AtomicInteger loadBatches = new AtomicInteger();
+    /** LoadBatch answers UNIMPLEMENTED, like a service older than the RPC. */
+    volatile boolean batchUnimplemented;
+    /** LoadBatch refuses more ids than this (INVALID_ARGUMENT), like the service. */
+    volatile int maxBatchIds = 1000;
+    /** LoadBatch answers at most this many results per call (the service's byte budget). */
+    volatile int batchResultsPerCall = Integer.MAX_VALUE;
+    /** The LoadBatch call with this number (1-based) fails with DEADLINE_EXCEEDED; 0 = never. */
+    volatile int failBatchCall;
+    /** Ids LoadBatch reports as failed (unreadable record), as the service does for corrupt ones. */
+    final Set<String> unreadable = ConcurrentHashMap.newKeySet();
+    /** Runs after LoadBatch has read its records and before it answers. */
+    volatile Runnable afterBatchRead;
 
     /** In-process name; starts with "localhost:" so the adapter treats it as a loopback address. */
     final String name = "localhost:jr-fingerprints-fake-" + UUID.randomUUID();
@@ -130,6 +150,10 @@ final class FakeFingerprintService extends FingerprintServiceGrpc.FingerprintSer
             return;
         }
         loads.incrementAndGet();
+        if (unreadable.contains(req.getId())) {
+            o.onError(Status.DATA_LOSS.withDescription("fake corrupt record").asRuntimeException());
+            return;
+        }
         Fingerprint f = records.get(req.getId());
         LoadResponse.Builder b = LoadResponse.newBuilder().setFound(f != null);
         if (f != null) {
@@ -172,6 +196,51 @@ final class FakeFingerprintService extends FingerprintServiceGrpc.FingerprintSer
         }
         String next = ids.size() == pageSize && tail.size() > pageSize ? ids.get(ids.size() - 1) : "";
         o.onNext(ListResponse.newBuilder().addAllIds(ids).setNextPageToken(next).build());
+        o.onCompleted();
+    }
+
+    @Override
+    public void loadBatch(LoadBatchRequest req, StreamObserver<LoadBatchResponse> o) {
+        if (batchUnimplemented) {
+            super.loadBatch(req, o);
+            return;
+        }
+        if (unavailable(o)) {
+            return;
+        }
+        int call = loadBatches.incrementAndGet();
+        if (call == failBatchCall) {
+            o.onError(Status.DEADLINE_EXCEEDED.withDescription("fake deadline").asRuntimeException());
+            return;
+        }
+        if (req.getIdsCount() > maxBatchIds) {
+            o.onError(Status.INVALID_ARGUMENT.withDescription("too many ids").asRuntimeException());
+            return;
+        }
+        for (String id : req.getIdsList()) {
+            if (badId(id, o)) {
+                return;
+            }
+        }
+        LoadBatchResponse.Builder b = LoadBatchResponse.newBuilder();
+        for (String id : req.getIdsList()) {
+            if (b.getResultsCount() == batchResultsPerCall) {
+                break;
+            }
+            LoadBatchResult.Builder r = LoadBatchResult.newBuilder().setId(id);
+            Fingerprint f = records.get(id);
+            if (unreadable.contains(id)) {
+                r.setFailed(true);
+            } else if (f != null) {
+                r.setFound(true).setFingerprint(corruptLoads ? f.toBuilder().setFileName(f.getFileName() + "-corrupt").build() : f);
+            }
+            b.addResults(r);
+        }
+        Runnable hook = afterBatchRead;
+        if (hook != null) {
+            hook.run();
+        }
+        o.onNext(b.build());
         o.onCompleted();
     }
 }

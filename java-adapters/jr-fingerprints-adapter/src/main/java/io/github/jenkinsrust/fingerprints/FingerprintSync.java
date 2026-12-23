@@ -9,14 +9,17 @@ import io.github.jenkinsrust.common.GrpcChannels;
 import io.github.jenkinsrust.proto.fingerprints.v1.DeleteRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.ListRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.ListResponse;
+import io.github.jenkinsrust.proto.fingerprints.v1.LoadBatchResult;
 import io.github.jenkinsrust.proto.fingerprints.v1.LoadRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.LoadResponse;
 import io.github.jenkinsrust.proto.fingerprints.v1.SaveRequest;
 import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -45,7 +48,10 @@ import jenkins.util.Timer;
  *       jr-fingerprints record. Missing: copied (backfill of fingerprints saved before the adapter
  *       was on, or while jr-fingerprints was down). Different: checked once more, then copied again;
  *       in stage 2 and up it also counts as a mismatch for the rollback rule, and every equal one
- *       as a compared read. Ids with a copy still queued are skipped.</li>
+ *       as a compared read. Ids with a copy still queued are skipped. The jr-fingerprints records
+ *       are read {@value #RECONCILE_CHUNK} stock ids at a time with {@code LoadBatch}
+ *       ({@link BatchReader}); an id the batch did not answer is read with {@code Load}, and a
+ *       difference is always read again with {@code Load} before it counts.</li>
  *   <li>Every id in jr-fingerprints whose stock file is gone is deleted there (the stock storage
  *       reports no deletions to listeners).</li>
  * </ol>
@@ -179,11 +185,16 @@ final class FingerprintSync {
         return false;
     }
 
+    /** Stock ids read from disk before their jr-fingerprints records are read in one batch. */
+    static final int RECONCILE_CHUNK = 1000;
+
     private static void reconcile(TaskListener listener, Result res) {
         boolean compare = JrFingerprintsConfiguration.get().getEffectiveMode() != Mode.SHADOW;
         ShadowCopier copier = ShadowCopier.get();
         FingerprintsConnection c = FingerprintsConnection.get();
-        forEachStockId(id -> {
+        BatchReader reader = new BatchReader();
+        List<String> chunk = new ArrayList<>(RECONCILE_CHUNK);
+        BatchReader.Action action = (id, batched, before) -> {
             res.stock++;
             if (!JrFingerprintsConfiguration.get().isActive() || JrFingerprintStorage.isSelected()) {
                 throw new Stop("the adapter was switched off, or its storage selected, during the run");
@@ -197,7 +208,11 @@ final class FingerprintSync {
                 if (stock == null) {
                     return; // deleted meanwhile, or malformed (the stock storage removed it)
                 }
-                LoadResponse rust = c.blocking().load(LoadRequest.newBuilder().setId(id).build());
+                // The record read in the batch (before the stock file), or one Load if the batch
+                // did not answer. Either way a difference is read again below before it counts.
+                LoadResponse rust = batched != null
+                        ? asLoadResponse(batched)
+                        : c.blocking().load(LoadRequest.newBuilder().setId(id).build());
                 if (!rust.getFound()) {
                     c.blocking().save(SaveRequest.newBuilder().setFingerprint(stock).build());
                     res.copied++;
@@ -227,7 +242,16 @@ final class FingerprintSync {
                 res.errors++;
                 Functions.printStackTrace(e, listener.error("Failed to sync " + id));
             }
+        };
+        forEachStockId(id -> {
+            chunk.add(id);
+            if (chunk.size() >= RECONCILE_CHUNK) {
+                reader.forEach(chunk, action);
+                chunk.clear();
+            }
         });
+        reader.forEach(chunk, action);
+        chunk.clear();
         // Copies whose stock file is gone: the stock storage deleted them.
         String token = "";
         do {
@@ -241,6 +265,14 @@ final class FingerprintSync {
             }
             token = page.getNextPageToken();
         } while (!token.isEmpty());
+    }
+
+    private static LoadResponse asLoadResponse(LoadBatchResult r) {
+        LoadResponse.Builder b = LoadResponse.newBuilder().setFound(r.getFound());
+        if (r.getFound()) {
+            b.setFingerprint(r.getFingerprint());
+        }
+        return b.build();
     }
 
     private static io.github.jenkinsrust.proto.fingerprints.v1.Fingerprint stockRecord(String id) throws IOException {

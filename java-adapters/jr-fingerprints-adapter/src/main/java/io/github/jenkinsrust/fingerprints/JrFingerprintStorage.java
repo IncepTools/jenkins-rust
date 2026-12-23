@@ -10,12 +10,15 @@ import io.github.jenkinsrust.common.GrpcChannels;
 import io.github.jenkinsrust.proto.fingerprints.v1.DeleteRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.ListRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.ListResponse;
+import io.github.jenkinsrust.proto.fingerprints.v1.LoadBatchResult;
 import io.github.jenkinsrust.proto.fingerprints.v1.LoadRequest;
 import io.github.jenkinsrust.proto.fingerprints.v1.LoadResponse;
 import io.github.jenkinsrust.proto.fingerprints.v1.SaveRequest;
 import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.fingerprints.FingerprintStorage;
@@ -48,9 +51,12 @@ import org.kohsuke.stapler.DataBoundConstructor;
  *       storage, so a fallback write would be lost.</li>
  *   <li>{@link #isReady}: from the cached health, never a network call (core calls it while
  *       rendering pages).</li>
- *   <li>{@link #iterateAndCleanupFingerprints}: pages through {@code List}, loads each fingerprint
- *       through core and calls core's {@link #cleanFingerprint}, so liveness and facet decisions
- *       stay in Jenkins.</li>
+ *   <li>{@link #iterateAndCleanupFingerprints}: pages through {@code List}, reads the records of
+ *       each page with {@code LoadBatch} ({@link BatchReader}), then for each id loads the
+ *       fingerprint through core and calls core's {@link #cleanFingerprint}, so liveness and facet
+ *       decisions stay in Jenkins. Core's loads of that id are answered from the batch
+ *       ({@link ScanCache}), so a page costs two calls instead of one or two per record. Anything
+ *       the batch did not answer is loaded with {@code Load}, as before.</li>
  * </ul>
  *
  * <p>This class has no fields; its class name is saved in core's
@@ -148,6 +154,8 @@ public class JrFingerprintStorage extends FingerprintStorage {
             FingerprintsConnection.get().blocking().save(SaveRequest.newBuilder().setFingerprint(r).build());
         } catch (StatusRuntimeException e) {
             throw failure("Saving", r.getId(), e);
+        } finally {
+            ScanCache.wrote(r.getId());
         }
     }
 
@@ -165,6 +173,10 @@ public class JrFingerprintStorage extends FingerprintStorage {
             return fileStorage().load(id);
         }
         requireActive("load", id);
+        LoadBatchResult batched = ScanCache.lookup(id);
+        if (batched != null) {
+            return batched.getFound() ? FingerprintRecords.decode(batched.getFingerprint()) : null;
+        }
         LoadResponse resp;
         try {
             resp = FingerprintsConnection.get().blocking().load(LoadRequest.newBuilder().setId(id).build());
@@ -184,6 +196,8 @@ public class JrFingerprintStorage extends FingerprintStorage {
             FingerprintsConnection.get().blocking().delete(DeleteRequest.newBuilder().setId(id).build());
         } catch (StatusRuntimeException e) {
             throw failure("Deleting", id, e);
+        } finally {
+            ScanCache.wrote(id);
         }
     }
 
@@ -192,35 +206,66 @@ public class JrFingerprintStorage extends FingerprintStorage {
         return usable() || fileStorage().isReady();
     }
 
+    /**
+     * Core's periodic cleanup ({@code FingerprintCleanupThread}). Per id, exactly what core does for
+     * any storage: {@code Fingerprint.load(id)}, then {@link #cleanFingerprint}, which deletes a
+     * dead fingerprint or trims the instance from {@code Jenkins._getFingerprint}. Only where the
+     * records come from changes: one {@code LoadBatch} per page instead of a {@code Load} per load.
+     */
     @Override
     public void iterateAndCleanupFingerprints(TaskListener taskListener) {
         if (!JrFingerprintsConfiguration.get().isActive()) {
             taskListener.error("jr-fingerprints adapter is disabled or has no address: fingerprint cleanup skipped");
             return;
         }
-        int cleaned = 0;
+        int[] cleaned = {0};
         String token = "";
+        BatchReader reader = new BatchReader();
+        ScanCache.begin();
         try {
             do {
                 ListResponse page = FingerprintsConnection.get().blocking()
                         .list(ListRequest.newBuilder().setPageToken(token).build());
+                List<String> ids = new ArrayList<>(page.getIdsCount());
                 for (String id : page.getIdsList()) {
-                    try {
-                        Fingerprint fp = Fingerprint.load(id);
-                        if (fp != null && cleanFingerprint(fp, taskListener)) {
-                            cleaned++;
-                        }
-                    } catch (IOException | RuntimeException e) {
-                        Functions.printStackTrace(e, taskListener.error("Failed to process " + id));
+                    if (FingerprintRecords.isValidId(id)) {
+                        ids.add(id);
+                    } else {
+                        cleanOne(id, null, 0, taskListener, cleaned); // as before: core finds nothing
                     }
                 }
+                reader.forEach(ids, (id, result, before) -> cleanOne(id, result, before, taskListener, cleaned));
                 token = page.getNextPageToken();
             } while (!token.isEmpty());
         } catch (StatusRuntimeException e) {
             taskListener.error("Listing fingerprints in jr-fingerprints failed: " + GrpcChannels.describe(e,
                     JrFingerprintsConfiguration.get().isTlsEnabled(), FingerprintsConnection.SERVICE));
+        } finally {
+            ScanCache.end();
         }
-        taskListener.getLogger().println("Cleaned up " + cleaned + " records");
+        if (reader.disabledBecause() != null) {
+            taskListener.getLogger().println("jr-fingerprints: " + reader.disabledBecause()
+                    + "; the rest was read one record per call");
+        }
+        LOGGER.log(Level.FINE, "fingerprint cleanup made {0} LoadBatch calls", reader.calls());
+        taskListener.getLogger().println("Cleaned up " + cleaned[0] + " records");
+    }
+
+    private void cleanOne(String id, @CheckForNull LoadBatchResult result, long before, TaskListener taskListener,
+            int[] cleaned) {
+        if (result != null) {
+            ScanCache.serve(id, result, before);
+        }
+        try {
+            Fingerprint fp = Fingerprint.load(id);
+            if (fp != null && cleanFingerprint(fp, taskListener)) {
+                cleaned[0]++;
+            }
+        } catch (IOException | RuntimeException e) {
+            Functions.printStackTrace(e, taskListener.error("Failed to process " + id));
+        } finally {
+            ScanCache.clear();
+        }
     }
 
     /** Descriptor: the entry in core's fingerprint storage list. */
