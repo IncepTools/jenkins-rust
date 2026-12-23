@@ -7,12 +7,14 @@ import hudson.ExtensionList;
 import hudson.init.TermMilestone;
 import hudson.init.Terminator;
 import io.github.jenkinsrust.common.AbstractServiceConfiguration;
+import io.github.jenkinsrust.common.CallKind;
 import io.github.jenkinsrust.common.ChannelTarget;
 import io.github.jenkinsrust.common.GrpcChannels;
 import io.github.jenkinsrust.common.ServiceConnection;
 import io.github.jenkinsrust.common.ServiceHealth;
 import io.github.jenkinsrust.proto.artifacts.v1.ArtifactServiceGrpc;
 import io.github.jenkinsrust.shaded.io.grpc.ManagedChannel;
+import io.github.jenkinsrust.shaded.io.grpc.MethodDescriptor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.logging.Logger;
@@ -94,6 +96,19 @@ public class ArtifactsConnection extends ServiceConnection {
         return h == ServiceHealth.UP
                 ? "new builds that archive artifacts use the adapter"
                 : "new builds use the stock artifact manager; builds served from jr-artifacts fall back to the stock archive";
+    }
+
+    /**
+     * {@code Read} is a bulk read: one window of at most {@link RangedReadInputStream#WINDOW} bytes,
+     * streamed in messages of at most 1 MiB. Its sample is the time to the first message (the
+     * service fetches and verifies the first stored chunk before sending it), judged against the
+     * bulk budget. {@code Upload} is a stream whose time grows with the file and stays untimed. The
+     * unary calls ({@code BeginArchive}, {@code Commit}, {@code List}, {@code Stat},
+     * {@code Delete}) are control calls.
+     */
+    @Override
+    protected @NonNull CallKind callKind(@NonNull MethodDescriptor<?, ?> method) {
+        return method.equals(ArtifactServiceGrpc.getReadMethod()) ? CallKind.BULK : super.callKind(method);
     }
 
     /**
