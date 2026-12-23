@@ -48,8 +48,8 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 @WithJenkins
 class ArtifactsAdapterTest {
 
-    /** Spans several Upload messages (256 KiB in the fake) and several Read windows (1 MiB). */
-    private static final byte[] BIG = new byte[3 * 1024 * 1024 + 17];
+    /** Spans several Upload messages (256 KiB in the fake) and several Read windows (4 MiB). */
+    private static final byte[] BIG = new byte[2 * RangedReadInputStream.WINDOW + 1024 * 1024 + 17];
 
     static {
         new Random(42).nextBytes(BIG);
@@ -397,12 +397,18 @@ class ArtifactsAdapterTest {
         assertEquals(stockRoot.child("a.txt").lastModified(), root.child("a.txt").lastModified());
 
         // Skip serves ranged downloads without reading the skipped bytes.
+        fake.readRanges.clear();
         try (InputStream in = root.child("dir/b.bin").open()) {
             assertEquals(2_500_000, in.skip(2_500_000));
             byte[] rest = in.readAllBytes();
             assertEquals(BIG.length - 2_500_000, rest.length);
             assertEquals(BIG[2_500_000], rest[0]);
         }
+        // After the skip, each Read ends on a window (chunk) boundary, so the service fetches and
+        // verifies each stored chunk once: [2500000, 4 MiB), [4 MiB, 8 MiB), [8 MiB, end).
+        long w = RangedReadInputStream.WINDOW;
+        assertEquals(List.of(List.of(2_500_000L, w - 2_500_000L), List.of(w, w), List.of(2 * w, BIG.length - 2 * w)),
+                List.copyOf(fake.readRanges));
 
         // Over HTTP: a file, a directory page and the *zip* download equal the stock build's.
         assertArrayEquals(BIG, download(b, "dir/b.bin", null));

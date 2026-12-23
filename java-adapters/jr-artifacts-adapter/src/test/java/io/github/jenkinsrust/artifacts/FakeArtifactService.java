@@ -69,6 +69,8 @@ final class FakeArtifactService extends ArtifactServiceGrpc.ArtifactServiceImplB
 
     final Map<String, Build> builds = new ConcurrentHashMap<>();
     final AtomicInteger reads = new AtomicInteger();
+    /** {@code [offset, limit]} of every Read call, in order. */
+    final List<List<Long>> readRanges = new CopyOnWriteArrayList<>();
     final AtomicInteger uploads = new AtomicInteger();
     final AtomicInteger commits = new AtomicInteger();
     final AtomicInteger deletes = new AtomicInteger();
@@ -491,6 +493,7 @@ final class FakeArtifactService extends ArtifactServiceGrpc.ArtifactServiceImplB
             return;
         }
         reads.incrementAndGet();
+        readRanges.add(List.of(req.getOffset(), req.getLimit()));
         if (dataLossReads) {
             o.onError(Status.DATA_LOSS.withDescription("chunk hash mismatch").asRuntimeException());
             return;

@@ -4,10 +4,10 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import io.github.jenkinsrust.proto.artifacts.v1.ReadRequest;
 import io.github.jenkinsrust.proto.artifacts.v1.ReadResponse;
+import io.github.jenkinsrust.shaded.com.google.protobuf.ByteString;
 import io.github.jenkinsrust.shaded.io.grpc.Context;
 import io.github.jenkinsrust.shaded.io.grpc.Status;
 import io.github.jenkinsrust.shaded.io.grpc.StatusRuntimeException;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Iterator;
@@ -15,11 +15,18 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Reads one file from jr-artifacts in windows of {@value #WINDOW} bytes: one {@code Read} call per
- * window, each with the configured per-call deadline, fully received before it is handed out. So a
- * slow reader (a browser downloading a large file) never holds a call open past its deadline, and
- * at most one window is in memory. {@link #skip} moves the offset without reading, which serves
- * ranged downloads cheaply.
+ * Reads one file from jr-artifacts in windows of up to {@value #WINDOW} bytes: one {@code Read} call
+ * per window, each with the configured per-call deadline, fully received before it is handed out. So
+ * a slow reader (a browser downloading a large file) never holds a call open past its deadline, and
+ * at most one window is in memory. The window is kept as the received protobuf {@link ByteString}s
+ * (joined without copying) and copied once, straight into the caller's buffer. {@link #skip} moves
+ * the offset without reading, which serves ranged downloads cheaply.
+ *
+ * <p>Windows end on multiples of {@value #WINDOW} bytes, the service's default chunk size
+ * ({@code chunk_bytes}). jr-artifacts fetches and verifies a whole stored chunk for every
+ * {@code Read} that touches it, so a window smaller than a chunk, or one that straddles two, makes
+ * it do that work more than once. Measured locally: a 32 MiB file took 75 ms in 1 MiB windows and
+ * 31 ms in 4 MiB windows (docs/components/artifacts.md, "Read path performance").
  *
  * <p>With a fallback (stage 3), any jr-artifacts error switches to the stock file at the current
  * offset, so the reader gets the same bytes either way. {@code DATA_LOSS} (a stored chunk failed its
@@ -29,8 +36,8 @@ final class RangedReadInputStream extends InputStream {
 
     private static final Logger LOGGER = Logger.getLogger(RangedReadInputStream.class.getName());
 
-    /** Bytes asked for per Read call. */
-    static final int WINDOW = 1024 * 1024;
+    /** Most bytes asked for per Read call, and the alignment of windows: the default chunk size. */
+    static final int WINDOW = 4 * 1024 * 1024;
 
     /** Opens the stock file, for the fallback. */
     interface StockOpener {
@@ -46,7 +53,7 @@ final class RangedReadInputStream extends InputStream {
     private final StockOpener fallback;
 
     private long offset;
-    private byte[] buf = new byte[0];
+    private ByteString buf = ByteString.EMPTY;
     private int pos;
     @CheckForNull
     private InputStream stock;
@@ -84,7 +91,7 @@ final class RangedReadInputStream extends InputStream {
         if (s != null) {
             return s.read(b, off, len);
         }
-        if (pos >= buf.length) {
+        if (pos >= buf.size()) {
             if (offset >= size) {
                 return -1;
             }
@@ -93,8 +100,8 @@ final class RangedReadInputStream extends InputStream {
                 return fallen.read(b, off, len);
             }
         }
-        int n = Math.min(len, buf.length - pos);
-        System.arraycopy(buf, pos, b, off, n);
+        int n = Math.min(len, buf.size() - pos);
+        buf.copyTo(b, pos, off, n);
         pos += n;
         return n;
     }
@@ -108,7 +115,7 @@ final class RangedReadInputStream extends InputStream {
         if (n <= 0) {
             return 0;
         }
-        long inBuf = Math.min(n, buf.length - pos);
+        long inBuf = Math.min(n, buf.size() - pos);
         pos += (int) inBuf;
         long rest = Math.min(n - inBuf, size - offset);
         offset += rest;
@@ -117,7 +124,7 @@ final class RangedReadInputStream extends InputStream {
 
     @Override
     public int available() {
-        return stock != null ? 0 : buf.length - pos;
+        return stock != null ? 0 : buf.size() - pos;
     }
 
     @Override
@@ -132,8 +139,9 @@ final class RangedReadInputStream extends InputStream {
     /** @return null with a new window in {@link #buf}; the stock stream after switching to it */
     @CheckForNull
     private InputStream fill() throws IOException {
-        long limit = Math.min(WINDOW, size - offset);
-        ByteArrayOutputStream window = new ByteArrayOutputStream((int) limit);
+        // Up to the next window boundary, so after a skip the windows line up with stored chunks again.
+        long limit = Math.min(WINDOW - offset % WINDOW, size - offset);
+        ByteString window = ByteString.EMPTY;
         // A cancellable context, so leaving the loop early ends the call at once.
         Context.CancellableContext ctx = Context.current().withCancellation();
         Context previous = ctx.attach();
@@ -151,7 +159,7 @@ final class RangedReadInputStream extends InputStream {
                 if (window.size() + r.getData().size() > limit) {
                     throw new IllegalStateException("more data than asked for");
                 }
-                r.getData().writeTo(window);
+                window = window.concat(r.getData());
             }
             if (window.size() != limit) {
                 throw new IllegalStateException(window.size() + " bytes returned at offset " + offset + ", expected " + limit);
@@ -162,9 +170,9 @@ final class RangedReadInputStream extends InputStream {
             ctx.detach(previous);
             ctx.cancel(null);
         }
-        buf = window.toByteArray();
+        buf = window;
         pos = 0;
-        offset += buf.length;
+        offset += buf.size();
         return null;
     }
 
