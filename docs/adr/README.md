@@ -15,3 +15,4 @@ Use [the template](0000-template.md) for a new one.
 | [ADR-0005](0005-logd-write-tokens.md) | Write tokens for `jr-logd`: service-issued HMAC now, adapter-signed Ed25519 before agents write directly. |
 | [ADR-0006](0006-relocate-protobuf-and-grpc-in-adapters.md) | Accepted: relocate protobuf and gRPC inside the adapter plugins so other plugins' copies cannot break them. |
 | [ADR-0007](0007-agent-direct-writes.md) | Proposed: agents write logs and artifacts directly to the services over HTTPS with adapter-signed Ed25519 tokens, falling back to the controller path. |
+| [ADR-0008](0008-history-derived-read-index.md) | Proposed: `jr-history` is a derived read index fed by listener events, serving new pages only, on `BlobStore`; `build.xml` stays authoritative. |
