@@ -212,8 +212,13 @@ fn write_build(
     rng: &mut Rng,
     summary: &mut Summary,
 ) -> Result<(), GenError> {
-    // Log size varies between 50% and 150% of the average.
-    let avg = spec.avg_log_bytes;
+    // Log size varies between 50% and 150% of the average. Builds older than the newest
+    // `full_log_builds` get the short average; the same random draws are made either way.
+    let avg = if spec.has_full_log(info.number) {
+        spec.avg_log_bytes
+    } else {
+        spec.old_log_bytes
+    };
     let target = usize::try_from(avg / 2 + rng.below(avg.saturating_add(1))).unwrap_or(usize::MAX);
     let archive = spec.artifacts_per_build > 0;
     let mut log_rng = rng.derive(u64::from(info.number));
@@ -281,6 +286,10 @@ fn write_build(
 
     // Artifacts live in `builds/<n>/archive/` (`Run.getArtifactsDir`), read by the default
     // `StandardArtifactManager`.
+    // Builds older than the newest `artifact_builds` have none, as after `artifactNumToKeep`.
+    if !spec.keeps_artifacts(info.number) {
+        return Ok(());
+    }
     let archive_dir = dir.join("archive").join("target");
     for k in 0..spec.artifacts_per_build {
         write_random(

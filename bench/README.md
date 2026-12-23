@@ -36,13 +36,21 @@ cargo run --release -p jr-bench-gen -- --preset s --seed 1 --out /tmp/jh-s
 | `--seed N` | Same seed and options give byte-identical files (default 1) |
 | `--jobs`, `--folders`, `--max-folder-depth`, `--builds` | Item tree and history overrides |
 | `--log-bytes`, `--log-shape plain\|ansi\|pipeline` | Average log size (each build 50–150% of it) and line shape |
+| `--full-log-builds`, `--old-log-bytes` | How many of each job's newest builds get `--log-bytes` logs, and the average log size of the older ones (M and L: 5 and 1 full, 2 KiB older; S: every build full) |
 | `--artifacts`, `--artifact-bytes` | Archived files per build and their size |
+| `--artifact-builds` | How many of each job's newest builds keep artifacts; older ones have none (M: 5, L: 2; S: every build) |
 | `--fingerprints` | Records under `fingerprints/` |
 | `--pipeline-percent` | Share of Pipeline jobs; the rest are freestyle (default 80) |
 
-**Size warning.** The docs/06 presets are large because of artifacts: `s` is about 21 GiB,
-`m` about 10 TiB, `l` about 1 PiB (`--dry-run` prints the estimate). Use `--artifacts 0` or
-smaller `--artifact-bytes` unless the scenario is artifact-heavy (B4).
+**Sizes.** `--dry-run` prints the estimated files, directories, bytes and disk use (4 KiB
+blocks), and each preset's budget. Estimated disk use: `s` 21.8 GiB (mostly artifacts; use
+`--artifacts 0` unless the scenario is B4), `m` 30.4 GiB and 2.26M files and directories, `l`
+48.5 GiB and 4.59M. M and L are held to budgets of 40 GiB / 3M and 56 GiB / 5M by tests, so
+they fit the benchmark VM; check `df -h` and `df -i` first. Overrides can exceed a budget, and
+`--dry-run` says so. Generation takes an estimated 3 to 6 minutes for `m` and 10 to 15 for `l`.
+[docs/06 §6.2](../docs/06-benchmarking.md#62-data-generator-benchgen) has the evidence for
+each number, the rules for older builds, and the M and L definitions before 2026-12-23
+(about 10 TiB and 1 PiB).
 
 ### What it writes
 

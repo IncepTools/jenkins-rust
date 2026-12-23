@@ -10,8 +10,10 @@ pub mod formats;
 pub mod generate;
 pub mod logs;
 pub mod rng;
+pub mod size;
 pub mod spec;
 pub mod xml;
 
 pub use generate::{EPOCH_MS, GenError, Summary, generate};
+pub use size::{SizeEstimate, estimate};
 pub use spec::{LogShape, Preset, Spec, SpecError};
