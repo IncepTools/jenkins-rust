@@ -283,3 +283,39 @@ async fn wait_until(mut cond: impl FnMut() -> bool) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
+
+/// Guards the `Ack` round trip behind the serial forwarder at ~32 events/s (2026-12-20
+/// stock-versus-migrated comparison, B6). The gRPC port accepted connections with Nagle's
+/// algorithm on, because tonic ignores its `tcp_nodelay` option for
+/// `serve_with_incoming_shutdown`; with the Java adapter's client every unary answer then waited
+/// for a delayed TCP acknowledgement, and `Ack` took 23.7 ms on Linux loopback.
+///
+/// tonic's own client acknowledges promptly, so this test does **not** fail without the fix: it
+/// only keeps the round trip small. What the fix relies on, `TCP_NODELAY` on every accepted
+/// connection, is pinned by `accepted_connections_have_nodelay` in `jr_common::grpc`; the stall
+/// itself was measured with the Java client (`docs/components/events.md`, Forwarding throughput).
+#[tokio::test]
+async fn ack_round_trip_stays_small() {
+    let r = start(EventServiceConfig::default()).await;
+    let mut c = client(r.addr).await;
+    // Unknown sequences are ignored, so the call does no storage work: what is timed is the
+    // round trip. The first call opens the connection.
+    c.get_status(pb::GetStatusRequest {}).await.unwrap();
+    let mut times = Vec::new();
+    for _ in 0..41 {
+        let started = std::time::Instant::now();
+        c.ack(pb::AckRequest {
+            sequences: vec![1, 2],
+        })
+        .await
+        .unwrap();
+        times.push(started.elapsed());
+    }
+    times.sort();
+    let median = times[times.len() / 2];
+    assert!(
+        median < Duration::from_millis(8),
+        "median Ack round trip {median:?}: answers wait for delayed TCP acknowledgements"
+    );
+    r.stop.send(true).unwrap();
+}

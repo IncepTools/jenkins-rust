@@ -12,7 +12,7 @@ use jr_proto::events::v1 as pb;
 use jr_storage::{BlobStore, StorageError};
 use pb::event_service_server::{EventService, EventServiceServer};
 use tokio::sync::mpsc;
-use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
+use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Code, Request, Response, Status};
 
 use crate::{EventQueue, EventsError, InfoServiceImpl, ServingState, TlsSettings};
@@ -208,7 +208,10 @@ pub async fn serve<S: BlobStore>(
             jr_common::set_parent_from_headers(&span, req.headers());
             span
         })
-        .tcp_nodelay(true)
+        // TCP_NODELAY is set by `jr_common::grpc_incoming` below: tonic's `tcp_nodelay` builder
+        // option is ignored by `serve_with_incoming_shutdown`. Without it every `Ack` answer
+        // waited for the client's delayed TCP acknowledgement (about 24 ms on Linux loopback),
+        // which capped the adapter at about 40 forwarded events per second.
         .http2_keepalive_interval(Some(Duration::from_secs(30)))
         .http2_keepalive_timeout(Some(Duration::from_secs(10)))
         .max_concurrent_streams(Some(service.inner.cfg.max_concurrent_streams));
@@ -219,7 +222,7 @@ pub async fn serve<S: BlobStore>(
         .add_service(service.into_server())
         .add_service(health.health_server())
         .add_service(InfoServiceServer::new(InfoServiceImpl))
-        .serve_with_incoming_shutdown(TcpListenerStream::new(listener), shutdown)
+        .serve_with_incoming_shutdown(jr_common::grpc_incoming(listener), shutdown)
         .await
 }
 
