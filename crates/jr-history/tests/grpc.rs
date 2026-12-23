@@ -360,3 +360,38 @@ async fn ready_health_and_info() {
         .status;
     assert_eq!(status, tonic_health::ServingStatus::Serving as i32);
 }
+
+/// Guards the round trip of every history call. tonic ignores its `tcp_nodelay` option for
+/// `serve_with_incoming_shutdown`, so the port accepted connections with Nagle's algorithm on
+/// and a unary answer to the Java adapter's client could wait up to 40 ms for a delayed TCP
+/// acknowledgement (measured on `jr-logd` and `jr-events`, 2026-12-20 stock-versus-migrated
+/// comparison). The server now accepts through `jr_common::grpc_incoming`.
+///
+/// tonic's own client acknowledges promptly, so this test does **not** fail without the fix: it
+/// keeps the round trip small. `TCP_NODELAY` on every accepted connection is pinned by
+/// `accepted_connections_have_nodelay` in `jr_common::grpc`.
+#[tokio::test]
+async fn unary_answers_are_not_held_back_by_nagle() {
+    let mut c = start().await;
+    put(&mut c, build("app", 1, 1)).await;
+    let mut times = Vec::new();
+    for _ in 0..41 {
+        let started = std::time::Instant::now();
+        let got = c
+            .get_build(pb::GetBuildRequest {
+                job: "app".into(),
+                number: 1,
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(got.found);
+        times.push(started.elapsed());
+    }
+    times.sort();
+    let median = times[times.len() / 2];
+    assert!(
+        median < std::time::Duration::from_millis(8),
+        "median GetBuild round trip {median:?}: answers wait for delayed TCP acknowledgements"
+    );
+}
