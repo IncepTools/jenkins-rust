@@ -166,6 +166,10 @@ Every service ships as:
 | Version mismatch | Adapter refuses to enable; stock behaviour | None |
 | Corrupt index (history, fingerprints) | Rebuild from the authoritative store; the admin can trigger a rebuild | Index only |
 
+With agent-direct writes (stage 4, planned in [ADR-0007](adr/0007-agent-direct-writes.md)), an
+agent that cannot reach a service sends its log bytes or artifact files through the controller
+instead, as in stage 3; an upload fails the step only when that path fails too.
+
 In addition, a service that keeps failing calls, is slow at p99, or is incompatible drops its
 adapter one migration stage and shows the admin monitor (the automatic rollback triggers,
 [§10.3 as built](10-migration-plan.md#automatic-rollback-triggers)).

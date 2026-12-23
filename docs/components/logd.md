@@ -51,7 +51,8 @@ Browser ──► /job/x/42/console ──► adapter.overallLog() ──── 
 
 1. When a build starts, the adapter calls `Open(job, build, [node])` and gets a write token.
 2. Agents write output **directly** to `jr-logd` with the token. The adapter's listener is
-   serialisable so it travels to the agent the same way existing external log plugins do.
+   serialisable so it travels to the agent the same way existing external log plugins do. Not built; planned for
+   [stage 4](#stage-4-agent-direct-writes-planned), over HTTPS rather than gRPC.
 3. `jr-logd` appends to an in-memory buffer per build and flushes **segments** (e.g. every 1 MiB
    or 2 s) compressed with zstd. Each segment has an index of byte offset → step (node) id.
 4. At build end, the adapter calls `Close`, and the service writes a final manifest.
@@ -544,10 +545,232 @@ fixed by this replacement. Still open: the logs of a deleted job whose name is n
 stay in jr-logd; core gives the adapter no list of the deleted builds, and deleting by number
 range after `ItemListener.onDeleted` could race with a new job of the same name.
 
-**Not done yet:** agents writing directly to jr-logd (all bytes go through the controller today);
+**Not done yet:** agents writing directly to jr-logd (all bytes go through the controller today;
+designed in [Stage 4](#stage-4-agent-direct-writes-planned));
 `Tail` for the progressive console; trace context on console reads of finished builds; a measured
 latency budget (the 5 ms default is an estimate); stage 4 (Rust only, without the stock copy);
 scoping the stage by folder.
+
+## Stage 4: agent-direct writes (planned)
+
+Status: **design, not built.** Decision record: [ADR-0007](../adr/0007-agent-direct-writes.md)
+(Proposed). Nothing in this section exists in code yet.
+
+**Why.** In the Phase 0 baseline, B3 (50 builds × 10 MiB/min) cost 1.33 controller CPUs, 51 %
+of it Remoting and 15 % `FileLogStorage` ([baseline, bottleneck 2](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md#top-five-bottlenecks)).
+Stages 1 to 3 keep both costs, because every byte still reaches the controller and the stock
+file first. Stage 4 removes them: agents send their output to `jr-logd` themselves, and the
+stock file is no longer the source of truth.
+
+### What runs where
+
+```text
+agent JVM                                   controller JVM                         jr-logd
+─────────                                   ──────────────                         ───────
+sh output ─► masking and other decorators   echo, step messages ─► decorators
+            (TaskListenerDecorator)                                 │
+            │                                                       ▼
+            ▼                                adapter's controller writer ── gRPC Append (mTLS) ──►┐
+  adapter's agent writer ── HTTPS POST /v1/append (v2 token) ─────────────────────────────────────┤
+            │ on any failure                                                                      │ sequencer:
+            └── Remoting (RemoteOutputStream) ─► adapter's relay ── gRPC Append (mTLS) ──────────►┘ per-writer
+                                                                                                    offsets,
+                                                                                                    per-step index
+```
+
+- **Masking does not move and is not reimplemented.** The adapter replaces only the innermost
+  stream of the listener. Decorators, `withCredentials` masking included, wrap it and run on the
+  same JVM ([ADR-0007, checked sources](../adr/0007-agent-direct-writes.md#upstream-mechanisms-checked)).
+  `jr-logd` only ever receives masked bytes, as the stock file does.
+- **Watch mode is required for process output.** In stock's default pull mode, `sh`/`bat`
+  output is read from the agent by the controller and written on the controller, so it cannot
+  go agent-direct. With the stock system property
+  `org.jenkinsci.plugins.workflow.steps.durable_task.DurableTaskStep.USE_WATCHING=true` on the
+  controller, the step's listener runs on the agent and writes directly. The adapter never sets
+  it. It reports, per build, how many writers ran on agents and how many on the controller, so
+  the operator can see whether watch mode is in effect. Without watch mode, stage 4 still writes
+  from the controller straight to `jr-logd` (no stock file), but Remoting stays.
+
+### The listener
+
+`JrLogStorage.overallListener()` and `nodeListener(node)` return a controller writer
+(`OutputStreamTaskListener`). When Remoting serialises it to an agent, its `writeReplace`
+returns an agent writer holding:
+
+- the `jr-logd` data URL and the service's CA certificate (public), chosen by the controller;
+- a `v2` token for this build (`aud = jr-logd`, `op = log.append`, 15 minutes);
+- the flow node id (or none for the overall listener);
+- an exported `RemoteOutputStream` to the controller's relay for this build and node, created
+  before the writer leaves the controller, so the fallback never needs a new round trip.
+
+On the agent, `readResolve` picks a new random 128-bit **writer id**. The agent writer's classes
+use only the JDK (`java.net.http.HttpClient`), Remoting and core classes; a build-time test
+fails if they reference gRPC or protobuf, so nothing large is loaded into agent JVMs.
+
+**Buffering and flushing.** The agent writer keeps bytes in a bounded buffer (default 8 MiB). It
+sends a request when 256 KiB are buffered, 200 ms after the last write, on `flush()`, and on
+`close()` (all defaults, estimates to tune with B3). It keeps each byte until `jr-logd` reports
+it durable. When the buffer is full because the service is slow, the writer does **not** block
+the build: it moves to the controller path (below).
+
+### Data endpoint: `POST /v1/append`
+
+On a new HTTP port, `data_listen` (default `127.0.0.1:7412`; TLS required off loopback, as for
+the gRPC port). HTTP/1.1 or HTTP/2 (ALPN); the JDK client keeps one connection per agent JVM.
+
+| Request header | Meaning |
+|---|---|
+| `Authorization: Bearer v2....` | Write token. Checked first, before the body is read or any permit is taken |
+| `Jr-Writer` | Writer id, 32 lowercase hex |
+| `Jr-Offset` | Offset of the first body byte in this writer's own byte sequence |
+| `Jr-Node` | Flow node id, at most 64 characters of `[0-9A-Za-z._-]`; absent for the overall listener |
+| `Jr-Final` | Optional, on the writer's last request: `<length> <sha256 hex>` of everything the writer sent |
+| Body | Raw bytes, at most 1 MiB (`ConsoleNote` markup kept verbatim) |
+
+| Response | When | Writer does |
+|---|---|---|
+| `200`, `Jr-Durable: n`, `Jr-Accepted: m` | Bytes taken. `m` is accepted (in the service's buffer), `n` is durable. Bytes below `offset` already accepted are skipped, so a resent request is harmless | Drop bytes below `n` |
+| `409`, `Jr-Durable: n` | `offset` is above what the service holds for this writer (a gap, for example after a service restart lost unflushed bytes) | Resend from `n` |
+| `401` | Token missing, bad, expired, wrong `aud`/`op`/`bid`, or `kid` not trusted | Renew once; then the controller path |
+| `410` | Log closed | Stop; count it (a write after close is a defect upstream or here) |
+| `413`, `400` | Body too big, bad headers | Controller path; count it |
+| `429`, `503` with `Retry-After` | Too many writers, storage unavailable | Retry with backoff up to 10 s; then the controller path |
+
+`Jr-Final` is checked against the stored bytes of that writer; a mismatch is recorded on the log
+and reported to the adapter by `Stat` (a rollback trigger). The body of every error is a fixed
+short text: no storage paths, no other build's data.
+
+### Several writers, one sequencer
+
+`jr-logd` today has one writer per build and resumes "from the returned length"
+([One writer per build](#one-writer-per-build)), which is only right with one writer. Stage 4
+needs, in contract `jr.logd.v1` (additive fields only):
+
+- **Writer offsets on every append path.** `AppendRequest` gains `writer_id`, `writer_offset`,
+  `node_id` and `final_sha256`, with the same meaning as the HTTP headers. The controller writer
+  and the relay use them too, so a chunk first sent directly and then again through the relay
+  (for example after a lost response) is stored once.
+- **Per-writer state in the manifest**: durable length, node, final digest, "terminated". At
+  most `max_writers_per_build` (default 4096) per build.
+- **Arrival order is the log order.** Each accepted chunk is appended whole to the build's
+  single byte sequence, in arrival order. That is what stock does at the controller, where
+  `FileLogStorage.IndexOutputStream.write` takes the storage's lock for each write.
+- **A per-step index.** The service records the offsets where the node id changes, the same
+  information as stock's `log-index` ("a byte offset, optionally followed by a space and a node
+  id", [`FileLogStorage` javadoc](https://github.com/jenkinsci/workflow-api-plugin/blob/1429.v7a_1b_efb_a_f7c5/src/main/java/org/jenkinsci/plugins/workflow/log/FileLogStorage.java#L62-L63)).
+  `Read` and `Tail` gain an optional `node_id`, and a new `ReadIndex` returns transitions in
+  pages. This also removes the stage-3 limit that per-step logs and HTML come from the stock file.
+- **A failed stream no longer drops other writers' bytes.** Each writer's unflushed bytes are
+  its own; a failure costs only that writer a resend from its durable length.
+- **Build id.** `Open` takes the adapter's random build id (`bid`); a token with another `bid`
+  is refused, so a stale token of a deleted job cannot write into a new job's build of the same
+  name and number.
+
+### Token flow
+
+1. Build starts. `forBuild` chooses stage 4 for the build (service healthy, trusted `kid`
+   listed by `GetInfo`, build not resumed with a stock log) and writes the build's marker file
+   with `bid`, so later `LogStorage.of` calls and reads choose the same storage.
+2. The adapter calls `Open(build, bid)` over mutual TLS.
+3. Each listener that leaves the controller carries a token the adapter signs locally (no
+   service call). Lifetime 15 minutes.
+4. At half its lifetime the agent writer calls `RenewWriteToken` (a `SlaveToMasterCallable`)
+   with its current token. The controller checks its own signature, that the build is running and
+   the log not closed, and returns a fresh token for the same claims.
+5. Build ends: `WorkflowRun` closes the overall listener; the adapter calls `Close`. Writers that
+   never sent `Jr-Final` are reported as unterminated (the agent died or was disconnected).
+
+### Fallback to the controller path
+
+The relay is an exported stream: bytes the agent writes to it go over Remoting to the
+controller, which appends them to `jr-logd` with the same writer id and offsets through gRPC
+(exactly the stage-3 path, including the spill file and replay). The agent writer switches
+when: the service is unreachable or refuses TLS; `401` after one renewal; `413`/`400`; retries
+are exhausted; or the buffer is full. It never switches back for that writer (estimate: simpler,
+and rare enough not to matter; revisit with B3 data). The agent is remembered as "no direct
+route" for 5 minutes. Each switch is counted per build and per agent and shown on the
+configuration page and in the monitor. Nothing is ever dropped silently.
+
+When the spill file would be needed in `ONLY`, it is bounded by a free-disk floor
+(`spillMinFreeDiskMiB`, default 1024) instead of 256 MiB, because there is no stock file to fall
+back on; stock fails in the same way when the controller's disk is full.
+
+### Reads in stage 4
+
+For builds written in stage 4, every read comes from `jr-logd`: whole log, per-step logs, the
+HTML console with the start and end step markers (`LogStorage.startStep`/`endStep`, public
+static methods documented for implementations, placed from `ReadIndex`), and the progressive
+console of running builds through `Tail`. That needs the read-path work listed below first: the
+[stock vs migrated report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-vs-migrated-s.md)
+measured console text p99 3.5× and console HTML p99 1.7× worse than stock through the stage-3
+adapter. Stage 4 is not entered while reads are slower than stock.
+
+### Stages `DIRECT` and `ONLY`
+
+| Stage | Writes | Stock copy | Reads | Way back |
+|---|---|---|---|---|
+| `DIRECT` (4a) | Agents and controller write to `jr-logd`; no stock file during the build | After `Close`, the adapter exports the log into the build directory (`log` and `log-index`, the stock format) in the background and checks the export's length and SHA-256 against `Stat` | `jr-logd` | Lower `mode`: new builds use stage 3; exported builds are complete on disk |
+| `ONLY` (4b) | As `DIRECT` | None | `jr-logd` | Lower `mode` for new builds. Builds made in `ONLY` stay in `jr-logd`; before turning the adapter off, run export (the adapter shows how many builds have no stock copy and offers **Export now**) |
+
+`DIRECT` is the safety step: it exercises export on every build, which is the stage-4 exit gate
+("export to stock tested on a copy of real data") applied continuously, and it keeps a stock
+copy for rollback. It still costs the controller a disk write per build, so the full gain is
+only measured in `ONLY`.
+
+**Entry gate for `DIRECT`:** stage-3 exit gate met; `v2` tokens shipped and the service trusts
+the active key; the read-path work done and console reads no slower than stock on S; the
+golden-corpus and `jr-diff` checks below green; watch mode on (otherwise the gain is only the
+file write; the monitor says so).
+
+**Exit gate `DIRECT` → `ONLY`:** 14 days; 0 writer digest mismatches; 0 export mismatches;
+controller-path share below 5 % of writers (or explained, for example agents excluded by
+network); the B3 benchmark below committed.
+
+**Automatic rollback (one stage down, as in [§10.3](../10-migration-plan.md#automatic-rollback-triggers)):**
+the four existing triggers, plus any writer digest mismatch, any export mismatch (`DIRECT`), any
+unfilled gap at `Close`, and a relay error rate above 1 % over 5 minutes. A high share of
+controller-path writers is shown, not rolled back: it costs speed, not data.
+
+### Test plan
+
+| Level | What | Pass condition |
+|---|---|---|
+| Rust unit and property | A model of several writers with random chunking, resends, lost responses, relays and service restarts (`proptest`, rule R12) | Each writer's bytes stored once, in order, complete; index transitions equal a reference model |
+| Fuzz | `v2` token parser; `Jr-*` header parsing | No panics; nightly CI |
+| Cross-language | Java signs, Rust verifies, shared vectors (test-only key) | Every vector agrees, including expired, wrong `aud`, wrong `bid`, unknown `kid` |
+| Adapter (`JenkinsRule` with real agent JVMs) | Listener serialised to an agent writes directly; service stopped mid-step → relay; token expiry → renewal; controller restart during a step (watch mode) | Log equals the stock log of the same run (below); counters match |
+| Golden corpus | Existing `log-unicode-ansi`, `log-long-lines`, `log-large`, `log-masked-secret`, `log-parallel-steps`, each run in pull and watch mode; new cases to add with the code: agent-direct with relay switch mid-line, two agents in parallel with a `withCredentials` secret, non-UTF-8 agent charset (transcoding runs on the agent in watch mode) | Per-step logs byte-equal to stock in the same mode; overall log an interleaving of whole writer chunks; masked secret never in `jr-logd` storage |
+| `jr-diff` | S workload, stock with watch mode vs `DIRECT`, then vs `ONLY` | No unexplained difference |
+| PCT | `credentials-binding`, `timestamper`, `ansicolor`, `pipeline-graph-view`, `opentelemetry` (installs its own `LogStorageFactory`), `workflow-durable-task-step`, `pipeline-stage-view` | Green, or the same failure on stock |
+| ATH | Pipeline console tests, `withCredentials` masking | Pass |
+| Failure injection (microVMs) | Partition agent ↔ `jr-logd` only; kill `jr-logd` mid-build; key revoked mid-build; agent JVM killed; 5-minute clock skew on an agent | No silent loss; every loss also happens on stock in the same injection, or is reported as unterminated |
+
+### Benchmark scenario and expected results
+
+New runs, all on the baseline machine, with a note that agents share the CPUs with the
+controller and services ([baseline caveat](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md)).
+Run on a separate agent host as well when one is available.
+
+| Run | Measured today (B3, stock, pull mode) | Expected (**estimates**, to be replaced by the report) |
+|---|---|---|
+| B3w: stock with watch mode | Not measured | Similar controller CPU to B3: the bytes still cross Remoting |
+| B3 `DIRECT`, watch mode | – | Controller CPU under 0.4 during the builds (Remoting and `FileLogStorage` gone; masking runs on agents), plus a short export burst after each build |
+| B3 `ONLY`, watch mode | 1.33 CPUs median; console page p99 33.8 ms | Controller CPU under 0.3; console page p99 no worse than 33.8 ms; agent CPU up (TLS, hashing), to be measured |
+| B3 `ONLY`, pull mode | – | Controller CPU about 85 % of B3 (only the `FileLogStorage` share removed; Remoting stays) |
+
+### Work items (jr-logd)
+
+1. Contract: writer fields, `node_id`, `ReadIndex`, `bid` on `Open`; HTTP `POST /v1/append` on
+   `data_listen`; per-writer manifest state; `max_writers_per_build`.
+2. `v2` verification through the shared `[tokens]` module (see
+   [ADR-0007 key management](../adr/0007-agent-direct-writes.md#key-management)).
+3. Read path: per-step reads, HTML markers, `Tail` for running builds; reads no slower than stock.
+4. Adapter: controller writer, agent writer, relay, renewal callable, `DIRECT`/`ONLY`, export,
+   counters, monitor entries, settings (`mode`, `agentDirect`, `agentExcludeLabel`,
+   `spillMinFreeDiskMiB`) in the UI and JCasC.
+5. `jr-logd export` command (service → stock `log`/`log-index`), also used by `DIRECT`.
+
+Milestones shared with `jr-artifacts`: [migration plan §10.4](../10-migration-plan.md#stage-4-agent-direct-writes-planned).
 
 ## Expected gain (to be confirmed in Phase 0)
 
@@ -573,6 +796,8 @@ scoping the stage by folder.
 
 ## Open questions
 
-- Is the per-build gRPC stream from each agent better than HTTP/2 chunked POSTs? Benchmark both.
+- Is the per-build gRPC stream from each agent better than HTTP/2 chunked POSTs? Proposed
+  answer in [ADR-0007](../adr/0007-agent-direct-writes.md): agents use plain HTTP with the JDK client,
+  because gRPC classes would have to be loaded into every agent JVM. B3 measures it.
 - Where do log-index (step boundary) semantics live, in the service or in the adapter?
 - Search: built-in, or export to OpenSearch?

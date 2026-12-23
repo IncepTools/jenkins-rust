@@ -361,8 +361,9 @@ belongs to **stage 4** (Rust only), where it is the point. The code is ready for
 uses only the write token, which `BeginArchive` scopes to one build for 15 minutes and which needs
 no client certificate when the service sets `upload_without_client_cert`. A stage 4 `archive()`
 would call `BeginArchive` on the controller, pass the token to a callable on the agent, and
-`Commit` the returned upload ids on the controller. Whether agents then speak gRPC or upload to
-presigned URLs is the open question below.
+`Commit` the returned upload ids on the controller. How agents upload is designed in
+[Stage 4](#stage-4-agent-direct-writes-planned): HTTPS to the service with the JDK client,
+[ADR-0007](../adr/0007-agent-direct-writes.md) (Proposed).
 
 ### Adapter failure behaviour
 
@@ -399,6 +400,160 @@ comparison thread with a queue of 100 (a comparison that cannot be queued is cou
 - Files another plugin writes into the stock archive directory after verification are not in the
   copy: the stage 3 listing does not show them, although `child()` finds them.
 
+## Stage 4: agent-direct writes (planned)
+
+Status: **design, not built.** Decision record: [ADR-0007](../adr/0007-agent-direct-writes.md)
+(Proposed). Nothing in this section exists in code yet.
+
+**Why.** Artifact transfer through Remoting is the largest controller cost the Phase 0 baseline
+found: in B4 (20 builds × 500 MiB) the controller used 5.69 CPUs (median), 61 % of the profile
+in Remoting, and build-trigger p99 rose to 1,341 ms
+([baseline, bottleneck 1](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md#top-five-bottlenecks)).
+Stages 1 to 3 keep that cost ([Where uploads run](#where-uploads-run)). Stage 4 moves the bytes
+from the agent to `jr-artifacts` without passing through the controller, the same shape
+`artifact-manager-s3` uses with presigned URLs
+([`JCloudsArtifactManager.archive`](https://github.com/jenkinsci/artifact-manager-s3-plugin/blob/fd669e19b3468b71356c1d7dc6415a46e3fb0c53/src/main/java/io/jenkins/plugins/artifact_manager_jclouds/JCloudsArtifactManager.java#L121-L191)).
+
+### `archive()` in stage 4
+
+```text
+controller: archive(workspace, launcher, listener, artifacts)
+  1. agent:      Plan callable ── stat every path: regular file? size, mode, mtime
+  2. controller: BeginArchive(build, bid) over mTLS; sign v2 token
+                 (aud jr-artifacts, op artifacts.upload, lim = {bytes, files})
+  3. agent:      Upload callable ── PUT /v1/uploads per file (HTTPS, JDK client) ──► jr-artifacts
+                 returns path → upload id, size, SHA-256; failed paths
+  4. controller: failed paths only: read through Remoting, gRPC Upload (stage-3 path)
+  5. controller: Commit(build, upload ids) over mTLS
+```
+
+1. **Plan** (a `MasterToSlaveFileCallable`). For each workspace path in `artifacts`: is it a
+   regular file, its size, its permission bits and its modification time. Stock keeps both:
+   `FilePath.readFromTar` sets the file's time from the tar entry and `chmod`s `mode & 0777`
+   (not on Windows) ([`FilePath.java` L3197–L3201](https://github.com/jenkinsci/jenkins/blob/579a6e1b52029e3cbd65b58e292cccb247db590a/core/src/main/java/hudson/FilePath.java#L3197-L3201)).
+   Stage 4 must reproduce them, so the contract gains `mode` and `mtime` per file (below). If any
+   path is a symbolic link or another non-regular file, **that whole `archive()` call** goes to
+   the stock manager, unchanged, and the build is marked as having stock parts, as stage 3 already
+   does for such archives ([Archives the stage 3 view does not serve](#java-adapter-implemented-stages-1-to-3-automatic-rollback)).
+2. **Token.** The adapter calls `BeginArchive` (now with the build id `bid`) and signs a `v2`
+   token with `lim.files` = the number of files and `lim.bytes` = their total size plus a margin
+   (default 10 % + 1 MiB, an estimate) for files still growing. This is the **byte budget**
+   that [security finding 4](#security-review) asks for: the service counts bytes per `jti`
+   across all uploads, committed or not, and refuses more with `413`.
+3. **Upload** (a second `MasterToSlaveFileCallable`, carrying the token, the data URL and the
+   service CA certificate). Up to 4 files at once (default). Each file is one request; the agent
+   hashes while reading and compares with the SHA-256 the service returns. A mismatch is retried
+   once, then the file goes to step 4.
+4. **Controller path for failed files.** The controller opens the file through `FilePath.read()`
+   (Remoting) and sends it with the existing gRPC `Upload`. Only the failed files cost Remoting.
+   Each is counted per build and per agent, never printed to the build log (stock's
+   `StandardArtifactManager.archive` prints nothing, and the console must stay byte-equal).
+5. **Commit** as today (steps of 10,000 uploads). If a file fails on both paths, `archive()`
+   throws `IOException`, as stock does when a transfer fails, and commits nothing for that call.
+   Stock may leave some files of a failed call in `archive/`; stage 4 shows none. This is a
+   difference to document or remove ([open questions](#open-questions)).
+
+`stash`/`unstash` stay stock in stage 4 (the adapter does not implement `StashManager`).
+
+### Data endpoint: `PUT /v1/uploads`
+
+On a new HTTP port, `data_listen` (default `127.0.0.1:7422`; TLS required off loopback).
+
+| Request header | Meaning |
+|---|---|
+| `Authorization: Bearer v2....` | Checked first, before the body is read or a permit is taken |
+| `Jr-Path` | Archive path, percent-encoded UTF-8; validated like `ArtifactPath` |
+| `Jr-Mode`, `Jr-Mtime` | Permission bits (octal, `& 0777`) and modification time in milliseconds, from the plan |
+| `Content-Length` | Required; at most the per-file limit (8 GiB) and within the token's remaining budget |
+| Body | The file's bytes |
+
+| Response | When |
+|---|---|
+| `201` with `{"upload_id", "size", "sha256"}` | Stored as an uncommitted upload (chunks, then `meta.json`, as today) |
+| `401` | Token missing, bad, expired, wrong `aud`/`op`/`bid`, untrusted `kid` |
+| `413` | File or budget limit |
+| `400` | Bad path or headers |
+| `429`, `503` with `Retry-After` | Too many uploads, storage unavailable |
+
+Error bodies are short fixed texts: no storage paths, no internal errors (closes the
+agent-facing part of [finding 7](#security-review)). There is no read, list or delete on this
+port.
+
+**Contract additions** (`jr.artifacts.v1`, additive): `bid` on `BeginArchive`; `mode` and
+`mtime_millis` on uploads and in the manifest (`format: 2`, read by the same code that reads
+`format: 1`); per-`jti` byte accounting; `GetInfo` lists trusted `kid`s.
+
+### Reads in stage 4
+
+Builds archived in stage 4 are served from `jr-artifacts` by the stage-3 view, with names,
+sizes, modes and times from the manifest instead of the stock archive. Zip downloads keep the
+stage-3 method (the same `ZipArchiver` entries), with the scan done over the manifest. Whether
+the zip stays byte-equal to stock depends on reproducing the stock directory scan order without
+a directory to scan; this needs a golden case before `ONLY`. The stock-vs-migrated report measured
+artifact download p50 5.5× slower than stock through the stage-3 view
+([report](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-vs-migrated-s.md)):
+that must be fixed before `DIRECT`, because `ONLY` builds have no stock archive to fall back on.
+`toExternalURL()` stays `null` (downloads are proxied); signed download redirects are a separate
+decision.
+
+### Stages `DIRECT` and `ONLY`
+
+| Stage | `archive()` | Stock copy | `root()` | Way back |
+|---|---|---|---|---|
+| `DIRECT` (4a) | Agent-direct as above | After `Commit`, the adapter exports the call's files from `jr-artifacts` into `builds/<n>/archive/` in the background (with mode and time), checks each SHA-256, and records the result in `jr-artifacts.properties` | `jr-artifacts`; stock archive after an error once the export finished | Lower `mode`; exported builds are complete on disk |
+| `ONLY` (4b) | As `DIRECT` | None | `jr-artifacts` only | Lower `mode` for new builds; `ONLY` builds stay in `jr-artifacts`; export before turning the adapter off (the adapter lists them and offers **Export now**) |
+
+`DIRECT` costs the controller a disk write and a download from the service per archived byte,
+but no Remoting; the full gain is measured in `ONLY`.
+
+**Entry gate for `DIRECT`:** stage-3 exit gate met; `v2` tokens shipped and trusted; per-token
+budgets and the sanitised errors shipped; download no slower than stock on S; the tests below
+green.
+
+**Exit gate `DIRECT` → `ONLY`:** 14 days; 0 export or hash mismatches; controller-path share
+below 5 % of files (or explained); zip downloads byte-equal in the golden corpus; the B4
+benchmark below committed.
+
+**Automatic rollback (one stage down):** the four existing triggers, plus any SHA-256 mismatch
+the agent or the export finds, and a controller-path error rate above 1 % over 5 minutes. A high
+controller-path share is shown, not rolled back.
+
+### Test plan
+
+| Level | What | Pass condition |
+|---|---|---|
+| Rust unit and property | Budget accounting under concurrent uploads, resends and expiry; path and header validation | Budget never exceeded; no upload visible before `Commit` |
+| Fuzz | `v2` token parser, `Jr-*` header parsing | No panics; nightly CI |
+| Adapter (`JenkinsRule` with real agent JVMs) | Direct upload; service unreachable from the agent → controller path; budget exceeded by a growing file → controller path; token renewal during a long upload; `archive()` twice for the same path | `Run.getArtifacts()`, `/artifact/` bytes, modes and times equal stock |
+| Golden corpus | Existing `artifact-edge-names`, `artifact-empty-and-huge`, `artifact-symlinks`, `artifact-stash-unstash`; new cases to add with the code: mode and time round trip, zip byte equality without a stock archive, failed transfer mid-call | Byte and listing equality with stock; symlinks take the stock path |
+| `jr-diff` | S workload with artifacts, stock vs `DIRECT`, then vs `ONLY` | No unexplained difference |
+| PCT | `copyartifact`, `pipeline-utility-steps`, `workflow-basic-steps`, `pipeline-graph-view`, `artifact-manager-s3` installed but not selected | Green, or the same failure on stock |
+| ATH | `ArtifactArchiver` and fingerprint tests | Pass |
+| Failure injection (microVMs) | Partition agent ↔ `jr-artifacts`; kill the service mid-upload; key revoked; disk full on the service | `archive()` either succeeds with every byte or fails as stock does; nothing committed half |
+
+### Benchmark scenario and expected results
+
+| Run | Measured today (B4, stock) | Expected (**estimates**, to be replaced by the report) |
+|---|---|---|
+| B4 `DIRECT` | 5.69 CPUs median; archive p50 74.2 s; trigger p99 1,341 ms | Controller CPU well below stock but not near zero: it still writes 10 GiB to disk and reads it from the service (no Remoting); trigger p99 lower than stock |
+| B4 `ONLY` | as above | Controller CPU under 0.5 during the run; trigger p99 under 50 ms; archive time set by `jr-artifacts` ingest (SHA-256 and chunk writes), expected at or below 74.2 s on the same VM |
+
+Agents share the VM's CPUs with the controller and the services in the baseline, so the B4 runs
+also report agent and service CPU, and are repeated with agents on another host when one is
+available.
+
+### Work items (jr-artifacts)
+
+1. `PUT /v1/uploads` on `data_listen`; per-`jti` byte and file budgets; sanitised errors.
+2. Contract: `bid`, `mode`, `mtime_millis`, manifest `format: 2`; `v2` verification through the
+   shared `[tokens]` module.
+3. Read path: download speed at least stock's; zip from the manifest with stock-equal bytes.
+4. Adapter: plan and upload callables (JDK classes only), controller path, renewal callable,
+   `DIRECT` export, `ONLY`, counters, monitor entries, settings in the UI and JCasC.
+5. `jr-artifacts export` command (service → stock `archive/`), also used by `DIRECT`.
+
+Milestones shared with `jr-logd`: [migration plan §10.4](../10-migration-plan.md#stage-4-agent-direct-writes-planned).
+
 ## Security review
 
 Date: 2026-12-20. Scope: the service (`crates/jr-artifacts`) and the adapter
@@ -424,7 +579,7 @@ Findings:
 | 1 | High | **A renamed job's build could be served another job's artifacts.** Copies are stored under the job name recorded at the first copy. After a rename, a new job with the old name copies its build #n under the same name and number, replacing the copy. Stage 3 then served the renamed job's build #n with the new job's file names and bytes (to users who may hold `Run.ARTIFACTS` on one job only, and as wrong bytes for a release download), and stage 2 read it back as a mismatch | **Fixed:** stages 2 and 3 use a copy only while `CopyState.isFor(build)` (the recorded job name and number are the build's current ones); otherwise the stock archive. Test `renamedJobIsNotServedAnotherJobsCopy` |
 | 2 | Medium | **`Upload` took its permit before checking the write token.** It is the one call open without a client certificate (`upload_without_client_cert`). A client with no token could open 64 streams, send nothing, and hold every permit for the 300 s idle timeout, so every real upload failed with `RESOURCE_EXHAUSTED`, repeatedly | **Fixed:** the header and token are checked first; waiting for a header holds no permit and no buffer. Test `upload_without_token_holds_no_upload_permit` |
 | 3 | Low | TLS without `client_ca_file` started quietly (an `info` line), although then any client that reaches the port can get write tokens, read and delete artifacts | **Fixed:** a startup warning, as in jr-fingerprints. Test `tls_without_client_certificates_warns` |
-| 4 | Medium (stage 4) | **No byte budget for uncommitted uploads.** A token holder can upload any number of files of up to 8 GiB each for the token's lifetime; they use disk until the upload collector's TTL (24 h). In stages 1 to 3 only the controller holds tokens | **Open:** a per-token or per-build budget, decided before agents get tokens (stage 4) |
+| 4 | Medium (stage 4) | **No byte budget for uncommitted uploads.** A token holder can upload any number of files of up to 8 GiB each for the token's lifetime; they use disk until the upload collector's TTL (24 h). In stages 1 to 3 only the controller holds tokens | **Open; designed:** a per-token byte and file budget (`lim` claim), [Stage 4](#stage-4-agent-direct-writes-planned) |
 | 5 | Low | **Manifest size is bounded by file count, not bytes.** 100 000 files with 4096-byte paths make a manifest of about 420 MB, and every `Stat`, `List` and `Read` parses all of it; a job that archives that many long paths can push the service towards running out of memory under stage 3 browsing | **Open:** a `max_manifest_bytes` limit, or the listing index (see [Not yet done](#not-yet-done)); the default is an owner decision |
 | 6 | Low | After a rename, deleting the renamed build deletes the copy a new job with the old name may now own. That build then falls back to the stock archive, and in stage 2 its read-back counts as a mismatch (a needless rollback) | **Open:** needs a key that survives renames (for example a random id in the state file); a contract decision |
 | 7 | Low | Storage errors reach the caller in the gRPC status (for example `I/O error on <absolute path>`). Callers are the controller (mutual TLS) or a token holder | Accepted for stages 1 to 3; revisit with agent uploads |
@@ -466,13 +621,17 @@ in priority. That decision gets recorded in an ADR.
 - Service down: `archiveArtifacts` fails with a clear error, or falls back to stock if the admin
   chose "fallback to controller" (off by default for large artifacts).
 - Backend errors are reported in the build log, never as silent loss.
+- Stage 4 (planned): an agent that cannot reach the service uploads through the controller
+  instead; see [Stage 4](#stage-4-agent-direct-writes-planned).
 
 ## Open questions
 
 - Do we implement `StashManager` in the first release or after? (Not in the first adapter.)
 - Proxy downloads through `jr-artifacts`, or always redirect to the backend? (Security trade-off.)
   The adapter proxies today; `toExternalURL()` returns `null`.
-- **Presigned URLs** for agent uploads and browser downloads: not implemented, and not decided.
-  They need a new RPC in `jr.artifacts.v1` (for example `PrepareUpload`/`PrepareDownload`), a
-  decision on who may receive a URL (Jenkins checks permission before issuing it), and an expiry
-  short enough that a leaked URL does little harm. Decide before stage 4.
+- **Presigned URLs** for agent uploads and browser downloads: not implemented. For agent
+  uploads, [ADR-0007](../adr/0007-agent-direct-writes.md) proposes uploads to the service first
+  and presigned object-store URLs only if service bandwidth becomes the limit. Browser download
+  redirects (`toExternalURL()`) are still undecided.
+- **A failed `archive()` call in stage 4** commits none of its files, while stock may leave some
+  in `archive/`. Document it as an allowed difference, or copy stock's partial result? Owner decision.

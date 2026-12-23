@@ -85,6 +85,11 @@ Baseline  ──►  Shadow      ──►  Dual-write   ──►  Rust primary
 | **3. Rust primary** | Rust (stock kept as fallback copy, configurable) | Rust, falling back to stock on error | Users get Rust performance; safety net remains | 14 days, error budget met, no rollback |
 | **4. Rust only** | Rust | Rust; stock only for builds made before migration | The full gain (no double writes) | Export to stock tested on a copy of real data |
 
+For `jr-logd` and `jr-artifacts`, stage 4 is where **agents write to the service directly** and
+is split in two: `DIRECT` (4a), where the adapter still exports a stock copy of every build in
+the background, and `ONLY` (4b), with no stock copy. See
+[§10.4, stage 4](#stage-4-agent-direct-writes-planned).
+
 ### Automatic rollback triggers
 
 The adapter drops back **one stage** by itself, and raises an admin monitor, when any of these
@@ -147,7 +152,8 @@ As built (the [operator guide](user-guide/README.md#migration-stages) has the de
 
 - Two settings per adapter, in **Manage Jenkins** and in JCasC: `enabled` (off is stage 0, stock
   behaviour) and `mode`, a named stage (`SHADOW`, `VERIFY`, `PRIMARY`; for `jr-events`
-  `OBSERVE`, `DELIVER`, `NATIVE`). Stage 4 has no setting yet.
+  `OBSERVE`, `DELIVER`, `NATIVE`). Stage 4 has no setting yet; `DIRECT` and `ONLY` are planned
+  for `jr-logd` and `jr-artifacts` ([§10.4](#stage-4-agent-direct-writes-planned)).
 - A stage applies to the whole controller. Scoping a stage to one folder, so one team's jobs
   migrate first, is planned and not built.
 - Automatic rollbacks are written to the Jenkins system log and kept until **Reset after review**.
@@ -193,6 +199,45 @@ configured storage on load. So the adapter is not the configured storage in stag
 copies each stock save in the background (through a `SaveableListener`) and a daily sync compares
 and backfills. Stage 3 starts when an admin selects `jrFingerprintStorage`; from then on there is
 no automatic way back. Details: [jr-fingerprints adapter](components/fingerprints.md#adapter).
+
+### Stage 4: agent-direct writes (planned)
+
+Status: **design, not built**, in [ADR-0007](adr/0007-agent-direct-writes.md) (Proposed),
+[jr-logd stage 4](components/logd.md#stage-4-agent-direct-writes-planned) and
+[jr-artifacts stage 4](components/artifacts.md#stage-4-agent-direct-writes-planned).
+
+The Phase 0 baseline showed that the two largest stock costs are bytes crossing Remoting to the
+controller (artifacts in B4, logs in B3), and that stages 1 to 3 cannot remove them, because the
+stock copy still arrives first ([baseline](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/baseline-2.595.md#what-this-means-for-the-phase-1-components)).
+Stage 4 for these two components therefore means agents writing to the services themselves:
+
+- **How:** HTTPS from the agent JVM with the JDK HTTP client, to a data port on each service;
+  no gRPC classes on agents.
+- **Authority:** the controller. It signs an Ed25519 token for one build, one operation and
+  one service (15 minutes, renewable only while the build runs). It still commits artifacts and
+  closes logs over mutual TLS. Services make no access decision.
+- **Failure:** every failure falls back to the stage-3 path through the controller, counted and
+  shown, never silent.
+- **Logs need a stock setting:** `sh`/`bat` output reaches an agent-side listener only with
+  durable-task watch mode (`DurableTaskStep.USE_WATCHING=true`), which is off by default upstream.
+  The adapter never sets it; equivalence is always measured with the same setting on both sides.
+- **Two steps:** `DIRECT` keeps exporting a stock copy of every build (rollback stays free, and
+  export is tested on every build); `ONLY` stops it and gives the full gain.
+
+Milestones (durations are **estimates**; each milestone is its own set of pull requests):
+
+| Milestone | Content | Depends on | Estimate |
+|---|---|---|---|
+| S4-M0 | Measure B3 with watch mode on stock (B3w); survey agent reachability on early-adopter controllers; owner answers to the [ADR-0007 open questions](adr/0007-agent-direct-writes.md#open-questions-for-the-owner) | – | 1 week |
+| S4-M1 | Ed25519 `v2` tokens: Rust verifier and `[tokens]` config in `jr-common`, `GetInfo` trusted `kid`s, signing and key management in `jr-common-adapter` (UI and JCasC), rotation, cross-language vectors, fuzz target. Controller paths move to `v2`; `v1` kept one release | ADR-0007 accepted | 3 weeks |
+| S4-M2 | Read paths at least as fast as stock (console text and HTML, downloads); `jr-logd` per-step index, `ReadIndex`, `Tail` for running builds; `mode`/`mtime` in `jr-artifacts`; both `export` commands | Stock-vs-migrated fixes | 4 weeks |
+| S4-M3 | `jr-logd` multi-writer contract and `POST /v1/append`; adapter controller writer, agent writer, relay, renewal; `DIRECT` for logs behind a setting | S4-M1, S4-M2 | 4 weeks |
+| S4-M4 | `jr-artifacts` `PUT /v1/uploads`, budgets, sanitised errors; plan and upload callables, controller path; `DIRECT` for artifacts | S4-M1, S4-M2 | 3 weeks |
+| S4-M5 | Golden corpus cases, `jr-diff` on S (stock with watch mode vs `DIRECT`), PCT, ATH, failure injection in microVMs; B3 and B4 reports for `DIRECT`; security review by two maintainers | S4-M3, S4-M4 | 3 weeks |
+| S4-M6 | `ONLY` for both; B3 and B4 reports for `ONLY`; export tested on a copy of real data (the §10.3 exit gate); operator guide | S4-M5 and 14 days of `DIRECT` on test controllers | 2 weeks + soak |
+
+Roadmap placement: M6–M8, "Phase 1 components reach Stage 4 with early adopters"
+([§10.8](#108-mapping-to-the-roadmap)).
 
 ---
 

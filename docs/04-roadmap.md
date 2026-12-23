@@ -159,6 +159,9 @@ extensions, a single `server`/`worker`/`lint` binary). Each module grows from a 
 
 The stage-by-stage migration of each component (shadow → dual-write → Rust primary → Rust only)
 is in the [Migration plan](10-migration-plan.md#108-mapping-to-the-roadmap).
+For `jr-logd` and `jr-artifacts`, Stage 4 needs agents to write to the services directly; it
+has its own milestones, S4-M0 to S4-M6, within M6–M8
+([migration plan, stage 4](10-migration-plan.md#stage-4-agent-direct-writes-planned)).
 
 ## 4.6a MicroVM track (runs in parallel)
 
@@ -207,6 +210,7 @@ stock behaviour when off, golden-corpus cases, upstream tests listed, security c
 | Scope creep toward a full CI/CD rewrite | Medium | High | [ADR-0004](adr/0004-native-feature-scope.md): platform replacements only inside the gated Phase 3 |
 | Upstream adds a similar feature | Low–Medium | Medium | Watch JEPs and SIG notes; contribute to theirs instead |
 | Adapter bugs break builds | Medium | High | Fallbacks, opt-in, PCT/ATH, canary on test controllers |
+| Agent-direct writes give less than planned: agents cannot reach the services, or operators keep durable-task watch mode off | Medium | High | Fallback through the controller with counters that show the share; S4-M0 measures B3 with watch mode and surveys agent reachability before the build-out ([ADR-0007](adr/0007-agent-direct-writes.md)) |
 | Operating extra services is a burden for admins | Medium | Medium | Single binaries, Helm chart, good health reporting |
 | Contributor time runs out | High | Medium | Small independent components; each one useful on its own |
 | Trademark or naming issues | Low | Medium | Follow trademark guidelines; neutral `jr-` names |
