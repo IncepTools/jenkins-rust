@@ -403,3 +403,46 @@ async fn corrupted_chunk_ends_read_with_data_loss() {
     // Only the verified first chunk was sent.
     assert_eq!(got, b"01234567");
 }
+
+/// Regression test for the constant ~45 ms p99 step on artifact downloads (2026-12-20
+/// stock-versus-migrated comparison, B5 ARTGET): the gRPC port accepted connections with Nagle's
+/// algorithm on, because tonic ignores its `tcp_nodelay` option for
+/// `serve_with_incoming_shutdown`. The last small write of an answer (the trailers) then waited
+/// for the client's delayed TCP acknowledgement, up to 40 ms on Linux.
+#[tokio::test]
+async fn answers_are_not_held_back_by_nagle() {
+    let mut c = start(MemoryStore::new()).await;
+    let t = token(&mut c, 4).await;
+    let up = upload(&mut c, messages(&t, "f", b"0123456789", None))
+        .await
+        .unwrap();
+    c.commit(pb::CommitRequest {
+        build: build(4),
+        upload_ids: vec![up.upload_id],
+    })
+    .await
+    .unwrap();
+    let mut stats = Vec::new();
+    let mut reads = Vec::new();
+    for _ in 0..41 {
+        let started = std::time::Instant::now();
+        c.stat(pb::StatRequest {
+            build: build(4),
+            path: "f".into(),
+        })
+        .await
+        .unwrap();
+        stats.push(started.elapsed());
+        let started = std::time::Instant::now();
+        assert_eq!(read_all(&mut c, 4, "f", 0, 0).await, b"0123456789");
+        reads.push(started.elapsed());
+    }
+    for (what, mut times) in [("Stat", stats), ("Read", reads)] {
+        times.sort();
+        let median = times[times.len() / 2];
+        assert!(
+            median < std::time::Duration::from_millis(8),
+            "median {what} round trip {median:?}: answers wait for delayed TCP acknowledgements"
+        );
+    }
+}
