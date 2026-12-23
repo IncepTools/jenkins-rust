@@ -71,7 +71,11 @@ public abstract class ServiceConnection {
 
     private final ServiceCallMonitor calls = new ServiceCallMonitor(this::nanoTime);
 
-    /** Records the outcome and duration of each call. */
+    /**
+     * Records the outcome of each call and its latency sample: the whole call for
+     * {@link CallKind#CONTROL}, the time to the first response message for {@link CallKind#BULK}
+     * (the whole call if no message came).
+     */
     private final ClientInterceptor callRecorder = new ClientInterceptor() {
         @Override
         public <Q, R> ClientCall<Q, R> interceptCall(MethodDescriptor<Q, R> method, CallOptions options, Channel next) {
@@ -80,10 +84,22 @@ public abstract class ServiceConnection {
                 public void start(Listener<R> listener, Metadata headers) {
                     long started = calls.nanoTime();
                     super.start(new ForwardingClientCallListener.SimpleForwardingClientCallListener<R>(listener) {
+                        // Written and read on the call's serialized listener executor.
+                        private long firstMessage = -1;
+
+                        @Override
+                        public void onMessage(R message) {
+                            if (firstMessage < 0) {
+                                firstMessage = calls.nanoTime() - started;
+                            }
+                            super.onMessage(message);
+                        }
+
                         @Override
                         public void onClose(Status status, Metadata trailers) {
                             try {
-                                recordCall(method, status, calls.nanoTime() - started);
+                                long total = calls.nanoTime() - started;
+                                recordCall(method, status, total, firstMessage < 0 ? total : firstMessage);
                             } finally {
                                 super.onClose(status, trailers);
                             }
@@ -126,15 +142,29 @@ public abstract class ServiceConnection {
     }
 
     /**
-     * Whether a call's duration is a p99 latency sample. Default: every unary call. Streams last as
-     * long as their data, so they are never samples; an adapter excludes unary calls whose time
-     * grows with the amount of data, too.
+     * Whether a call's duration is a {@link CallKind#CONTROL} p99 latency sample. Default: every
+     * unary call. Only used by the default {@link #callKind}; prefer overriding that.
      *
      * @param method the called method
-     * @return whether to time it
+     * @return whether to time it as a control call
      */
     protected boolean isLatencyMeasured(@NonNull MethodDescriptor<?, ?> method) {
         return method.getType() == MethodDescriptor.MethodType.UNARY;
+    }
+
+    /**
+     * How a call's time is judged by the p99 trigger. Default: unary calls are
+     * {@link CallKind#CONTROL} (as {@link #isLatencyMeasured} says), everything else
+     * {@link CallKind#UNTIMED}. A stream is never timed by default, because a stream may wait for
+     * new data ({@code Tail}, {@code Subscribe}). An adapter returns {@link CallKind#BULK} for its
+     * data reads (a unary read of one page, or a stream of chunks that starts at once), and
+     * {@link CallKind#UNTIMED} for unary calls whose time grows with the data it sends.
+     *
+     * @param method the called method
+     * @return the kind
+     */
+    protected @NonNull CallKind callKind(@NonNull MethodDescriptor<?, ?> method) {
+        return isLatencyMeasured(method) ? CallKind.CONTROL : CallKind.UNTIMED;
     }
 
     /**
@@ -164,7 +194,7 @@ public abstract class ServiceConnection {
         }
     }
 
-    private void recordCall(MethodDescriptor<?, ?> method, Status status, long durationNanos) {
+    private void recordCall(MethodDescriptor<?, ?> method, Status status, long durationNanos, long firstMessageNanos) {
         try {
             ServiceCallMonitor.Settings s = configuration().serviceTriggerSettings();
             boolean failed = isServiceError(status.getCode());
@@ -172,9 +202,10 @@ public abstract class ServiceConnection {
                 calls.recordUnimplemented(serviceName() + " does not implement " + method.getFullMethodName()
                         + " (older than the adapter)");
             }
+            CallKind kind = callKind(method);
             calls.recordCall(s, failed, failed ? method.getBareMethodName() + ": " + status.getCode()
                     + (status.getDescription() == null ? "" : " " + status.getDescription()) : null,
-                    !failed && isLatencyMeasured(method), durationNanos);
+                    kind, kind == CallKind.BULK ? firstMessageNanos : durationNanos);
         } catch (RuntimeException e) {
             // Never let bookkeeping break a call (for example while Jenkins shuts down).
             logger().log(Level.FINE, "could not record a call", e);

@@ -44,11 +44,20 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
     /** ...over 5 minutes. */
     public static final int DEFAULT_ERROR_RATE_WINDOW_MINUTES = 5;
     /**
-     * p99 budget of one control-plane call, in milliseconds: the initial per-service budget of
-     * docs/10-migration-plan.md §10.7 ("p99 control-plane call under 5 ms on the same host"), an
-     * estimate to be replaced by Phase 0 numbers. There is no budget per stage or per component yet.
+     * p99 budget of one control-plane call ({@link CallKind#CONTROL}), measured in the adapter, in
+     * milliseconds. Chosen from adapter-side measurements, not the service's own time: see
+     * docs/10-migration-plan.md §10.3 "Latency budgets". It was 5 until the 2026-12-20 comparison
+     * showed the adapter's time under load does not fit that; {@link #load()} moves a saved 5 to it.
      */
-    public static final long DEFAULT_LATENCY_BUDGET_MILLIS = 5;
+    public static final long DEFAULT_LATENCY_BUDGET_MILLIS = 10;
+    /** The control budget's default before it was measured; a saved value equal to it is upgraded. */
+    static final long PREVIOUS_DEFAULT_LATENCY_BUDGET_MILLIS = 5;
+    /**
+     * p99 budget of a bulk read's time to its first message ({@link CallKind#BULK}, one page or
+     * chunk of at most 1 MiB), measured in the adapter, in milliseconds. See
+     * docs/10-migration-plan.md §10.3 "Latency budgets".
+     */
+    public static final long DEFAULT_BULK_LATENCY_BUDGET_MILLIS = 25;
     /** §10.3: roll back when p99 is more than 2× the budget... */
     public static final double DEFAULT_LATENCY_BUDGET_MULTIPLIER = 2.0;
     /** ...over 15 minutes. */
@@ -75,6 +84,12 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
     private double errorRateThresholdPercent = DEFAULT_ERROR_RATE_THRESHOLD_PERCENT;
     private int errorRateWindowMinutes = DEFAULT_ERROR_RATE_WINDOW_MINUTES;
     private long latencyBudgetMillis = DEFAULT_LATENCY_BUDGET_MILLIS;
+    private long bulkLatencyBudgetMillis = DEFAULT_BULK_LATENCY_BUDGET_MILLIS;
+    /**
+     * Version of the saved trigger defaults: 0 in files written before the budgets were measured
+     * (absent from them), {@link #TRIGGER_DEFAULTS_VERSION} after {@link #load()}. Not a JCasC key.
+     */
+    private int triggerDefaultsVersion;
     private double latencyBudgetMultiplier = DEFAULT_LATENCY_BUDGET_MULTIPLIER;
     private int latencyWindowMinutes = DEFAULT_LATENCY_WINDOW_MINUTES;
     private int minCallsForServiceRates = DEFAULT_MIN_CALLS_FOR_SERVICE_RATES;
@@ -218,7 +233,7 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
         save();
     }
 
-    /** @return the p99 budget of one control-plane call, in milliseconds. Default 5. */
+    /** @return the p99 budget of one control-plane call, in milliseconds. Default 10. */
     public long getLatencyBudgetMillis() {
         return latencyBudgetMillis <= 0 ? DEFAULT_LATENCY_BUDGET_MILLIS
                 : Math.min(latencyBudgetMillis, MAX_LATENCY_BUDGET_MILLIS);
@@ -231,7 +246,24 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
         save();
     }
 
-    /** @return how many times the budget p99 may reach before the adapter rolls back. Default 2. */
+    /**
+     * @return the p99 budget of a bulk read's time to its first message (one page or chunk), in
+     *     milliseconds. Default 25.
+     */
+    public long getBulkLatencyBudgetMillis() {
+        return bulkLatencyBudgetMillis <= 0 ? DEFAULT_BULK_LATENCY_BUDGET_MILLIS
+                : Math.min(bulkLatencyBudgetMillis, MAX_LATENCY_BUDGET_MILLIS);
+    }
+
+    /** @param value the bulk-read p99 budget, 1 to 60000 ms; 0 or less means the default */
+    @DataBoundSetter
+    public void setBulkLatencyBudgetMillis(long value) {
+        this.bulkLatencyBudgetMillis = value <= 0 ? DEFAULT_BULK_LATENCY_BUDGET_MILLIS
+                : Math.min(value, MAX_LATENCY_BUDGET_MILLIS);
+        save();
+    }
+
+    /** @return how many times its budget a kind's p99 may reach before the adapter rolls back. Default 2. */
     public double getLatencyBudgetMultiplier() {
         return clampMultiplier(latencyBudgetMultiplier);
     }
@@ -271,7 +303,27 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
     public @NonNull ServiceCallMonitor.Settings serviceTriggerSettings() {
         return new ServiceCallMonitor.Settings(getErrorRateThresholdPercent(), getErrorRateWindowMinutes(),
                 getLatencyBudgetMillis(), getLatencyBudgetMultiplier(), getLatencyWindowMinutes(),
-                getMinCallsForServiceRates());
+                getMinCallsForServiceRates(), getBulkLatencyBudgetMillis());
+    }
+
+    /** The current {@link #triggerDefaultsVersion}. */
+    static final int TRIGGER_DEFAULTS_VERSION = 1;
+
+    /**
+     * Loads the saved configuration, then upgrades defaults that were never measured: a file
+     * written before {@link #TRIGGER_DEFAULTS_VERSION} 1 that holds the old control budget default
+     * ({@value #PREVIOUS_DEFAULT_LATENCY_BUDGET_MILLIS} ms) gets the measured default. Any other
+     * saved value is an administrator's choice and is kept. Nothing is written until the next save.
+     */
+    @Override
+    public synchronized void load() {
+        super.load();
+        if (triggerDefaultsVersion < TRIGGER_DEFAULTS_VERSION) {
+            if (latencyBudgetMillis == PREVIOUS_DEFAULT_LATENCY_BUDGET_MILLIS) {
+                latencyBudgetMillis = DEFAULT_LATENCY_BUDGET_MILLIS;
+            }
+            triggerDefaultsVersion = TRIGGER_DEFAULTS_VERSION;
+        }
     }
 
     /** @return the service trigger windows' counts, for the configuration page */
@@ -496,6 +548,17 @@ public abstract class AbstractServiceConfiguration extends GlobalConfiguration {
      */
     @POST
     public FormValidation doCheckLatencyBudgetMillis(@QueryParameter String value) {
+        return checkNumber(value, 1, MAX_LATENCY_BUDGET_MILLIS, true);
+    }
+
+    /**
+     * Form validation for the bulk-read latency budget.
+     *
+     * @param value the value
+     * @return the result
+     */
+    @POST
+    public FormValidation doCheckBulkLatencyBudgetMillis(@QueryParameter String value) {
         return checkNumber(value, 1, MAX_LATENCY_BUDGET_MILLIS, true);
     }
 

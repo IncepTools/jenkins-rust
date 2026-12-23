@@ -1,12 +1,13 @@
 address: "localhost:7411"
 allowPlaintext: true
 autoRollback: false
+bulkLatencyBudgetMillis: 25
 deadlineSeconds: 7
 enabled: true
 errorRateThresholdPercent: "1.0"
 errorRateWindowMinutes: 5
 incompleteThresholdPercent: "2.5"
-latencyBudgetMillis: 5
+latencyBudgetMillis: 10
 latencyBudgetMultiplier: "2.0"
 latencyWindowMinutes: 15
 minBuildsForRates: 50

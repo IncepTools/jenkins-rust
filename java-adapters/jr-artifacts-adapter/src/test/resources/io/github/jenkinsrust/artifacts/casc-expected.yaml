@@ -1,6 +1,7 @@
 address: "localhost:7421"
 allowPlaintext: true
 autoRollback: false
+bulkLatencyBudgetMillis: 25
 deadlineSeconds: 7
 enabled: true
 errorRateThresholdPercent: "0.5"

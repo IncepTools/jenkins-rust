@@ -3,6 +3,7 @@ package io.github.jenkinsrust.logd;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.jenkinsrust.common.AbstractServiceConfiguration;
 import io.jenkins.plugins.casc.misc.ConfiguredWithCode;
 import io.jenkins.plugins.casc.misc.JenkinsConfiguredWithCodeRule;
 import io.jenkins.plugins.casc.misc.junit.jupiter.WithJenkinsConfiguredWithCode;
@@ -34,7 +35,7 @@ class ConfigurationCompatibilityTest {
     /** Settings added after 0.0.0, with their defaults (docs/10-migration-plan.md §10.3). */
     private static final Set<String> SERVICE_TRIGGER_ELEMENTS = Set.of("errorRateThresholdPercent",
             "errorRateWindowMinutes", "latencyBudgetMillis", "latencyBudgetMultiplier", "latencyWindowMinutes",
-            "minCallsForServiceRates");
+            "minCallsForServiceRates", "bulkLatencyBudgetMillis", "triggerDefaultsVersion");
 
     private static final Pattern ELEMENT = Pattern.compile("^\\s*<([A-Za-z][A-Za-z0-9.]*)>", Pattern.MULTILINE);
 
@@ -98,7 +99,39 @@ class ConfigurationCompatibilityTest {
         m.put("latencyBudgetMultiplier", c.getLatencyBudgetMultiplier());
         m.put("latencyWindowMinutes", c.getLatencyWindowMinutes());
         m.put("minCallsForServiceRates", c.getMinCallsForServiceRates());
+        m.put("bulkLatencyBudgetMillis", c.getBulkLatencyBudgetMillis());
         return m;
+    }
+
+    /**
+     * The control-call budget's default was 5 ms before it was measured, and every saved file
+     * holds the value. Loading a file without {@code triggerDefaultsVersion} moves a saved 5 to the
+     * measured default and keeps any other value; a file written after the change keeps even 5.
+     */
+    @Test
+    void unmeasuredLatencyDefaultIsUpgradedOnLoadAndChoicesAreKept(JenkinsConfiguredWithCodeRule r) throws Exception {
+        File file = new File(r.jenkins.getRootDir(), PERSISTED_NAME + ".xml");
+
+        Files.writeString(file.toPath(), savedXml("<latencyBudgetMillis>5</latencyBudgetMillis>"), StandardCharsets.UTF_8);
+        JrLogdConfiguration old = new JrLogdConfiguration();
+        assertEquals(AbstractServiceConfiguration.DEFAULT_LATENCY_BUDGET_MILLIS, old.getLatencyBudgetMillis());
+        assertEquals(AbstractServiceConfiguration.DEFAULT_BULK_LATENCY_BUDGET_MILLIS, old.getBulkLatencyBudgetMillis());
+        assertEquals(10, old.getLatencyBudgetMillis(), "the measured default (docs/10-migration-plan.md §10.3)");
+
+        Files.writeString(file.toPath(), savedXml("<latencyBudgetMillis>7</latencyBudgetMillis>"), StandardCharsets.UTF_8);
+        assertEquals(7, new JrLogdConfiguration().getLatencyBudgetMillis(), "an administrator's value is kept");
+
+        // Once saved by this version, 5 is a choice like any other.
+        JrLogdConfiguration chosen = new JrLogdConfiguration();
+        chosen.setLatencyBudgetMillis(5);
+        String resaved = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+        assertTrue(resaved.contains("<triggerDefaultsVersion>1</triggerDefaultsVersion>"), resaved);
+        assertEquals(5, new JrLogdConfiguration().getLatencyBudgetMillis());
+    }
+
+    private static String savedXml(String element) {
+        return "<?xml version='1.1' encoding='UTF-8'?>\n<" + PERSISTED_NAME + ">\n  <enabled>false</enabled>\n  "
+                + element + "\n</" + PERSISTED_NAME + ">\n";
     }
 
     private static Set<String> elements(String xml) {

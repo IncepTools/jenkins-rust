@@ -7,6 +7,7 @@ import hudson.ExtensionList;
 import hudson.init.TermMilestone;
 import hudson.init.Terminator;
 import io.github.jenkinsrust.common.AbstractServiceConfiguration;
+import io.github.jenkinsrust.common.CallKind;
 import io.github.jenkinsrust.common.ChannelTarget;
 import io.github.jenkinsrust.common.GrpcChannels;
 import io.github.jenkinsrust.common.ServiceConnection;
@@ -102,12 +103,14 @@ public class LogdConnection extends ServiceConnection {
     }
 
     /**
-     * {@code Read} returns up to 4 MiB, so its time grows with the data: it is not a p99 latency
-     * sample. The other unary calls are.
+     * {@code Read} is a bulk read: the adapter asks for one page of at most 1 MiB
+     * ({@link ShadowSession#READ_PAGE_BYTES}), and its sample is the time to that page, judged
+     * against the bulk budget. {@code Append} and {@code Tail} are streams and stay untimed. The
+     * other unary calls ({@code Open}, {@code Stat}, {@code Close}, {@code Delete}) are control calls.
      */
     @Override
-    protected boolean isLatencyMeasured(@NonNull MethodDescriptor<?, ?> method) {
-        return super.isLatencyMeasured(method) && !method.equals(LogServiceGrpc.getReadMethod());
+    protected @NonNull CallKind callKind(@NonNull MethodDescriptor<?, ?> method) {
+        return method.equals(LogServiceGrpc.getReadMethod()) ? CallKind.BULK : super.callKind(method);
     }
 
     /** @return a blocking stub with the configured deadline; create one per call */

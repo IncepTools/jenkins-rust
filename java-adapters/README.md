@@ -91,7 +91,7 @@ their sections above):
 |---|---|
 | `GrpcChannels`, `ChannelSettings`, `ChannelTarget`: channel building, TLS, mutual TLS with a Credentials-plugin certificate credential, the loopback-only plaintext rule, readable TLS errors | `LogdLogStorageFactory`, `ShadowSession`, `TeeLogStorage`, `TeeOutputStream`, `VerifyingReadStorage`, `PrimaryReadStorage`, `VerifiedMarker`, `ShadowStats`, `LogdRunListener`, `InertLogStorageFactory`: everything about Pipeline logs, spill and replay |
 | `ServiceConnection`, `ServiceHealth`, `ServiceHealthProbe`: shared channel, deadlines on every stub, `grpc.health.v1` probe, `GetInfo` minimum-version check, cached health, call recording for the service rollback triggers (judged after every probe) | `LogdConnection`, `LogdHealthProbe`: the jr-logd names (`jr.logd.v1`, `jr.logd.v1.LogService`), the 8 MiB message limit, `LogService` stubs |
-| `AbstractServiceConfiguration`: the connection settings (`enabled`, `address`, `deadlineSeconds`, `tlsEnabled`, `tlsServerCaCertificate`, `tlsClientCredentialsId`, `allowPlaintext`) and the service rollback trigger settings (`errorRateThresholdPercent`, `errorRateWindowMinutes`, `latencyBudgetMillis`, `latencyBudgetMultiplier`, `latencyWindowMinutes`, `minCallsForServiceRates`, with shared help files), their form checks and **Test connection** | `JrLogdConfiguration` (`@Symbol("jrLogd")`): mode, rollback thresholds and state, `config.jelly`, help files |
+| `AbstractServiceConfiguration`: the connection settings (`enabled`, `address`, `deadlineSeconds`, `tlsEnabled`, `tlsServerCaCertificate`, `tlsClientCredentialsId`, `allowPlaintext`) and the service rollback trigger settings (`errorRateThresholdPercent`, `errorRateWindowMinutes`, `latencyBudgetMillis`, `bulkLatencyBudgetMillis`, `latencyBudgetMultiplier`, `latencyWindowMinutes`, `minCallsForServiceRates`, with shared help files), their form checks and **Test connection** | `JrLogdConfiguration` (`@Symbol("jrLogd")`): mode, rollback thresholds and state, `config.jelly`, help files |
 | `Traceparent`, `TraceparentSource` (extension point), `OpenTelemetryTraceparentSource` (optional) | `OpenTelemetryIntegration`: only the OpenTelemetry log-storage coexistence rule |
 | `MigrationLadder`, `RollbackGuard`, `ServiceCallMonitor`, `SlidingWindowCounter`: stages as an enum, effective stage, the §10.3 triggers (mismatch and incomplete rates, service error rate, p99 latency, version mismatch; [as built](../docs/10-migration-plan.md#automatic-rollback-triggers)) in fixed-size windows, and one-stage rollback | `Mode` (`SHADOW`, `VERIFY`, `PRIMARY`), `MigrationGuard`: event names and the link to `JrLogdConfiguration` |
 | `AbstractMigrationMonitor`: administrative monitor with **Reset after review** | `LogdMigrationMonitor` and its `message.jelly` |
@@ -231,8 +231,10 @@ For example `jr-artifacts-adapter` (`ArtifactManagerFactory`, service `jr-artifa
    guard's `RollbackGuard.checkServiceTriggers()`. Decide from `connection.isUp()` only, never
    from a network call, so a build-time decision does no I/O under a Jenkins lock. Make every stub
    with `withCallDefaults` (or `withCallRecording` for a stream without a deadline) so its calls
-   count for the service triggers; override `isLatencyMeasured` for unary calls whose time grows
-   with their data.
+   count for the service triggers; override `callKind` to return `CallKind.BULK` for data reads
+   (one page or chunk per message, timed to the first message) and `CallKind.UNTIMED` for unary
+   calls whose time grows with the data they send. Unary calls default to `CONTROL`, streams to
+   `UNTIMED` (a stream may wait for new data).
 5. If the adapter has migration stages: an enum ordered lowest first, a `RollbackGuard` with a
    `Policy` over your configuration (including `serviceProblem()` and `restartServiceWindows()`,
    which delegate to your connection), the service trigger entries in `config.jelly`, and a monitor extending `AbstractMigrationMonitor` with its
@@ -285,7 +287,8 @@ unclassified:
     minBuildsForRates: 20
     errorRateThresholdPercent: 1      # service errors above 1 %...
     errorRateWindowMinutes: 5         # ...over 5 minutes
-    latencyBudgetMillis: 5            # estimate (docs/10-migration-plan.md §10.7); raise for another host
+    latencyBudgetMillis: 10           # control-plane calls (docs/10-migration-plan.md §10.3); raise for another host
+    bulkLatencyBudgetMillis: 25       # bulk reads, time to the first page or chunk
     latencyBudgetMultiplier: 2        # p99 above 2 x the budget...
     latencyWindowMinutes: 15          # ...over 15 minutes
     minCallsForServiceRates: 100

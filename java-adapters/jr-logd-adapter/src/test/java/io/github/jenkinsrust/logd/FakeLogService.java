@@ -52,6 +52,8 @@ final class FakeLogService extends LogServiceGrpc.LogServiceImplBase {
     volatile boolean corruptReads;
     /** Stat answers after this many milliseconds: a slow service, for the p99 latency trigger. */
     volatile long statDelayMillis;
+    /** Read answers after this many milliseconds: slow bulk reads, for the bulk p99 trigger. */
+    volatile long readDelayMillis;
     volatile HealthCheckResponse.ServingStatus healthStatus = HealthCheckResponse.ServingStatus.SERVING;
     volatile java.util.List<String> apiPackages = java.util.List.of("jr.common.v1", "jr.logd.v1");
 
@@ -227,6 +229,13 @@ final class FakeLogService extends LogServiceGrpc.LogServiceImplBase {
             return;
         }
         reads.incrementAndGet();
+        if (readDelayMillis > 0) {
+            try {
+                Thread.sleep(readDelayMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         Log l = logs.get(key(req.getBuild()));
         if (l == null) {
             o.onError(Status.NOT_FOUND.asRuntimeException());

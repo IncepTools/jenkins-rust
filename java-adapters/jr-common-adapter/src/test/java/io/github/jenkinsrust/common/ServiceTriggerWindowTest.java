@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.jenkinsrust.shaded.io.grpc.Status;
+import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -223,14 +224,17 @@ class ServiceTriggerWindowTest {
         }
         // Exactly at the limit is not slower than the limit.
         m.recordCall(s, false, null, true, 10 * MS);
+        // The slow calls come in separate 30 s intervals: a sustained regression, not one burst.
         m.recordCall(s, false, null, true, 11 * MS);
+        c.advance(30 * SEC);
         m.recordCall(s, false, null, true, 11 * MS);
+        c.advance(30 * SEC);
         // 2 of 202: nearest-rank p99 is rank 200, a 10 ms call: not above.
         assertNull(m.problem(s, "jr-test"));
         m.recordCall(s, false, null, true, 50 * MS);
         // 3 of 203: rank 201 is 11 ms.
         assertEquals("p99 latency is above 10 ms (2 × the 5 ms budget): 3 of 203 calls (1.48 %) in the last "
-                + "15 min took longer", m.problem(s, "jr-test"));
+                + "15 min took longer, in 3 separate 30 s intervals", m.problem(s, "jr-test"));
     }
 
     @Test
@@ -240,6 +244,7 @@ class ServiceTriggerWindowTest {
         ServiceCallMonitor.Settings s = defaults();
         for (int i = 0; i < 99; i++) {
             m.recordCall(s, false, null, true, 100 * MS);
+            c.advance(SEC); // spread over several 30 s intervals: sustained
         }
         // Streams and failed calls are not latency samples.
         m.recordCall(s, false, null, false, 100 * MS);
@@ -263,6 +268,205 @@ class ServiceTriggerWindowTest {
         assertNotNull(m.problem(s, "jr-test"));
         ServiceCallMonitor.Settings longer = new ServiceCallMonitor.Settings(1.0, 10, 5, 2.0, 15, 2);
         assertNull(m.problem(longer, "jr-test"));
+    }
+
+    // --- per-kind budgets and sustained regressions (the defaults of AbstractServiceConfiguration) ---
+
+    /** The shipped defaults: control 10 ms, bulk 25 ms, × 2, over 15 min, 100 samples. */
+    private static ServiceCallMonitor.Settings shipped() {
+        return new ServiceCallMonitor.Settings(AbstractServiceConfiguration.DEFAULT_ERROR_RATE_THRESHOLD_PERCENT,
+                AbstractServiceConfiguration.DEFAULT_ERROR_RATE_WINDOW_MINUTES,
+                AbstractServiceConfiguration.DEFAULT_LATENCY_BUDGET_MILLIS,
+                AbstractServiceConfiguration.DEFAULT_LATENCY_BUDGET_MULTIPLIER,
+                AbstractServiceConfiguration.DEFAULT_LATENCY_WINDOW_MINUTES,
+                AbstractServiceConfiguration.DEFAULT_MIN_CALLS_FOR_SERVICE_RATES,
+                AbstractServiceConfiguration.DEFAULT_BULK_LATENCY_BUDGET_MILLIS);
+    }
+
+    /**
+     * Adapter-side traffic of a busy controller, shaped on the 2026-12-23 measurements
+     * (docs/10-migration-plan.md §10.3 "Latency budgets"): 20 control calls/s and 4 bulk page
+     * reads/s with a long but bounded tail, plus a JVM pause every 5 minutes that delays every
+     * call in flight (32 control calls and 6 bulk reads) by 150 ms at once.
+     */
+    static final class Traffic {
+        final FakeClock clock = new FakeClock();
+        final ServiceCallMonitor monitor = new ServiceCallMonitor(clock::get);
+        private final Random random = new Random(20261223L);
+        /** Extra share of control calls that take 40–45 ms (a regression like the Nagle delay). */
+        double controlRegression;
+        /** Extra share of bulk reads that take 80–120 ms. */
+        double bulkRegression;
+
+        long control() {
+            double u = random.nextDouble();
+            if (u < controlRegression) {
+                return (40 + random.nextInt(6)) * MS;
+            }
+            double v = random.nextDouble();
+            if (v < 0.90) {
+                return (long) ((0.3 + 1.7 * random.nextDouble()) * MS);
+            }
+            if (v < 0.99) {
+                return (long) ((2 + 4 * random.nextDouble()) * MS);
+            }
+            if (v < 0.999) {
+                return (long) ((6 + 9 * random.nextDouble()) * MS);
+            }
+            return (long) ((15 + 4 * random.nextDouble()) * MS);
+        }
+
+        long bulk() {
+            if (random.nextDouble() < bulkRegression) {
+                return (80 + random.nextInt(41)) * MS;
+            }
+            double v = random.nextDouble();
+            if (v < 0.85) {
+                return (long) ((1.5 + 4.5 * random.nextDouble()) * MS);
+            }
+            if (v < 0.99) {
+                return (long) ((6 + 14 * random.nextDouble()) * MS);
+            }
+            return (long) ((20 + 25 * random.nextDouble()) * MS);
+        }
+
+        /**
+         * Runs the traffic for some seconds and returns the first problem seen (checked every
+         * second, as often as builds and probes judge it), or null.
+         */
+        String run(ServiceCallMonitor.Settings s, int seconds) {
+            String first = null;
+            for (int sec = 0; sec < seconds; sec++) {
+                boolean pause = sec % 300 == 30;
+                for (int i = 0; i < 20; i++) {
+                    monitor.recordCall(s, false, null, CallKind.CONTROL, pause && i < 32 ? 150 * MS : control());
+                    if (i % 5 == 0) {
+                        monitor.recordCall(s, false, null, CallKind.BULK, pause ? 150 * MS : bulk());
+                    }
+                    clock.advance(SEC / 20);
+                }
+                if (pause) {
+                    for (int i = 20; i < 32; i++) { // the rest of the calls that were in flight
+                        monitor.recordCall(s, false, null, CallKind.CONTROL, 150 * MS);
+                    }
+                    monitor.recordCall(s, false, null, CallKind.BULK, 150 * MS);
+                    monitor.recordCall(s, false, null, CallKind.BULK, 150 * MS);
+                }
+                String p = monitor.problem(s, "jr-test");
+                if (first == null && p != null) {
+                    first = "after " + sec + " s: " + p;
+                }
+            }
+            return first;
+        }
+    }
+
+    @Test
+    void realisticAdapterLatencyWithPausesNeverRollsBack() {
+        Traffic t = new Traffic();
+        // One hour: four windows, twelve pauses, each pause slowing every call in flight.
+        assertNull(t.run(shipped(), 3600));
+        assertTrue(t.monitor.describe(shipped()).contains("bulk reads took longer than 50 ms"),
+                t.monitor.describe(shipped()));
+    }
+
+    @Test
+    void aPauseEarlyInTheWindowIsOneBurstNotARegression() {
+        // The rollbacks of the 2026-12-20 comparison: a handful of slow calls among the first ~100.
+        // 32 calls slowed by one pause are 2.7 % of the first minute's calls, but in one interval.
+        Traffic t = new Traffic();
+        assertNull(t.run(shipped(), 60));
+        // More than 1 % slow, so p99 is above the limit, but all in one interval: no rollback.
+        assertTrue(t.monitor.describe(shipped()).contains("; 32 of 1212 timed calls took longer than 20 ms"),
+                t.monitor.describe(shipped()));
+    }
+
+    @Test
+    void aSustainedControlRegressionRollsBack() {
+        Traffic t = new Traffic();
+        assertNull(t.run(shipped(), 180), "3 minutes of normal traffic");
+        // From now on 3 % of control calls wait about 40 ms, like the delayed-ACK defect.
+        t.controlRegression = 0.03;
+        String p = t.run(shipped(), 300);
+        assertNotNull(p, "a real regression must roll back within 5 minutes");
+        assertTrue(p.contains("p99 latency is above 20 ms (2 × the 10 ms budget)"), p);
+        assertTrue(p.contains("separate 30 s intervals"), p);
+    }
+
+    @Test
+    void aSustainedBulkRegressionRollsBackOnTheBulkBudget() {
+        Traffic t = new Traffic();
+        assertNull(t.run(shipped(), 180));
+        t.bulkRegression = 0.05;
+        String p = t.run(shipped(), 300);
+        assertNotNull(p, "slow page reads must roll back");
+        assertTrue(p.contains("p99 time to first byte of bulk reads is above 50 ms (2 × the 25 ms bulk budget)"), p);
+    }
+
+    @Test
+    void eachKindIsJudgedAgainstItsOwnBudget() {
+        FakeClock c = new FakeClock();
+        ServiceCallMonitor m = new ServiceCallMonitor(c::get);
+        ServiceCallMonitor.Settings s = shipped(); // control limit 20 ms, bulk limit 50 ms
+        // 30 ms is a normal time to the first 1 MiB page, and a slow control call.
+        for (int i = 0; i < 200; i++) {
+            m.recordCall(s, false, null, CallKind.BULK, 30 * MS);
+            m.recordCall(s, false, null, CallKind.CONTROL, MS);
+            c.advance(SEC);
+        }
+        assertNull(m.problem(s, "jr-test"), "bulk reads within the bulk budget");
+        assertTrue(m.describe(s).endsWith("0 of 200 bulk reads took longer than 50 ms to the first byte"), m.describe(s));
+
+        ServiceCallMonitor m2 = new ServiceCallMonitor(c::get);
+        for (int i = 0; i < 200; i++) {
+            m2.recordCall(s, false, null, CallKind.CONTROL, 30 * MS);
+            m2.recordCall(s, false, null, CallKind.BULK, 30 * MS);
+            c.advance(SEC);
+        }
+        String p = m2.problem(s, "jr-test");
+        assertNotNull(p, "the same 30 ms is a regression for control calls");
+        assertTrue(p.startsWith("p99 latency is above 20 ms"), p);
+
+        // Slow bulk reads do not hide behind many fast control calls, and vice versa.
+        ServiceCallMonitor m3 = new ServiceCallMonitor(c::get);
+        for (int i = 0; i < 400; i++) {
+            m3.recordCall(s, false, null, CallKind.CONTROL, MS);
+            if (i % 4 == 0) {
+                m3.recordCall(s, false, null, CallKind.BULK, 100 * MS);
+            }
+            c.advance(SEC);
+        }
+        assertTrue(m3.problem(s, "jr-test").startsWith("p99 time to first byte of bulk reads"), m3.problem(s, "jr-test"));
+        // Untimed calls (streams, writes) never count.
+        ServiceCallMonitor m4 = new ServiceCallMonitor(c::get);
+        for (int i = 0; i < 400; i++) {
+            m4.recordCall(s, false, null, CallKind.UNTIMED, 10_000 * MS);
+            c.advance(SEC);
+        }
+        assertNull(m4.problem(s, "jr-test"));
+    }
+
+    @Test
+    void slowCallsInOneOrTwoIntervalsAreABurstInThreeAreARegression() {
+        FakeClock c = new FakeClock();
+        ServiceCallMonitor m = new ServiceCallMonitor(c::get);
+        ServiceCallMonitor.Settings s = shipped();
+        for (int i = 0; i < 200; i++) {
+            m.recordCall(s, false, null, CallKind.CONTROL, MS);
+        }
+        // 50 of 250 slow (20 %), all within one 30 s interval: one pause.
+        for (int i = 0; i < 50; i++) {
+            m.recordCall(s, false, null, CallKind.CONTROL, 100 * MS);
+        }
+        assertNull(m.problem(s, "jr-test"));
+        c.advance(30 * SEC);
+        m.recordCall(s, false, null, CallKind.CONTROL, 100 * MS);
+        assertNull(m.problem(s, "jr-test"), "two intervals");
+        c.advance(30 * SEC);
+        m.recordCall(s, false, null, CallKind.CONTROL, 100 * MS);
+        assertEquals(ServiceCallMonitor.MIN_SLOW_INTERVALS, 3);
+        assertTrue(m.problem(s, "jr-test").endsWith("took longer, in 3 separate 30 s intervals"),
+                m.problem(s, "jr-test"));
     }
 
     // --- version mismatch and restarts ---
@@ -320,7 +524,7 @@ class ServiceTriggerWindowTest {
         m.recordCall(s, true, "x", false, 0);
         assertNotNull(m.problem(s, "jr-test"), "no hold-off after a reset");
         assertEquals("2 of 2 calls failed in the last 5 min; 0 of 0 timed calls took longer than 10 ms in the "
-                + "last 15 min", m.describe(s));
+                + "last 15 min; 0 of 0 bulk reads took longer than 50 ms to the first byte", m.describe(s));
     }
 
     @Test

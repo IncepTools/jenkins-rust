@@ -111,6 +111,26 @@ public final class SlidingWindowCounter {
         return new Counts(t, f);
     }
 
+    /**
+     * How many buckets in the window hold at least one flagged sample. A burst of flagged samples
+     * (for example every call in flight during one JVM pause) lands in one or two buckets; a
+     * sustained regression flags samples in many.
+     *
+     * @param nowNanos the current time
+     * @return the number of buckets in the window that ends at {@code nowNanos} with a flagged sample
+     */
+    public int flaggedBuckets(long nowNanos) {
+        long b = bucketOf(nowNanos);
+        int n = 0;
+        for (int i = 0; i < buckets; i++) {
+            long e = epoch[i];
+            if (e != EMPTY && e <= b && b - e < buckets && flagged[i] > 0) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     /** Forgets every sample. The latest time seen is kept. */
     public void clear() {
         Arrays.fill(epoch, EMPTY);

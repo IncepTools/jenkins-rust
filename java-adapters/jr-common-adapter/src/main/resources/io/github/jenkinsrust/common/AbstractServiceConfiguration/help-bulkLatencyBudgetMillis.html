@@ -1,0 +1,7 @@
+<div>
+  p99 budget of a bulk read (one page or chunk of at most 1 MiB, for example a console page from
+  jr-logd), in milliseconds. A bulk read is timed to its <b>first</b> response message, so a large
+  file is not judged by its size, and it is never judged by the control-plane budget. Default 25,
+  chosen from adapter-side measurements with headroom (migration plan §10.3, "Latency budgets").
+  Raise it when the service runs on another host or the network between them is slow.
+</div>

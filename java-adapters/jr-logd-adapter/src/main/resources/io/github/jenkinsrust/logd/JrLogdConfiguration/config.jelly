@@ -44,7 +44,10 @@
       <f:number clazz="positive-number" min="1" max="1440" default="5" />
     </f:entry>
     <f:entry title="Latency budget per control-plane call (ms)" field="latencyBudgetMillis">
-      <f:number clazz="positive-number" min="1" max="60000" default="5" />
+      <f:number clazz="positive-number" min="1" max="60000" default="10" />
+    </f:entry>
+    <f:entry title="Latency budget per bulk read, time to the first page (ms)" field="bulkLatencyBudgetMillis">
+      <f:number clazz="positive-number" min="1" max="60000" default="25" />
     </f:entry>
     <f:entry title="Roll back when p99 is above the budget times" field="latencyBudgetMultiplier">
       <f:textbox default="2" />

@@ -1,6 +1,8 @@
 <div>
   p99 budget of one control-plane call (a unary call whose time does not grow with the data it
-  carries), in milliseconds. Default 5: the initial budget per service in migration plan §10.7,
-  which assumes the service runs on the same host. It is an estimate, not a measured number; raise
-  it when the service runs on another host.
+  carries, for example <code>Stat</code> or <code>Open</code>), in milliseconds, as the adapter
+  measures it: the service, the gRPC client and the controller's own scheduling together.
+  Default 10, chosen from adapter-side measurements with headroom for a busy controller (migration
+  plan §10.3, "Latency budgets"). Raise it when the service runs on another host. A saved 5 (the
+  old, unmeasured default) is read as 10.
 </div>

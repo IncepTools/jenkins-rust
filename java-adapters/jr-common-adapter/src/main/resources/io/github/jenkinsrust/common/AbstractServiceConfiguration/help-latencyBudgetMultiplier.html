@@ -1,4 +1,6 @@
 <div>
-  The adapter drops back one stage when the p99 latency of control-plane calls is more than this
-  many times the budget over the latency window (1 to 100). Default 2, as in migration plan §10.3.
+  The adapter drops back one stage when the p99 latency of a kind of call (control-plane calls, or
+  bulk reads) is more than this many times its budget over the latency window (1 to 100). Default
+  2, as in migration plan §10.3. The slow calls must also fall in at least 3 separate 30-second
+  intervals of the window, so one pause that slows every call in flight is not a rollback.
 </div>

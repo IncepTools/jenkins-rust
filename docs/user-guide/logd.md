@@ -160,8 +160,10 @@ controller, stage 2 can take long to reach 10,000 compared reads.
 Mismatches and incomplete copies are counted since the last reset. With the defaults any single
 mismatch rolls back one stage (`PRIMARY` → `VERIFY` → `SHADOW`); more than 1 % abandoned copies,
 judged after 20 finished copies, does too. Builds with a marker file then read the stock log
-again. For the service triggers, `Open`, `Stat`, `Close` and `Delete` are latency samples; `Read`
-is not, because its time grows with the bytes returned. Monitor: **jr-logd migration health**.
+again. For the latency trigger, `Open`, `Stat`, `Close` and `Delete` are control-plane calls
+(budget `latencyBudgetMillis`, default 10 ms), and `Read` is a bulk read: the adapter reads pages
+of at most 1 MiB, each judged by its time to arrive against `bulkLatencyBudgetMillis` (default
+25 ms). `Append` and `Tail` are streams and are not timed. Monitor: **jr-logd migration health**.
 Reset: [Reset after review](README.md#reset-after-review).
 
 ### Files and retention

@@ -29,10 +29,12 @@ class ConfigurationAsCodeTest {
         assertEquals(0.5, cfg.getMismatchThresholdPercent());
         assertEquals(2.5, cfg.getIncompleteThresholdPercent());
         assertEquals(50, cfg.getMinBuildsForRates());
-        // Not in this YAML: the service rollback triggers keep their §10.3 defaults.
+        // Not in this YAML: the service rollback triggers keep their §10.3 defaults
+        // (the latency budgets as measured: 10 ms per control call, 25 ms per bulk read).
         assertEquals(1.0, cfg.getErrorRateThresholdPercent());
         assertEquals(5, cfg.getErrorRateWindowMinutes());
-        assertEquals(5, cfg.getLatencyBudgetMillis());
+        assertEquals(10, cfg.getLatencyBudgetMillis());
+        assertEquals(25, cfg.getBulkLatencyBudgetMillis());
         assertEquals(2.0, cfg.getLatencyBudgetMultiplier());
         assertEquals(15, cfg.getLatencyWindowMinutes());
         assertEquals(100, cfg.getMinCallsForServiceRates());

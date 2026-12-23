@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.ExtensionList;
 import io.github.jenkinsrust.proto.logd.v1.BuildRef;
+import io.github.jenkinsrust.proto.logd.v1.ReadRequest;
 import io.github.jenkinsrust.proto.logd.v1.StatRequest;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -158,14 +159,49 @@ class ServiceTriggerRollbackTest {
         fake.statDelayMillis = 20;
         for (int i = 0; i < 4; i++) {
             LogdConnection.get().blocking().stat(req);
+            offset.addAndGet(PROBE_INTERVAL); // a sustained regression: slow calls in separate intervals
         }
-        // 4 of 8 calls took 20 ms, above 2 × the 1 ms budget.
+        // 4 of 8 calls took 20 ms, above 2 × the 1 ms budget, in 4 separate 30 s intervals.
         probeCycle();
         assertEquals(Mode.VERIFY, cfg.getEffectiveMode());
         assertTrue(cfg.getRollbackReason().contains("p99 latency is above 2 ms (2 × the 1 ms budget): "),
                 cfg.getRollbackReason());
         assertTrue(monitor().isActivated());
         assertTrue(cfg.getServiceCalls().contains("timed calls took longer than 2 ms"), cfg.getServiceCalls());
+    }
+
+    @Test
+    void readsAreJudgedAgainstTheBulkBudgetNotTheControlBudget() throws Exception {
+        enable(Mode.PRIMARY);
+        JrLogdConfiguration cfg = JrLogdConfiguration.get();
+        cfg.setLatencyBudgetMillis(1); // control limit 2 ms
+        cfg.setBulkLatencyBudgetMillis(200); // bulk limit 400 ms
+        cfg.setMinCallsForServiceRates(5);
+        BuildRef build = BuildRef.newBuilder().setJob("bulk").setNumber(1).build();
+        fake.logs.put(FakeLogService.key(build), new FakeLogService.Log());
+        ReadRequest req = ReadRequest.newBuilder().setBuild(build).setLimit(ShadowSession.READ_PAGE_BYTES).build();
+        fake.readDelayMillis = 20;
+        for (int i = 0; i < 6; i++) {
+            LogdConnection.get().blocking().read(req);
+            offset.addAndGet(PROBE_INTERVAL);
+        }
+        // 20 ms is 10 × the control limit, but Read is a bulk read: within its own budget.
+        probeCycle();
+        assertEquals(Mode.PRIMARY, cfg.getEffectiveMode(), cfg.getServiceCalls());
+        assertTrue(cfg.getServiceCalls().contains("0 of 0 timed calls took longer than 2 ms"), cfg.getServiceCalls());
+        assertTrue(cfg.getServiceCalls().endsWith("0 of 6 bulk reads took longer than 400 ms to the first byte"),
+                cfg.getServiceCalls());
+
+        // A bulk regression: the same reads against a 5 ms bulk budget (limit 10 ms).
+        cfg.setBulkLatencyBudgetMillis(5);
+        for (int i = 0; i < 4; i++) {
+            LogdConnection.get().blocking().read(req);
+            offset.addAndGet(PROBE_INTERVAL);
+        }
+        probeCycle();
+        assertEquals(Mode.VERIFY, cfg.getEffectiveMode());
+        assertTrue(cfg.getRollbackReason().contains("p99 time to first byte of bulk reads is above 10 ms "
+                + "(2 × the 5 ms bulk budget)"), cfg.getRollbackReason());
     }
 
     @Test

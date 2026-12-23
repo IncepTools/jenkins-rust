@@ -383,7 +383,8 @@ listener at the end of `finish()`.
 | Copies before the incomplete rate is judged | `minBuildsForRates` | 20 |
 | Service error-rate threshold | `errorRateThresholdPercent` (0–100) | 1 |
 | Error-rate window | `errorRateWindowMinutes` (1–1440) | 5 |
-| p99 latency budget per control-plane call | `latencyBudgetMillis` (1–60000) | 5 (estimate, [§10.3](../10-migration-plan.md#automatic-rollback-triggers)) |
+| p99 latency budget per control-plane call | `latencyBudgetMillis` (1–60000) | 10 ([§10.3](../10-migration-plan.md#latency-budgets)) |
+| p99 latency budget per bulk read (`Read` of one page, time to the page) | `bulkLatencyBudgetMillis` (1–60000) | 25 |
 | Roll back when p99 is above the budget times | `latencyBudgetMultiplier` (1–100) | 2 |
 | Latency window | `latencyWindowMinutes` (1–1440) | 15 |
 | Calls before the error rate and p99 are judged | `minCallsForServiceRates` | 100 |
@@ -521,11 +522,13 @@ new window. The rollback survives a restart; the counters do not.
 The three service triggers of §10.3 drop a stage the same way ("Rolled back from PRIMARY to
 VERIFY: service error rate ..."): a service error rate above `errorRateThresholdPercent` over
 `errorRateWindowMinutes`, or every call failing for a whole window (jr-logd down: the 30 s health
-probe alone is enough evidence); a p99 latency above `latencyBudgetMultiplier` ×
-`latencyBudgetMillis` over `latencyWindowMinutes`; and a version mismatch (the probe finds the
-service `INCOMPATIBLE`, or a call is answered `UNIMPLEMENTED`). `Read` is not a latency sample,
-because its time grows with the bytes it returns (up to 4 MiB); `Open`, `Stat`, `Close` and
-`Delete` are. The stock file is always written, so a rollback for any reason loses nothing. After
+probe alone is enough evidence); a sustained p99 latency above `latencyBudgetMultiplier` × the
+budget of its kind over `latencyWindowMinutes` ([latency budgets](../10-migration-plan.md#latency-budgets));
+and a version mismatch (the probe finds the service `INCOMPATIBLE`, or a call is answered
+`UNIMPLEMENTED`). `Open`, `Stat`, `Close` and `Delete` are control-plane calls
+(`latencyBudgetMillis`). `Read` is a bulk read (`bulkLatencyBudgetMillis`): the adapter asks for
+pages of at most 1 MiB and each sample is the time until that page has arrived, so a large log is
+never judged by its size. `Append` and `Tail` are streams and are not timed. The stock file is always written, so a rollback for any reason loses nothing. After
 a rollback each trigger needs a whole window of new evidence before it drops another stage, and
 only an administrator moves the stage back up. The configuration page shows the window counts
 under **Status**. Rules, defaults and where they come from: [§10.3 as built](../10-migration-plan.md#automatic-rollback-triggers).
@@ -548,7 +551,8 @@ range after `ItemListener.onDeleted` could race with a new job of the same name.
 **Not done yet:** agents writing directly to jr-logd (all bytes go through the controller today;
 designed in [Stage 4](#stage-4-agent-direct-writes-planned));
 `Tail` for the progressive console; trace context on console reads of finished builds; a measured
-latency budget (the 5 ms default is an estimate); stage 4 (Rust only, without the stock copy);
+latency budget measured on the benchmark VM (the 10 ms and 25 ms defaults come from local
+measurements, [§10.3](../10-migration-plan.md#latency-budgets)); stage 4 (Rust only, without the stock copy);
 scoping the stage by folder.
 
 ## Stage 4: agent-direct writes (planned)

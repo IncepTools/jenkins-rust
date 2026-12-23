@@ -1,4 +1,5 @@
 <div>
-  Calls a window needs before its error rate or p99 latency is judged. Default 100: with fewer
+  Calls a window needs before its error rate or p99 latency is judged; for the p99, each kind of
+  call (control-plane calls, bulk reads) needs this many of its own. Default 100: with fewer
   calls, the p99 is simply the slowest call and one failure is more than 1 %.
 </div>
