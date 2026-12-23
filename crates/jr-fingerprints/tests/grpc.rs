@@ -409,3 +409,30 @@ async fn load_batch_reports_unreadable_records_per_id() {
         .unwrap_err();
     assert_eq!(err.code(), Code::DataLoss);
 }
+
+/// Guards the round trip of every fingerprint call. The gRPC port accepted connections with
+/// Nagle's algorithm on, because tonic ignores its `tcp_nodelay` option for
+/// `serve_with_incoming_shutdown`; with the Java adapter's client a unary answer could then wait
+/// up to 40 ms for a delayed TCP acknowledgement (measured on `jr-logd` and `jr-events`,
+/// 2026-12-20 stock-versus-migrated comparison).
+///
+/// tonic's own client acknowledges promptly, so this test does **not** fail without the fix: it
+/// keeps the round trip small. `TCP_NODELAY` on every accepted connection is pinned by
+/// `accepted_connections_have_nodelay` in `jr_common::grpc`.
+#[tokio::test]
+async fn unary_answers_are_not_held_back_by_nagle() {
+    let mut c = start().await;
+    save(&mut c, fingerprint(ID)).await.unwrap();
+    let mut times = Vec::new();
+    for _ in 0..41 {
+        let started = std::time::Instant::now();
+        assert!(load(&mut c, ID).await.found);
+        times.push(started.elapsed());
+    }
+    times.sort();
+    let median = times[times.len() / 2];
+    assert!(
+        median < std::time::Duration::from_millis(8),
+        "median Load round trip {median:?}: answers wait for delayed TCP acknowledgements"
+    );
+}

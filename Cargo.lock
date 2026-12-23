@@ -1282,7 +1282,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
- "tokio-stream",
  "toml",
  "tonic",
  "tonic-health",
