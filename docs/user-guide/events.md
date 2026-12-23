@@ -3,7 +3,7 @@
 Status: **Draft** · Observe, Deliver and Native stages built · no native event factories shipped
 
 `jr-events` receives SCM webhooks (GitHub, GitLab, Gitea, Bitbucket), checks their signatures,
-stores them in a durable queue and hands them to the controller in order. The adapter subscribes
+stores them in a durable queue and hands them to the controller, in order for each repository. The adapter subscribes
 to the queue and, from the `DELIVER` stage on, re-posts each webhook to the SCM plugin's own
 endpoint on the controller. Read the [overview](README.md) first: it covers what all four
 components share. Design and reasons: [jr-events design](../components/events.md).
@@ -85,6 +85,7 @@ Specific to this adapter:
 | Mode | `mode` | `OBSERVE` | `OBSERVE`, `DELIVER`, `NATIVE` |
 | Events in flight | `maxInFlight` | 64 | 1 to 1024 |
 | Forward base URL | `forwardBaseUrl` | empty: the Jenkins URL | `http://` or `https://` URL of this controller as seen from itself, for example `http://localhost:8080/` |
+| Forward concurrency | `forwardConcurrency` | 8 | 1 to 64 |
 | Forward timeout (seconds) | `forwardTimeoutSeconds` | 30 | 1 to 300 |
 | GitHub endpoint path | `githubPath` | empty: not compared, not forwarded | path below the base URL |
 | GitLab endpoint path | `gitlabPath` | empty | as above |
@@ -131,6 +132,7 @@ unclassified:
     address: "jr-events.example.internal:7441"
     mode: DELIVER
     forwardBaseUrl: "http://localhost:8080/"
+    forwardConcurrency: 8
     githubPath: "github-webhook/"
     gitlabPath: "gitlab-webhook/post"
     gitlabTokenCredentialsId: "gitlab-webhook-token"
@@ -193,12 +195,31 @@ Only with a native event factory installed, and with mutual TLS to `jr-events`. 
 the **Mode** field tells you how many factories are installed. Without scm-api or without a
 factory, every event is forwarded as in `DELIVER`.
 
+### Forwarding speed and order
+
+The adapter forwards up to **Forward concurrency** events at once (default 8), from different
+repositories. Events of one repository go one at a time, in the order `jr-events` received them,
+and the next one waits until the earlier one is acknowledged. Order between different
+repositories is not kept; stock Jenkins does not keep it either. Acknowledgements are sent in
+batches.
+
+| Situation | What to change |
+|---|---|
+| `queued` on the service's `/status` keeps growing during bursts, and the endpoint answers quickly | Raise **Forward concurrency** (and keep **Events in flight** well above it) |
+| The controller is busy (CPU, request threads) while a backlog drains | Lower **Forward concurrency**: the backlog then drains more slowly, and nothing is lost |
+| Most traffic is one repository | Concurrency does not help: that repository's events go one at a time by design |
+
+**Status → Since start** ends with the average forward and `Ack` times. An `Ack` that takes many
+milliseconds on a fast network points at the network path to `jr-events`; a slow forward points
+at the endpoint or the controller.
+
 ### Status
 
 - **Status → Since start** (reset at every Jenkins start): received, acknowledged, observed
   (matched, only in jr-events, only at the stock endpoint, not comparable, waiting), forwarded,
   rejected by the endpoint, forward failures, held, native (fired, failed, forwarded instead),
-  stock endpoint deliveries, subscriptions, and the last problem.
+  stock endpoint deliveries, subscriptions, the last problem, and the average forward and `Ack`
+  times.
 - **Status → Service**: the queue as the service reports it every 30 seconds.
 - **`GET /status`** on the service's HTTP port: `mode`, `queued`, `in_flight`, `queued_bytes`,
   `subscribed`, `oldest_received_unix_millis`. A growing `queued` with an old
@@ -265,4 +286,6 @@ Adapter side:
 | Every push builds twice | The provider still calls Jenkins directly in `DELIVER` | Remove the direct webhook ([Promote to DELIVER](#promote-to-deliver)) |
 | System log: `jr-events adapter: could not register the stock webhook observer; comparisons with the stock endpoints are unavailable` | The servlet filter could not be installed | Check the system log for the cause; observation needs it |
 | Two controllers keep reconnecting (`subscriptions` grows) | Two controllers subscribe to one `jr-events` | One `jr-events` per controller |
+| `queued` grows during bursts and drains slowly; **Status** shows `Ack` taking tens of milliseconds | A `jr-events` older than the `TCP_NODELAY` fix (each `Ack` waited for a delayed TCP acknowledgement), or a slow network path | Upgrade `jr-events`; check the path to its gRPC port |
+| `queued` drains slowly and the forward time is high | The endpoint or the controller is slow, or **Forward concurrency** is 1 | Check the controller; raise **Forward concurrency** |
 | Service log: `webhook secret file is readable by group or others; use chmod 600` | File mode | `chmod 600`, owner = the service user |

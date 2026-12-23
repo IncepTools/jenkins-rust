@@ -164,7 +164,7 @@ type, at intake: events queued by an older jr-events carry neither, and a factor
 | RPC | Behaviour |
 |---|---|
 | `Subscribe(max_in_flight)` → stream `Event` | Queue order; at most `max_in_flight` unacknowledged (default 64, cap 1024). One subscriber: a new `Subscribe` takes over and the old stream ends. Streams end on shutdown |
-| `Ack(sequences)` | Removes handled events; unknown sequences are ignored, so it is safe to retry. At most 10,000 per call |
+| `Ack(sequences)` | Removes handled events; unknown sequences are ignored, so it is safe to retry. At most 10,000 per call. The adapter acknowledges in batches |
 | `GetStatus` | Queue depth, in-flight count, bytes, mode, subscriber, oldest event time |
 
 Each `Event` carries the original payload byte for byte, the headers the plugin needs (content
@@ -273,7 +273,8 @@ the plugins.
 | 3xx or 4xx | mismatch (default threshold 0 %: rollback at once) | no, the stream is reopened and jr-events sends it again |
 | 5xx, timeout or I/O error, after 3 attempts | incomplete (default threshold 5 % after 20 forwards) | no, as above |
 
-Not acknowledging a failed event and reopening the stream keeps queue order: jr-events sends the
+Not acknowledging a failed event and reopening the stream keeps the order of each repository:
+the later events of the failed event's repository were never started, and jr-events sends the
 unacknowledged events again, oldest first. Delivery is **at least once**: if an Ack is lost, the
 endpoint gets the webhook twice (most SCM plugins only schedule indexing or polling, which is
 idempotent; this is not verified for every plugin).
@@ -392,16 +393,99 @@ acknowledged only after they were fired or forwarded.
 
 ### Threads, deadlines and bounds
 
-- One daemon thread holds the `Subscribe` stream. The stream has no deadline; it is cancelled on
-  a settings change, a rollback, shutdown, or when `GetStatus` reports no subscriber although the
-  stream looks open (connection lost without notice). Reconnects back off from 1 s to 60 s.
+- One daemon thread holds the `Subscribe` stream and hands each event to a pool of
+  `forwardConcurrency` forwarder threads (default 8, at most 64), started with the stream and
+  stopped with it ([Forwarding throughput](#forwarding-throughput)). The stream has no deadline;
+  it is cancelled on a settings change, a rollback, shutdown, a failed forward or `Ack`, or when
+  `GetStatus` reports no subscriber although the stream looks open (connection lost without
+  notice). Reconnects back off from 1 s to 60 s. A new stream is opened only after the forwarders
+  finished the events of the old one, so two streams never overlap.
 - `Ack` and `GetStatus` (polled every 30 s for the status page) carry the configured deadline.
   Each forward has its own timeout (`forwardTimeoutSeconds`, default 30 s).
-- No Jenkins lock is held during network I/O. gRPC flow control keeps at most one event buffered
-  beyond the one being handled, and jr-events sends at most `maxInFlight` (default 64)
-  unacknowledged events. The comparison and held-event tables keep at most 10,000 entries each.
+- No Jenkins lock is held during network I/O. jr-events sends at most `maxInFlight` (default 64)
+  unacknowledged events, which bounds the events the adapter holds; it also stops reading the
+  stream while the events it holds carry more than 64 MiB of payload (one event is always
+  admitted), and gRPC flow control then keeps the rest in jr-events. The comparison and
+  held-event tables keep at most 10,000 entries each.
 - jr-events allows **one subscriber**: connect one controller per jr-events queue, or the two take
   the stream from each other.
+
+### Forwarding throughput
+
+**Problem.** In the [2026-12-20 comparison](https://github.com/IncepTools/jenkins-rust/blob/main/bench/reports/2026-12-20-stock-vs-migrated-s.md#b6-webhook-storm)
+(B6), jr-events took 24,000 webhooks at 200/s, but the adapter forwarded them at only
+27–32 events/s, so the controller needed 629–761 s after the storm to see them all. The adapter
+then handled one event at a time: forward, wait for the answer, `Ack`, wait for the answer, next.
+
+**Where the time went.** Measured locally with the real jr-events binary on loopback, the
+adapter in a JenkinsRule controller and a test endpoint (3,000 signed webhooks, 100
+repositories): **`Ack` took 23.7 ms on average, the forward 2.5 ms, waiting for the next event
+on the stream almost nothing** (0.2 s in total). The `Ack` time was not jr-events' work. Its gRPC
+port is served through `serve_with_incoming_shutdown`, for which tonic ignores its `tcp_nodelay`
+option, so the accepted connections kept Nagle's algorithm on. A unary answer is written as
+several small TCP writes (headers, data, trailers), and Nagle held the last one back until the
+client acknowledged the previous segment, which Linux delays by up to 40 ms. The same serial
+adapter against a grpc-java test server on loopback TCP (which sets `TCP_NODELAY`) took 0.4 ms per
+forward and 0.2 ms per `Ack`, about 1,500 events/s one at a time. jr-logd had the same cause behind its p99 step; the shared fix is
+`jr_common::grpc_incoming`.
+
+**What changed.**
+
+| Change | Effect |
+|---|---|
+| jr-events serves gRPC through `jr_common::grpc_incoming`, which sets `TCP_NODELAY` on every accepted connection | `Ack` (and every other unary call) answers in about 1 ms instead of ~24 ms (numbers below). Pinned by `accepted_connections_have_nodelay` (`jr-common`); `ack_round_trip_stays_small` (`tests/grpc.rs`) guards the round trip |
+| A pool of `forwardConcurrency` forwarder threads (`ForwardingDispatcher`) | Events of different repositories are forwarded in parallel, so a slow endpoint no longer sets the pace for every repository |
+| Batched acknowledgements | The forwarder that finds no `Ack` running sends every sequence waiting at that moment in one call; at most one `Ack` runs at a time. Under load one call covers many events. No proto change: `Ack` always took a list |
+| Forward HTTP client | Unchanged: one shared JDK `HttpClient` (HTTP/1.1, keep-alive), which keeps a connection per concurrent forward |
+
+The loopback HTTP forward stays. Calling a plugin endpoint in-process would need either the
+plugin's own classes (plugin-specific code, which this adapter avoids) or Jenkins internals to
+dispatch a request without a socket (not allowed, AGENTS rule 2). Native mode is the public
+in-process path, for SCM plugins that have a factory.
+
+**Order: per repository.** Stock Jenkins gives webhooks no order at all: each one is its own HTTP
+request, and the controller's web server handles concurrent requests on separate threads (B6
+sent 256 at once to the stock endpoint). This design promised more, "delivered in order per
+repository" ([Failure behaviour](#failure-behaviour)), and the adapter keeps that promise:
+
+- Each event belongs to a lane named by its provider and `repository`. A lane runs one event at
+  a time, in queue order. Events without a repository share one lane per provider.
+- The next event of a lane starts only after the earlier one was **acknowledged**, not only
+  forwarded. Otherwise a lost `Ack` would make jr-events send the earlier event again after the
+  later one had reached the plugin.
+- Order between repositories is not kept, as in stock. A push followed by a branch deletion in
+  one repository still arrives in that order, which matters to SCM plugins that act on the event
+  type (created, updated, removed) rather than only scheduling a scan (not verified for every
+  plugin).
+
+**Failure.** A rejected or failed forward, a native failure, or a failed `Ack` stops the pool:
+events not started are dropped, unacknowledged; forwards already running finish, and those
+accepted are acknowledged; then the stream is reopened and jr-events sends the rest again in
+queue order. The later events of the failed event's repository never start before it, so the
+order of each repository survives a failure. Forward and native outcomes count for the rollback
+rule against the stage that handled them: when several fail together, the first drops one stage
+and the others no longer count, so the adapter drops one stage, not two (test
+`rejectionsInFlightTogetherRollBackOneStage`).
+
+**Numbers (local, not a benchmark report).** A laptop (Apple silicon, Docker Desktop), the
+adapter in a JenkinsRule controller in a Linux container with a test endpoint (no GitHub plugin),
+the real jr-events binary, and 3,000 signed 6 KiB pushes over 100 repositories, sent by 32
+threads as fast as jr-events takes them (about 0.5 s). "Time to forward" counts from the first
+webhook sent until jr-events reports an empty queue.
+
+| Build | jr-events | Forwarded per second | `Ack` average | Time to forward all 3,000 |
+|---|---|---|---|---|
+| Before: serial forwarder | release image, same container (loopback), Nagle on | 38 | 23.7 ms per event | 79 s |
+| `TCP_NODELAY` only (`forwardConcurrency` 1) | debug build on the host, through Docker Desktop's network | 518 | 0.89 ms per event | 5.8 s |
+| After: 8 forwarders, batched `Ack`, `TCP_NODELAY` | as above | 1,397 | 2.56 ms per call, about 9 events per call | 2.2 s |
+
+The after rows cross Docker Desktop's network to the host, which only adds time, and use an
+unoptimised jr-events. At the B6 rate (200/s) the adapter now keeps up with intake on this
+laptop with room to spare; the endpoint (the GitHub plugin and the controller's own work) is then
+the limit, as on stock.
+
+The B6 comparison has to be run again on the benchmark machine to give the controller-side
+numbers (drain time, CPU per event) for the report.
 
 ### Adapter tests
 
@@ -413,6 +497,14 @@ with a test factory and a test `SCMEventListener`: events fired through scm-api 
 normalised fields and acknowledged without a forward, events no factory takes forwarded byte for
 byte (golden case `events-native-push`), a failing factory rolls `NATIVE` back to `DELIVER` and the
 event is redelivered and forwarded, and the form check names the installed factories.
+`EventsForwardingThroughputTest` (same harness, an endpoint that can be slow, fail or reject):
+parallel forwarding within a time bound one-at-a-time forwarding cannot meet, one forwarder with
+`forwardConcurrency` 1, queue order per repository, a failed event redelivered while its
+repository keeps its order and nothing is acknowledged without a 2xx, and rejections in flight
+together dropping one stage. `ForwardingDispatcherTest` (the pool without Jenkins): parallelism,
+order and no overlap within a repository, the next event waiting for the earlier `Ack`, batching,
+failure and failed `Ack` leaving later events unacknowledged, held events, the payload budget,
+and finishing or interrupting running forwards.
 `ObservationLedgerTest` (pairing, expiry, bounds), `ConfigurationAsCodeTest` (import, export,
 stable XML names).
 
