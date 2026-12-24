@@ -9,8 +9,8 @@ import hudson.model.Run;
  * Supplies the W3C {@code traceparent} of a build, so a service's spans join the build's trace.
  *
  * <p>This plugin ships one implementation for the Jenkins OpenTelemetry plugin
- * ({@link OpenTelemetryTraceparentSource}), active only when that plugin is installed. Other
- * tracing plugins can add their own. Every adapter asks all sources through
+ * ({@link OpenTelemetryTraceparentSource}), which returns null unless that plugin is installed
+ * and active. Other tracing plugins can add their own. Every adapter asks all sources through
  * {@link Traceparent#forRun}.
  */
 public interface TraceparentSource extends ExtensionPoint {
